@@ -663,25 +663,29 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
-Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
-1. Record the results of owner checks M1-M10 and M12 in the playtest log (section 7).
-2. Reproduce the first-entry stall on the Galleria `bd05` route. Match `SWR_GL_UPLOAD_MS=20` and
+
+Start with the [playtest triage handoff](handoff/playtest-triage.md).
+
+1. **Raceway first-load blackout and lag (bug 29).** Capture the first visible frames of a new
+   party and compare them with an immediate re-entry and the volcano board.
+2. **First-hover character previews (bug 28).** On a fresh launch, time the first visible model
+   on initial hover and revisit. Measure frame gaps separately.
+3. Reproduce the first-entry stall on the Galleria `bd05` route. Match `SWR_GL_UPLOAD_MS=20` and
    `SWR_SLOW_FRAME_MS=50` timestamps to the asset loads and compute readback messages. Compare time spent in an
    individual driver upload with the time waiting for a batch or a guest fence.
-   For Raceway, capture the first visible frames during a new-party entry and compare cold entry with
-   re-entry and the volcano board (bug 29). Time the first visible character model separately from
-   dropped or delayed presents on fresh character select (bug 28).
-3. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
-4. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
-5. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
+4. Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
+5. Record the results of owner checks M1-M10 and M12 in the playtest log (section 7).
+6. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
+7. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
+8. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
    game's own fade or a rendering bug.
-6. Plaza overview: the paving around the fountain looks noisy from far away (reported; likely the texture's lower
+9. Plaza overview: the paving around the fountain looks noisy from far away (reported; likely the texture's lower
    mips, ASTC decoded to BC3 on GPUs without ASTC). Not reproduced yet: needs the first-visit plaza tour.
-7. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
-8. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
-9. Packaging: fold `get_gxx.py` into `tool/get_deps.py`, make `--link` the tool's default, and a release check that
+10. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
+11. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
+12. Packaging: fold `get_gxx.py` into `tool/get_deps.py`, make `--link` the tool's default, and a release check that
    no file in the package came from the dump. `CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-10. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
+13. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
     turn and in an active minigame. See `docs/handoff/fast-forward.md`.
 
 ## 9. Board coverage
