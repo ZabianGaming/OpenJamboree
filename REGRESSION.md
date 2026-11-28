@@ -196,6 +196,15 @@ whether a queued compressed 2D upload accounts for a gap, set `SWR_GL_UPLOAD_MS=
 its timestamp and duration in `Recomp.log` with the slow frame and watchdog lines. Keep the timing
 logs and clean up generated caches and replay binaries after checking.
 
+An empty runtime cache alone does not make a load cold. NVIDIA's own disk cache usually still
+has the shaders from earlier runs. For a fully cold load, create an empty `nvcache` folder in the
+replay and launch with `__GL_SHADER_DISK_CACHE=1`,
+`__GL_SHADER_DISK_CACHE_PATH=<replay>\nvcache` and `__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1`. The shader
+helper inherits these. `finish-replay.ps1` clears the folder. The `galleria-opening` checkpoint has
+five full Offline Data slots. To start a new party, highlight slot one and press X (Overwrite),
+then Start Over. Close the rules with B. On the board picker, press Right then Up to reach Roll 'em Raceway.
+Answer No to the Joy-Con prompt, then Yes to playing without motion minigames.
+
 For the reported Raceway blackout, start a new party on Roll 'em Raceway (`bd04`). Save a short,
 bounded sequence of frames around the first visible board image and repeat on re-entry with the
 same settings. Use `SWR_CMP_LOG=1` with the upload and slow-frame timings. If assets are still
@@ -207,7 +216,9 @@ with the volcano board in both launch orders using separate caches to check for 
 In a fresh background launch, highlight Boo, move away and return. Repeat with a second previously
 unseen character. Record time from the highlight or name change to the first visible 3D model
 and the longest frame gap in that interval. Log shader jobs with `SWR_CMP_LOG=1` and use
-`SWR_SLOW_FRAME_MS=50`. An empty runtime shader cache can leave the driver's own cache warm.
+`SWR_SLOW_FRAME_MS=50`. An empty runtime shader cache can leave the driver's own cache warm, so
+isolate the NVIDIA cache as described under cold board entry. Hold `burst.flag` (with `SWR_SHOT8_FLAG=6`
+and a raised `SWR_TEST_SHOT_LIMIT`) across the hover and revisit to sample about every 100 ms.
 Keep the recording or frame sample short enough to cover the hover and the revisit.
 
 ## When something breaks

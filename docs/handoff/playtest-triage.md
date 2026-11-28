@@ -1,44 +1,48 @@
 # Next playtest investigations
 
 Start from `perf/board-entry-stalls`, the branch for [PR #17](https://github.com/drewkellar/OpenJamboree/pull/17).
-It has upload timing diagnostics and the report details. Both issues below are open.
 Read [the project rules](../../AGENTS.md) and use the [regression procedures](../../REGRESSION.md#cold-board-entry-timing).
+Both issues below were reproduced on 2026-11-28 and remain open. Fixes have not been attempted.
 
-## 1. Raceway first-load blackout and lag
+## Reproducing cold loads
 
-The owner saw several assets appear black for about a second on first entry to Roll 'em Raceway.
-They saw no similar visual issue on the volcano board. In the owner session, Raceway's `bd04`
-archive opened at 113.60 s and frame gaps of 1.86 s and 3.80 s followed. Texture and buffer
-work took 1.75 s and 1.63 s on the GPU thread in the longest frame. The number of draws skipped
-while shaders compiled rose around that interval. The affected draw or material is unknown.
-See [bug 29](../JAMBOREE_PORT.md#bug-29-assets-briefly-black-on-first-raceway-entry-open).
+An empty runtime shader cache is not enough. NVIDIA's own disk cache keeps earlier compiles, which is why
+earlier Raceway replays showed only 417-500 ms gaps. Give each replay an empty `nvcache` folder and launch
+it with `__GL_SHADER_DISK_CACHE=1`, `__GL_SHADER_DISK_CACHE_PATH=<replay>\nvcache` and
+`__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1`. Add `SWR_SLOW_FRAME_MS=50`, `SWR_GL_UPLOAD_MS=20`, `SWR_CMP_LOG=1`,
+`SWR_SHOT8_FLAG=6` and `SWR_TEST_SHOT_LIMIT=240`. Create `burst.flag` in the replay to sample frames
+about every 100 ms. The regression guide describes the new-party menu route from the `galleria-opening`
+checkpoint. `_work/finish-replay.ps1` clears `nvcache` with the other generated files.
 
-1. Build the branch into an isolated Windows OpenGL replay. Start a **new party** on Roll 'em
-   Raceway and verify `/Archive/bd~bd04.nx.bea` in `Recomp.log`. Earlier Raceway resume runs
-   had 417–500 ms gaps and did not capture the blackout.
-2. Use `SWR_SLOW_FRAME_MS=50`, `SWR_GL_UPLOAD_MS=20`, and `SWR_CMP_LOG=1`. Keep a short sample
-   around the first visible board frames and correlate those frames with the timing and compiler logs.
-3. Compare the bad frames with an immediate re-entry under the same settings. If the blackout
-   recurs, identify a draw, texture, or material that changes as the assets become visible.
-   Compare Raceway and the volcano board in both launch orders using separate runtime shader caches.
-   Record frame gaps and the duration of the blackout separately.
+## 1. Raceway first-load blackout and lag (bug 29)
 
-## 2. First-hover character previews
+With both caches cold, a new Raceway party had gaps of 1.2, 2.4 and 4.2 s. The board then appeared with
+the track, tire stacks and crowd black for about 0.5 s. Every slow compressed upload, up to 1,033 ms,
+ended with an in-process shader compile. The NVIDIA worker context blocks driver calls on the GL thread.
+With a warm driver cache, the same route peaked at 402 ms. Full helper mode (`SWR_SHADER_PROC=1`) reduced
+the longest gap to 872 ms, but it left the screen black for several seconds while three helpers worked through 188 programs.
 
-On a fresh start the owner estimated about 700 ms from first hover to a visible 3D model.
-Revisiting the same character appeared immediate. The screenshot shows Boo selected with an
-empty model area. The earlier NVIDIA shader-helper change addressed frame stalls on character
-switches. This report concerns preview latency, which that test did not measure.
-See [bug 28](../JAMBOREE_PORT.md#bug-28-character-preview-is-blank-on-first-hover-open).
+Next:
+1. Prototype a scheduling change that keeps in-process compiles off the GL thread's critical path on NVIDIA.
+   Options include more helper processes, giving required programs priority, and holding in-process compiles
+   while uploads are queued. Compare each candidate with the cold baseline in the port notes, recording frame gaps
+   and black-frame duration separately.
+2. Trace a black frame (`SWR_TRACE_EVERY`, bounded) to find whether the black materials come from skipped
+   programs or textures that are still pending.
+3. Compare Raceway and the volcano board in both launch orders with separate empty caches.
 
-1. In a fresh background launch, highlight Boo and then a second previously unseen character.
-   Move away and revisit each in the same session.
-2. Measure from the visible highlight or name change to the first frame with the 3D model.
-   Record the largest frame gap in that interval and correlate it with `SWR_CMP_LOG=1` output.
-   Check model preparation and draw readiness if the menu continues presenting while the model is blank.
-3. Record first-hover and revisit timings and note the runtime shader cache state. The driver's
-   cache can stay warm even when the runtime cache starts empty.
+## 2. First-hover character previews (bug 28)
 
-Update the bug entries and playtest log with the reproduction results, including any difference
-between the owner's run and the replay. Keep the timing logs and the smallest useful visual sample.
-Use `_work/finish-replay.ps1` to clear generated test captures and caches after retaining that evidence.
+Each character's preview needs two programs of its own. With cold caches, they took 0.3-0.9 s each, and
+Boo stayed blank for 1.36 s and Spike for 0.93 s. The menu kept presenting at 60 FPS, and revisits were
+immediate. With a warm driver cache, only Monty Mole's 817 ms compile showed a delay. The model appears
+about 0.5 s after its second program finishes, and the cause is unknown.
+
+Next: identify what happens between the compile and the visible model. Re-measure after the scheduling change above.
+
+## Evidence
+
+Logs are in the four `galleria-opening-20261128-13*` replays under `_work/save-library/runs`. The
+sampled frames are under `_work/save-library/evidence/bug28-*` and `bug29-*`. The build snapshot is
+`_work/triage-snap-179661b`. Route scripts are in `_work/board-entry-stalls/triage-2026-11-28`.
+These are local only.
