@@ -210,6 +210,9 @@ bounded sequence of frames around the first visible board image and repeat on re
 same settings. Use `SWR_CMP_LOG=1` with the upload and slow-frame timings. If assets are still
 black in a repeatable frame, compare its draw trace with a frame where they are visible. Compare
 with the volcano board in both launch orders using separate caches to check for order effects.
+On the tested RTX 4060 Ti, the cold new-party Raceway entry now peaks near 0.57 s with no slow uploads.
+The log should show seven compiler threads on 20 or more hardware threads. A gap over 1.5 s, or uploads over
+100 ms that end with a `(source)` compile, means skippable compiles are running in the game again.
 
 ## First-hover character preview timing
 

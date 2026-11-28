@@ -3,6 +3,9 @@ OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
+- NVIDIA OpenGL: first loads with empty shader caches no longer freeze for seconds. On Roll 'em Raceway the longest
+  pause fell from 4.2 s to under 0.6 s, and first-hover character previews no longer wait behind each other (bugs 28, 29).
+- NVIDIA OpenGL: rebuilding shaders after a driver update runs in the background without dropping the frame rate.
 - Reproduced the Raceway first-load blackout and slow first-hover previews with cold shader caches (bugs 28, 29).
 - Replay cleanup also clears an isolated NVIDIA shader cache used for cold-load tests.
 - Prioritized the Raceway first-load blackout and lag, followed by slow first-hover character previews.

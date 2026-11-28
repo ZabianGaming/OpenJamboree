@@ -17,15 +17,15 @@ Last updated 2026-11-28. Keep this table current with every change (see `AGENTS.
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
-| First-hover character previews | reproduced with cold runtime and NVIDIA driver shader caches: each newly hovered character compiles two programs (0.3-0.9 s each) and its preview stays blank for 0.9-1.4 s while the menu keeps presenting. Revisits are immediate. Fix open (bug 28) |
+| First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
 | Boards | all seven load and play their first turn (section 9). Mega Wiggler's Tree Party (`bd01.nro`) plays further: intro, dice/items/board menu, HUD, CPU turns, minigame and back, autosave, 55-60 FPS. Full 10-turn parties not played through yet |
 | Minigames | **107 of 112** played from practice to the results in Minigame Bay (section 10); the other 5 are locked on the test save. Sandwiched also played inside a party, back to the board |
 | Fast-forward | The owner confirmed fast-forward works on the updated OpenGL runtime. Heavy scenes in the opening fell short of the targets |
 | Motion minigames (25) | **fixed** (bug 19): play as one Joy-Con with F9; right stick tilts, O shakes. Feel still to be checked by the owner (M10) |
 | New party | works: party rules tutorial (scroll with the D-pad), board and settings, turn order, first turn, autosave |
 | Pause menu on the board | works (Resume, exit to the balloon or plaza with its confirmation) |
-| Load hitches | OpenGL texture preparation is faster (bug 26). First-entry gaps of 2.7-7.2 s remain open (section 9). Individual compressed 2D upload timings can now be logged on the OpenGL queue |
-| Raceway first load | reproduced with cold runtime and NVIDIA driver shader caches: a 4.2 s frame gap, then the track, tire stacks and crowd draw black for about 0.5 s. In-process shader compiles stall texture uploads on the GL thread. Fix open (bug 29) |
+| Load hitches | OpenGL texture preparation is faster (bug 26). On NVIDIA, cold shader compiles no longer stall the OpenGL thread (bug 29). The older 2.7-7.2 s first-entry gaps on other boards (section 9) need a recheck. Individual compressed 2D upload timings can now be logged on the OpenGL queue |
+| Raceway first load | **fixed on the tested NVIDIA driver** (bug 29): with both shader caches empty, the longest frame gap fell from 4.2 s to 0.56-0.57 s and the board is complete about 5 s after entry instead of 11 s. The ground can still be black for about 1 s while its programs compile. The board looks unchanged with warm caches |
 | Save dates | **fixed** (bug 6): parties were dated 12/31/1969 |
 | Mode list backdrop | not reproduced: the gray panel seen there is the game's own Offline Data dialog |
 | Reading the user's dump in place | works (`game_dump=`), nothing copied |
@@ -258,6 +258,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   multi-second pauses before the roster. Windows NVIDIA auto mode now queues separable shaders of 48 KiB
   or more for the helper when their draws can be skipped while compiling. The first compiler worker stays
   available for the regular queue. Explicit `shader_process=0` or `1` still selects in-process or full helper mode.
+- Superseded by bug 29: every skippable compile now goes to a helper, with more helpers and a rescue path for
+  required draws. Full helper mode still sends required compiles to the helper too.
 - In a forced-cache-miss background replay, all three shaders compiled in the helper. The same switching
   sequence stayed below 50 ms per frame gap even while the fragment shader took 856 ms. Waluigi's initial
   preview rendered correctly and the title-to-roster replay peaked at 166 ms.
@@ -449,7 +451,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   unexplained. The opt-in trace times each completed compressed 2D upload on the GL thread. It records the
   dimensions, mip level, format and byte count so the delay can be matched to the surrounding frame.
 
-### Bug 28: character preview is blank on first hover (open)
+### Bug 28: character preview is blank on first hover (improved, driver-limited)
 
 - On a fresh start, first hover over a character took about 700 ms to show the 3D model. The owner
   reported immediate previews on revisiting characters in the same session. The screenshot shows
@@ -473,8 +475,16 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - Revisits to Boo, Spike, Bowser Jr. and Monty Mole showed the model in the first sample. The programs are kept in the
   runtime cache, so a later launch loads their binaries. The owner's 700 ms estimate matches a cold driver compile.
   The remaining questions are what follows the compile and why the game shows the model about half a second later.
+- The half second was mostly queueing. In the old auto mode, each character's two programs waited behind those of
+  the characters passed on the way. With the bug 29 change, they compile in parallel helpers. In a cold run the larger
+  program still took 760-800 ms in the driver. The first frame drawn with it then stalled for 160-190 ms, and the model
+  appeared on the next sample. Boo appeared after 0.97 s (was 1.36 s) and Spike after 0.93 s.
+- With the runtime cache filled and the driver cache empty, binaries loaded in 6-9 ms. Each new preview's first
+  draw still stalled the frame for 145-256 ms, and the model appeared within about 0.3 s of the highlight. That stall is
+  inside the NVIDIA driver. A cold compile takes the same time in-process, and an in-process compile would stall
+  every frame. The remaining first-ever delay is the driver's compile time, and later launches use the runtime cache.
 
-### Bug 29: assets briefly black on first Raceway entry (open)
+### Bug 29: assets briefly black on first Raceway entry (fixed on the tested NVIDIA driver)
 
 - On the first Roll 'em Raceway load, the owner saw multiple assets black for about a second and
   a substantial frame-rate drop. They did not see the same black assets on the volcano board.
@@ -503,6 +513,32 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - The owner's session (`bd04` at 113.60 s) recorded 2,456 more skipped draws waiting for shaders across the gap, so
   its runtime cache was also missing programs for that party. Their cache holds 82 of the 188 programs this replay compiled.
   The cause of the gap differs by run, so the volcano-board comparison and both launch orders have not been run yet.
+- Fix (NVIDIA auto mode in `gpu_gl.c`): every source compile for a draw that can be skipped goes to a helper process,
+  not only programs of 48 KiB or more. Each extra compiler thread feeds its own helper: six on 20 or more
+  hardware threads, four on 16, three on 10 and two on 4. Up to nine compiler threads get shared contexts on NVIDIA,
+  with three elsewhere. Programs requested by draws of six vertices or fewer (full-screen and post passes) go to a
+  priority helper queue, so the image does not stay black behind a long queue. If a draw that cannot be skipped
+  needs a program still queued for a helper, a second job compiles it at the front of the in-game queue. The first
+  to finish is used. The background pack precompile also runs in the helpers. Compiles for required draws stay in the game.
+- Results with both caches empty on the same route, measured over the 20 s after `bd04` opened:
+
+  | Build | Longest gap | Slow uploads | Black frames |
+  | --- | --- | --- | --- |
+  | before | 4,242 ms | 27 (5.1 s, max 1,033 ms) | track, tires, crowd for ~0.5 s after the 4.2 s freeze |
+  | all to helper, 3 helpers (`SWR_SHADER_PROC=1`) | 872 ms | 5 | fully black ~1.8 s and ~4.3 s |
+  | skippable to helper, 4 helpers | 859 ms | 3 | fully black ~1 s and ~3 s (FIFO queue) |
+  | + full-screen priority | 914 ms | 3 | ground ~1.3 s, tires as silhouettes ~2 s |
+  | + 6 helpers, required-draw rescue (final) | 559-573 ms | 0-2 (max 66 ms) | ground ~1 s, one or two frames at a camera cut |
+
+- The 860-910 ms gaps in the intermediate builds came from a required draw waiting for an 810 ms cold compile during
+  the camera transition. The baseline had a 900 ms gap at the same point. With the rescue, the title screen's 3.6 s
+  pause became a 453 ms gap. A required draw had waited out the 3 s limit for a shader queued behind the burst.
+- With warm runtime and driver caches, the final build's Raceway entry had four gaps over 50 ms and a 393 ms maximum.
+  The earlier build had 402 ms. All 188 programs loaded from the runtime cache.
+- Precompiling the owner's 2,001-program pack with an empty driver cache, which happens after a driver update:
+  the old build ran at 0.4-2.6 FPS for the whole 150 s test with a 4.6 s maximum gap and never finished. The fix
+  stayed at 52-60 FPS and finished in 81 s.
+- Each helper process uses about 130 MB and starts on its first job. After a cold board, six helpers add about 800 MB.
 
 ## 3. Features added
 
@@ -531,6 +567,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | Env var | Effect |
 | --- | --- |
 | `SWR_DRAW_SYNC=1` (with `SWR_NO_GLQ=1`) | `glFinish` after every draw, logs each draw and the slow ones |
+| `SWR_SHP_MIN_SOURCE=N` | NVIDIA auto mode: send skippable compiles to helper processes only from N bytes of GLSL. The default is 0, so every skippable compile goes to a helper. The old behavior was 49152 |
 | `SWR_CMP_LOG=1` | logs shader worker jobs. `try binary` is a cache attempt. Completion labels distinguish binary loads from source compiles |
 | `SWR_IPC_LOG=1` | logs every IPC call and result except hid/audio/nvdrv |
 | `SWR_TRACE_DYN=lo-hi,clo-chi` (hex) | logs each function in `[lo,hi)` the first time it's called through the dispatch table from a return address in `[clo,chi)` (calls between modules, e.g. `boot.nro` → main, main → sdk) |
@@ -637,6 +674,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-28 | Roll 'em Raceway, new party, cold caches, fixed build | Longest gap 559-573 ms (was 4,242 ms). No slow uploads over 66 ms. The ground is black for about 1 s while its programs compile, and the board is complete about 5 s after entry. Warm caches are unchanged (393 ms). The title screen's cold 3.6 s pause is gone. | fixed on the tested driver (bug 29), owner check M13 |
+| 2026-11-28 | Character select, cold caches, fixed build | Boo after 0.97 s, Spike after 0.93 s. Each needs one 0.8 s driver compile and a 0.2 s first-draw stall. With a warm runtime cache, previews appear within about 0.3 s. | improved, driver-limited (bug 28) |
 | 2026-11-28 | Roll 'em Raceway, new party, cold runtime and driver caches | Replay reproduced the owner's report: frame gaps of up to 4.2 s, then black track, tires and crowd for about 0.5 s. Slow texture uploads matched in-process shader compiles. With a warm driver cache, the longest gap was 402 ms. Full helper mode cut the longest gap to 872 ms but showed several seconds of black frames. | reproduced, fix open (bug 29) |
 | 2026-11-28 | Character select, cold runtime and driver caches | Boo stayed blank for 1.36 s and Spike for 0.93 s after their names appeared. Each character compiled two programs taking 0.3-0.9 s each. The menu presented at 60 FPS, with a 258 ms maximum gap. Revisits appeared immediately. With a warm driver cache only Monty Mole was slow (817 ms compile). | reproduced, fix open (bug 28) |
 | 2026-11-28 | Character select, fresh start | Newly hovered characters took about 700 ms to display. Revisited previews appeared immediately. Boo's portrait and name updated while the 3D area stayed empty. | owner screenshot and timing estimate. Preview latency remains open (bug 28) |
@@ -688,35 +727,30 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M9 | Rewards screen | the area below the header is plain black | pending |
 | M10 | Motion minigames | with F9 (one Joy-Con) the right stick tilts and O shakes; do the 25 motion games feel playable? | pending |
 | M11 | Fast-forward audio | Check pitch and continuity at 1x, 2x and 4x during play and when switching back to 1x. | Owner confirmed fast-forward worked after launching the updated executable (bug 21) |
+| M13 | First load after a shader cache reset | After the next playtest update, start a new Roll 'em Raceway party and hover new characters. Is there a freeze, and how long do black areas last? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
 
 Start with the [playtest triage handoff](handoff/playtest-triage.md).
 
-1. **Cold shader bursts on NVIDIA (bugs 29 and 28).** Keep in-process compiles from stalling GL-thread
-   uploads without the slower full helper mode. Options include more helper processes, giving
-   required programs priority, and pausing in-process compiles while uploads are queued. Then identify why
-   pending materials draw black instead of being skipped (trace a black frame with `SWR_TRACE_EVERY`).
-   Measure each candidate on the cold-driver-cache new-party route in `REGRESSION.md`.
-2. Raceway against the volcano board in both launch orders with separate empty caches (bug 29), and
-   the half-second delay between a preview's last program and its visible model (bug 28).
-3. Reproduce the first-entry stall on the Galleria `bd05` route. Match `SWR_GL_UPLOAD_MS=20` and
-   `SWR_SLOW_FRAME_MS=50` timestamps to the asset loads and compute readback messages. Compare time spent in an
-   individual driver upload with the time waiting for a batch or a guest fence.
-4. Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
-5. Record the results of owner checks M1-M10 and M12 in the playtest log (section 7).
-6. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
-7. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
-8. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
+1. Owner check M13 on the cold-cache fix (bug 29). Then recheck the older first-entry gaps on the other boards
+   (section 9) and the Galleria `bd05` stall with the fix. Compare Raceway with the volcano board in both launch orders.
+2. Remaining cold-load black areas: why skipped materials leave black silhouettes rather than nothing
+   (a depth or shadow pass still draws). Trace one frame with a bounded `SWR_TRACE_EVERY`.
+3. Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
+4. Record the results of owner checks M1-M10, M12 and M13 in the playtest log (section 7).
+5. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
+6. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
+7. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
    game's own fade or a rendering bug.
-9. Plaza overview: the paving around the fountain looks noisy from far away (reported; likely the texture's lower
+8. Plaza overview: the paving around the fountain looks noisy from far away (reported; likely the texture's lower
    mips, ASTC decoded to BC3 on GPUs without ASTC). Not reproduced yet: needs the first-visit plaza tour.
-10. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
-11. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
-12. Packaging: fold `get_gxx.py` into `tool/get_deps.py`, make `--link` the tool's default, and a release check that
+9. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
+10. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
+11. Packaging: fold `get_gxx.py` into `tool/get_deps.py`, make `--link` the tool's default, and a release check that
    no file in the package came from the dump. `CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-13. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
+12. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
     turn and in an active minigame. See `docs/handoff/fast-forward.md`.
 
 ## 9. Board coverage
