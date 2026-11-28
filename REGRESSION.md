@@ -196,6 +196,20 @@ whether a queued compressed 2D upload accounts for a gap, set `SWR_GL_UPLOAD_MS=
 its timestamp and duration in `Recomp.log` with the slow frame and watchdog lines. Keep the timing
 logs and clean up generated caches and replay binaries after checking.
 
+For the reported Raceway blackout, start a new party on Roll 'em Raceway (`bd04`). Save a short,
+bounded sequence of frames around the first visible board image and repeat on re-entry with the
+same settings. Use `SWR_CMP_LOG=1` with the upload and slow-frame timings. If assets are still
+black in a repeatable frame, compare its draw trace with a frame where they are visible. Compare
+with the volcano board in both launch orders using separate caches to check for order effects.
+
+## First-hover character preview timing
+
+In a fresh background launch, highlight Boo, move away and return. Repeat with a second previously
+unseen character. Record time from the highlight or name change to the first visible 3D model
+and the longest frame gap in that interval. Log shader jobs with `SWR_CMP_LOG=1` and use
+`SWR_SLOW_FRAME_MS=50`. An empty runtime shader cache can leave the driver's own cache warm.
+Keep the recording or frame sample short enough to cover the hover and the revisit.
+
 ## When something breaks
 
 1. **Find the change.** Most fixes have a switch that turns them off (`grep -n 'getenv("SWR_' runtime/*.c`). Run

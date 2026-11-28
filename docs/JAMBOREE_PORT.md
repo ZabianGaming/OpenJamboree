@@ -17,6 +17,7 @@ Last updated 2026-11-28. Keep this table current with every change (see `AGENTS.
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
+| First-hover character previews | owner reports an approximately 700 ms delay on first hover and immediate previews on revisit. Cause open (bug 28) |
 | Boards | all seven load and play their first turn (section 9). Mega Wiggler's Tree Party (`bd01.nro`) plays further: intro, dice/items/board menu, HUD, CPU turns, minigame and back, autosave, 55-60 FPS. Full 10-turn parties not played through yet |
 | Minigames | **107 of 112** played from practice to the results in Minigame Bay (section 10); the other 5 are locked on the test save. Sandwiched also played inside a party, back to the board |
 | Fast-forward | The owner confirmed fast-forward works on the updated OpenGL runtime. Heavy scenes in the opening fell short of the targets |
@@ -24,6 +25,7 @@ Last updated 2026-11-28. Keep this table current with every change (see `AGENTS.
 | New party | works: party rules tutorial (scroll with the D-pad), board and settings, turn order, first turn, autosave |
 | Pause menu on the board | works (Resume, exit to the balloon or plaza with its confirmation) |
 | Load hitches | OpenGL texture preparation is faster (bug 26). First-entry gaps of 2.7-7.2 s remain open (section 9). Individual compressed 2D upload timings can now be logged on the OpenGL queue |
+| Raceway first load | owner reports temporarily black assets. The playtest log records a 3.8 s frame gap on entry. Visual cause open (bug 29) |
 | Save dates | **fixed** (bug 6): parties were dated 12/31/1969 |
 | Mode list backdrop | not reproduced: the gray panel seen there is the game's own Offline Data dialog |
 | Reading the user's dump in place | works (`game_dump=`), nothing copied |
@@ -447,6 +449,35 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   unexplained. The opt-in trace times each completed compressed 2D upload on the GL thread. It records the
   dimensions, mip level, format and byte count so the delay can be matched to the surrounding frame.
 
+### Bug 28: character preview is blank on first hover (open)
+
+- On a fresh start, first hover over a character took about 700 ms to show the 3D model. The owner
+  reported immediate previews on revisiting characters in the same session. The screenshot shows
+  Boo's name and highlighted portrait with an empty 3D preview. The delay is the owner's estimate.
+- The screenshot captures the menu update before the model appears. It has no matching input or
+  frame timestamps, so whether presents continued through the wait is unknown. The NVIDIA shader
+  helper was active in the available playtest log. Bug 16 established that source shader compiles
+  could interrupt presents on an earlier runtime, but that fix did not measure time to a visible model.
+- Compare first hover and revisit in one fresh process. Time selection-to-model separately from
+  the largest frame gap. Pair the sample with shader-job and draw-readiness logs before attributing
+  the delay to shader compilation or model preparation.
+
+### Bug 29: assets briefly black on first Raceway entry (open)
+
+- On the first Roll 'em Raceway load, the owner saw multiple assets black for about a second and
+  a substantial frame-rate drop. They did not see the same black assets on the volcano board.
+  There is no capture of the bad Raceway frames. The board and session conditions remain open.
+- In the owner playtest logs, `bd04` opened 113.60 s after launch. Frame gaps of 1,858 ms and 3,801 ms
+  followed. The slowest frame recorded 1,753 ms of GPU-thread texture work and 1,626 ms of buffer work.
+  These categories include work and waits on the runtime thread. They do not time individual driver calls.
+- The count of draws skipped while shaders were compiling increased from 8,965 to 11,421 in the
+  five-second sample spanning the end of the longest gap. Those counts identify a candidate for the black assets, but
+  do not identify the affected draws or distinguish skipped draws from a texture or material problem.
+  The earlier short, cold-shader-cache Raceway resumes (417-500 ms) did not capture the visual symptom.
+- Prioritize the new-party loading route for the next capture. Compare a cold first entry and an
+  immediate re-entry, then run Raceway and the volcano board in both orders with independent clean
+  caches. Compare the first visible frames with shader readiness, texture uploads and GL queue waits.
+
 ## 3. Features added
 
 - `_work/playtest-build.ps1` builds the current Windows OpenGL checkout and updates `games/Recomp.exe` only
@@ -580,6 +611,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-28 | Character select, fresh start | Newly hovered characters took about 700 ms to display. Revisited previews appeared immediately. Boo's portrait and name updated while the 3D area stayed empty. | owner screenshot and timing estimate. Preview latency remains open (bug 28) |
+| 2026-11-28 | Roll 'em Raceway, first load | Owner saw temporarily black assets and low FPS. The entry log recorded a 3.8 s frame gap. The owner did not see the same visual symptom on the volcano board. | entry hitch confirmed in logs. Visual symptom needs a capture (bug 29) |
 | 2026-11-28 | Rainbow Galleria, turn 1 resume, cold shader cache | Selecting Offline Data slot four opened `bd05`. The next 20 s had four frame gaps over 50 ms, with a 554 ms maximum. The slowest logged compressed 2D upload took 5.2 ms. | exited normally. Original 7.2 s new-party stall remains open |
 | 2026-11-28 | Roll 'em Raceway, cold shader cache | Three isolated replays opened `bd04`. In the next 20 s the longest frame gaps were 417-500 ms. Individual compressed 2D uploads peaked at 15.4 ms. | upload trace verified. The multi-second stall did not recur |
 | 2026-11-28 | Roll 'em Raceway, cold board entry | Baseline and updated background replays opened `bd04`. The longest frame gap fell in this pair, with six gaps over 50 ms in both. | exact untile output and faster CPU routine verified. This pair was previously labeled Rainbow Galleria (bug 26) |
@@ -635,6 +668,9 @@ Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session
 2. Reproduce the first-entry stall on the Galleria `bd05` route. Match `SWR_GL_UPLOAD_MS=20` and
    `SWR_SLOW_FRAME_MS=50` timestamps to the asset loads and compute readback messages. Compare time spent in an
    individual driver upload with the time waiting for a batch or a guest fence.
+   For Raceway, capture the first visible frames during a new-party entry and compare cold entry with
+   re-entry and the volcano board (bug 29). Time the first visible character model separately from
+   dropped or delayed presents on fresh character select (bug 28).
 3. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
 4. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
 5. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
@@ -662,7 +698,7 @@ reveal scenes. This covers the board paths after availability checks. Normal ach
 | Mega Wiggler's Tree Party | Resume, turn 1 and exit to the balloon | Existing coverage includes autosave and a minigame return |
 | Rainbow Galleria | New party, turn 1 dice and walking, exit, new save slot dated correctly | Up to 7.2 s without a new frame during first entry. A later run with warmed shader caches had no gap over 1.5 s on entry |
 | Goomba Lagoon | New party, turn 1 CPU dice and walking, exit, new save slot dated correctly | Up to 4.6 s without a new frame during board entry |
-| Roll 'em Raceway | New party, opening, turn 1 CPU kart movement and coin result | Up to 4.8 s without a new frame during board entry |
+| Roll 'em Raceway | New party, opening, turn 1 CPU kart movement and coin result | Up to 4.8 s without a new frame during board entry. Owner later reported temporarily black assets on first load, with a 3.8 s frame gap in that run (bug 29) |
 | Western Land | Reveal, new party, first CPU movement and Lucky Space roulette | Up to 2.7 s without a new frame during board entry. The slowest source shader job in that window took 1.83 s |
 | Mario's Rainbow Castle | Reveal, new party, autosave, turn 1 player dice and walking, exit | Up to 4.6 s without a new frame during board entry |
 | King Bowser's Keep | Reveal, new party, Impostor Bowser introduction, turn 1 CPU dice and walking, Creepy Dice Block result | Up to 4.2 s without a new frame during board entry |
