@@ -23,7 +23,7 @@ Last updated 2026-11-28. Keep this table current with every change (see `AGENTS.
 | Motion minigames (25) | **fixed** (bug 19): play as one Joy-Con with F9; right stick tilts, O shakes. Feel still to be checked by the owner (M10) |
 | New party | works: party rules tutorial (scroll with the D-pad), board and settings, turn order, first turn, autosave |
 | Pause menu on the board | works (Resume, exit to the balloon or plaza with its confirmation) |
-| Load hitches | OpenGL texture preparation is faster (bug 26). The tested Mega Wiggler resume route stayed below 1.5 s per frame gap. Other boards showed 2.7-7.2 s gaps on first entry (section 9). Long stalls remain open |
+| Load hitches | OpenGL texture preparation is faster (bug 26). First-entry gaps of 2.7-7.2 s remain open (section 9). Individual compressed 2D upload timings can now be logged on the OpenGL queue |
 | Save dates | **fixed** (bug 6): parties were dated 12/31/1969 |
 | Mode list backdrop | not reproduced: the gray panel seen there is the game's own Offline Data dialog |
 | Reading the user's dump in place | works (`game_dump=`), nothing copied |
@@ -425,7 +425,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 
 ### Bug 26: texture preparation during board entry
 
-- A cold-cache replay of the Rainbow Galleria checkpoint reached its board archive and recorded a 668 ms
+- A cold-cache replay selected the first slot of the `galleria-opening` checkpoint. It opened
+  Roll 'em Raceway (`bd04`) and recorded a 668 ms
   gap between frames. The GPU thread spent 297 ms on texture work in that frame. That timing includes
   more than untile work, so the full frame is tracked separately from the CPU routine.
 - The OpenGL runtime now checks the bounds of a complete GOB row segment run once and copies four
@@ -437,6 +438,14 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - In one matched cold-cache pair, the longest frame gap in the 20 seconds after the board archive
   opened fell from 668 ms to 622 ms. Both runs had six gaps over 50 ms. Texture work in the slowest
   frame was 297 ms before and 316 ms after, so the pair does not isolate a board-wide speedup.
+- The earlier timing script matched `bd04`. The Galleria party is in the fourth slot of the
+  checkpoint's Offline Data menu and opens `bd05`. Use the archive opened on each run to
+  identify the board when comparing timings.
+- In the original Galleria run, the watchdog sampled a compressed 2D upload, about 32 MB of queued
+  GL calls and 14 held guest fence writes. Its 2.4 s timing was for the whole GL batch. The readback
+  timeout released the held writes about 3.2 seconds before the next frame, leaving part of the stall
+  unexplained. The opt-in trace times each completed compressed 2D upload on the GL thread. It records the
+  dimensions, mip level, format and byte count so the delay can be matched to the surrounding frame.
 
 ## 3. Features added
 
@@ -488,6 +497,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | `SWR_NO_ICON_SWAP=1` | disable position transforms for the button icon sheets and balloon confirm mask (bugs 11 and 22) |
 | `SWR_BACKGROUND=1` | background test mode: the window sits past the right edge of all monitors, is never activated, has no taskbar or Alt+Tab entry; sound is silenced (still sent to the device so audio timing is unchanged); the real pad, mouse and keyboard are ignored, only posted keys count. F7 captures and logs work as usual. `run.ps1` sets it unless `-Foreground` |
 | `SWR_SPEED=1`, `SWR_SPEED=2` or `SWR_SPEED=4` | startup fast-forward target on OpenGL, for scripted tests. Invalid values use 1x |
+| `SWR_GL_UPLOAD_MS=N` | log queued `glCompressedTexSubImage2D` driver calls taking at least N ms in `Recomp.log`. Off by default. Use with `SWR_SLOW_FRAME_MS` for board-entry stalls |
 | `SWR_MUTE=1` | silence only, everything else as normal |
 | `SWR_SHOT8_EVERY=N[@s[,max]]` | an F7 capture every N presented frames, optionally from s seconds after the first frame and up to max captures (default 40, also subject to the shared screenshot budget) |
 | `SWR_SHOT8_FLAG=N` | while `burst.flag` exists in the game folder, an F7 capture every N presents within the shared screenshot budget |
@@ -570,7 +580,9 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
-| 2026-11-28 | Rainbow Galleria, cold board entry | Baseline and updated background replays opened the board; the longest frame gap fell in this pair, with six gaps over 50 ms in both. | exact untile output and faster CPU routine verified; repeat board timing before attributing a change (bug 26) |
+| 2026-11-28 | Rainbow Galleria, turn 1 resume, cold shader cache | Selecting Offline Data slot four opened `bd05`. The next 20 s had four frame gaps over 50 ms, with a 554 ms maximum. The slowest logged compressed 2D upload took 5.2 ms. | exited normally. Original 7.2 s new-party stall remains open |
+| 2026-11-28 | Roll 'em Raceway, cold shader cache | Three isolated replays opened `bd04`. In the next 20 s the longest frame gaps were 417-500 ms. Individual compressed 2D uploads peaked at 15.4 ms. | upload trace verified. The multi-second stall did not recur |
+| 2026-11-28 | Roll 'em Raceway, cold board entry | Baseline and updated background replays opened `bd04`. The longest frame gap fell in this pair, with six gaps over 50 ms in both. | exact untile output and faster CPU routine verified. This pair was previously labeled Rainbow Galleria (bug 26) |
 | 2026-11-28 | Kamek's opening flyover | Matched background runs averaged 53.9 and 58.5 FPS over the sampled opening segment before and after the conversion change. | improvement measured (bug 24) |
 | 2026-11-28 | Hot-Air Balloon | The open destination prompt moved its confirm dot between bottom and right after a layout change. Mock pads exercised SDL3 layout selection, drift, the Switch override and detach/reattach. | background OpenGL and automated input checks passed. Physical controller handoff pending (bug 22) |
 | 2026-11-28 | Mega Wiggler's Tree Party, turn 2 | Repeatedly opened and exited Look Around from Mario's turn menu and moved the cursor between spaces. | no freeze reproduced (bug 25) |
@@ -620,9 +632,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 ## 8. Next steps
 Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
 1. Record the results of owner checks M1-M10 and M12 in the playtest log (section 7).
-2. First-entry board stalls (2.7-7.2 s, section 9) and small lag spikes during play: use `SWR_SLOW_FRAME_MS=50` and
-   match frame timestamps to asset loads. For the reproducible board load hitch, investigate the time outside the
-   GPU-thread categories before tuning texture work.
+2. Reproduce the first-entry stall on the Galleria `bd05` route. Match `SWR_GL_UPLOAD_MS=20` and
+   `SWR_SLOW_FRAME_MS=50` timestamps to the asset loads and compute readback messages. Compare time spent in an
+   individual driver upload with the time waiting for a batch or a guest fence.
 3. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
 4. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
 5. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
