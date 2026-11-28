@@ -539,12 +539,31 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   the old build ran at 0.4-2.6 FPS for the whole 150 s test with a 4.6 s maximum gap and never finished. The fix
   stayed at 52-60 FPS and finished in 81 s.
 - Each helper process uses about 130 MB and starts on its first job. After a cold board, six helpers add about 800 MB.
+- Shader preloading across runtime updates: the runtime now also saves each shader's translation inputs in
+  `shader_cache/shader_inputs_v1.bin`. Those inputs are the guest code, the stage, the attribute, texture and
+  render-target masks, the GS vertex count, whether a GS is bound, and the constant-buffer words the translator
+  read for jump tables. At startup the records are translated with the current runtime, about 270-300 ms for 600
+  records at 2 ms a frame. Programs with no binary are precompiled in the helpers. This covers translator changes,
+  which made the GLSL pack's keys useless.
+- Test: one run on the cold route recorded 588 records (2.8 MB; the GLSL pack is 22 MB). A new replay with only that
+  file and empty caches translated all 588 in 299 ms and had them compiled by 26 s. At Raceway entry all 186
+  programs came from the binary cache, matching 100%. The board was correct from its first frame, with no black
+  ground or silhouettes. With all caches warm, the 603 records all matched existing binaries and the entry peaked at 392 ms.
+- Frame gaps on that first entry stayed at 0.8-1.1 s, similar to a fully cold entry. With NVIDIA's own cache empty,
+  each binary load in the game process took 20-36 ms on average and up to 710 ms. With a warm driver cache the same
+  loads took about 4 ms. Two attempts to warm that cost ahead of time were measured and dropped. Loading each binary
+  once in the helper did not change the game's load times. Loading it once in the game during the background
+  precompile did not either: the board-time loads still totaled 5.5 s.
 
 ## 3. Features added
 
 - `_work/playtest-build.ps1` builds the current Windows OpenGL checkout and updates `games/Recomp.exe` only
   after a successful compile. It stages the executable if the game is in use and keeps one rollback copy.
   Use `-ApplyPending` after closing the game. The developer guide describes the separate bundled launcher update.
+- Shader inputs file (`shader_cache/shader_inputs_v1.bin`, bug 29): every new Maxwell shader's translation
+  inputs are saved. At startup they are translated with the current runtime, and anything missing from the binary
+  cache is precompiled in the background. Shaders seen before therefore don't load cold after a runtime update
+  that changes the generated GLSL. The file holds guest shader code, so it stays local like the rest of `shader_cache`.
 - `game_dump=` (new `[Game]` section in the game's `.ini`): exefs and romfs are read from the user's own extracted
   dump where it is. Saves, `sdmc` and fonts stay in `<name>_data/`. If neither `game_dump` nor `<name>_data/` has
   `exefs/main`, a folder picker asks for the dump (3 tries, then a clear error). The dump's `main.npdm` program id
@@ -738,6 +757,8 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
    (section 9) and the Galleria `bd05` stall with the fix. Compare Raceway with the volcano board in both launch orders.
 2. Remaining cold-load black areas: why skipped materials leave black silhouettes rather than nothing
    (a depth or shadow pass still draws). Trace one frame with a bounded `SWR_TRACE_EVERY`.
+   NVIDIA's first in-process binary load (20-700 ms with a cold driver cache) is the remaining first-load stall.
+   Shaders never seen on the machine would need precompiling from the dump's own shader archives (option B in bug 29).
 3. Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
 4. Record the results of owner checks M1-M10, M12 and M13 in the playtest log (section 7).
 5. Full 10-turn parties through the results screen, and board-specific events on all seven boards.

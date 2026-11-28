@@ -12,6 +12,11 @@ Read [the project rules](../../AGENTS.md) and use the [regression procedures](..
 - **Bug 28, first-hover previews:** improved but limited by the driver. A cold preview waits for one 0.8 s driver
   compile plus a 0.2 s first-draw stall. With a warm runtime cache, a preview appears within about 0.3 s.
 - **Side effect:** rebuilding the shader pack after a driver update no longer drops the game to 1-2 FPS.
+- **Shader preloading (option A):** `shader_cache/shader_inputs_v1.bin` saves each shader's translation inputs.
+  At startup they are retranslated with the current runtime and precompiled, so a runtime update no longer makes
+  known shaders cold. In tests, 100% of saved shaders matched and the first board entry had no black assets. With an
+  empty NVIDIA cache, frame gaps still reach about 0.8-1.1 s because of the driver's first in-process binary load.
+  Shaders never seen on the machine would need option B (precompile from the dump's shader archives).
 
 ## Reproducing cold loads
 

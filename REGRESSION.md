@@ -214,6 +214,12 @@ On the tested RTX 4060 Ti, the cold new-party Raceway entry now peaks near 0.57 
 The log should show seven compiler threads on 20 or more hardware threads. A gap over 1.5 s, or uploads over
 100 ms that end with a `(source)` compile, means skippable compiles are running in the game again.
 
+To check shader preloading, copy only `shader_cache/shader_inputs_v1.bin` from a finished replay into a fresh
+replay with empty caches. The log should report the saved inputs as translated, with none already compiled, and
+later report the pack as precompiled. On the same route, the board entry's `cmp: done` lines should all say
+`(binary)` and its first frames should have no black assets. With all caches warm, every record should be
+reported as already compiled.
+
 ## First-hover character preview timing
 
 In a fresh background launch, highlight Boo, move away and return. Repeat with a second previously
