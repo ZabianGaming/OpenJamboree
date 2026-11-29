@@ -17,6 +17,7 @@ Last updated 2026-11-29. Keep this table current with every change (see `AGENTS.
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
+| Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
 | Boards | all seven load and play their first turn (section 9). Mega Wiggler's Tree Party (`bd01.nro`) plays further: intro, dice/items/board menu, HUD, CPU turns, minigame and back, autosave, 55-60 FPS. Full 10-turn parties not played through yet |
 | Minigames | **107 of 112** played from practice to the results in Minigame Bay (section 10); the other 5 are locked on the test save. Sandwiched also played inside a party, back to the board |
@@ -452,6 +453,34 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   unexplained. The opt-in trace times each completed compressed 2D upload on the GL thread. It records the
   dimensions, mip level, format and byte count so the delay can be matched to the surrounding frame.
 
+### Bug 27: blocky paving and bright fountain reflections in the Party Plaza flyover
+
+- Reproduced the dark blocks across the paving in the first-visit overview and during the approach to
+  balloon departure, on Windows OpenGL with an RTX 4060 Ti. The user's console reference shows regular
+  paving and less intense fountain highlights.
+- Decode-to-RGBA mode, disabling anisotropic filtering, and forcing shadow comparison to pass all
+  left the paving pattern visible. The trace showed a 2048 × 2048 RGBA16F render target sampled through
+  a 12-level lighting atlas. Clamping that atlas alone to level 0 restored the paving and lawn shading.
+- Pixel readbacks matched the copied source render targets exactly at each checked level. The game builds
+  the lower levels with corner-origin, bilinear Fermi 2D blits. For the 2:1 copies it passes `(1,1)` as the
+  first sample. OpenGL expects source rectangle edges, so passing `(1,1)` directly shifted the sampling
+  footprint one texel on each axis. Each mip was used as the next source, so the
+  shift accumulated down the chain. [NVIDIA Fermi 2D sample-mode fields](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/common/sdk/nvidia/inc/class/cl902d.h).
+- The GPU blit now converts the corner-origin position to integer rectangle edges by subtracting the whole
+  texels in half a sampling step. The trial reduced the mean error against a 2 × 2 average of the parent
+  level to the scale of half-float rounding and restored the paving with lower levels enabled. Removed
+  the plaza-specific mip clamp.
+- A trial that clamped every cubemap to level 0 darkened the jets. The proper correction is in the Maxwell
+  shader translator. `TEX.B` has separate bit positions for the LOD and immediate-offset fields. Reading
+  the bound `TEX` positions made the bindless samples use implicit mip selection. The corrected decoder
+  restores the encoded levels for the water shaders while leaving ordinary filtering enabled. Translating
+  three traced plaza shaders restored 49 explicit LOD samples with zero unsupported instructions.
+  [Maxwell texture instruction encoding](https://github.com/envytools/envytools/blob/master/envydis/gm107.c).
+- The combined Windows OpenGL build displayed regular brick courses around the fountain in the first
+  overhead dialogue and in the departure shot. The basin retained its ripples with less white glare, and
+  the jets stayed visible through takeoff. A warm replay reached the island tour. The cold replay
+  still recorded multi-second gaps while loading the island scene.
+
 ### Bug 28: character preview is blank on first hover (improved, driver-limited)
 
 - On a fresh start, first hover over a character took about 700 ms to show the 3D model. The owner
@@ -756,6 +785,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | 2026-11-28 | Roll 'em Raceway, F2 panel additions (background test) | Four quick Right presses (90 ms apart) were logged as 125, 150, 200 and 250%, followed by one resize, 100% -> 250%. The panel showed 250% as 4800 x 2700. Texture filtering stepped 2x-16x, and all samplers were updated each time. The FPS counter read "60 FPS 16.6 ms" in green over the game. All settings were reloaded from the `.ini` on the next launch. With `SWR_TEST_VRAM_FREE_MB=3000`, the guard allowed up to 394% and refused 400%. | works. The out-of-memory fallback could not be triggered on this GPU |
 | 2026-11-28 | Owner playtest, F2 settings panel | Resolution scaling works. Controller D-pad navigation in the panel is correct. | confirmed (M14) |
 | 2026-11-28 | Roll 'em Raceway, F2 settings panel (background test) | F2 opened the panel on the board. Right arrow raised the scale 125% -> 150% -> 200% -> 250%, each applied within one frame (67 render targets resized), and the board rendered correctly at 250%. Shadows toggled off and on. Lowering the scale applied each step at once. F7 captured while the panel was open, and F2 and Esc both closed it with the game still running. The saved `resolution=1.25` was used on the next launch. | works. Controller, mouse and fullscreen use are owner check M14 |
+| 2026-11-28 | Party Plaza lighting follow-up | Isolated the mip shift to the Fermi 2D corner-origin conversion. The final Windows OpenGL replay showed continuous paving in the overhead dialogue and on takeoff with the full mip chain enabled. | underlying blit fixed (bug 27) |
+| 2026-11-28 | First-visit Party Plaza tour and balloon departure | Regular paving from above and during takeoff, with visibly softer fountain reflections. | verified in background Windows OpenGL (bug 27) |
 | 2026-11-28 | Rainbow Galleria, cold board entry | Baseline and updated background replays opened the board; the longest frame gap fell in this pair, with six gaps over 50 ms in both. | exact untile output and faster CPU routine verified; repeat board timing before attributing a change (bug 26) |
 | 2026-11-28 | Roll 'em Raceway, new party, cold caches, fixed build | Longest gap 559-573 ms (was 4,242 ms). No slow uploads over 66 ms. The ground is black for about 1 s while its programs compile, and the board is complete about 5 s after entry. Warm caches are unchanged (393 ms). The title screen's cold 3.6 s pause is gone. | fixed on the tested driver (bug 29), owner check M13 |
 | 2026-11-28 | Character select, cold caches, fixed build | Boo after 0.97 s, Spike after 0.93 s. Each needs one 0.8 s driver compile and a 0.2 s first-draw stall. With a warm runtime cache, previews appear within about 0.3 s. | improved, driver-limited (bug 28) |
@@ -834,13 +865,11 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
 6. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
 7. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
    game's own fade or a rendering bug.
-8. Plaza overview: the paving around the fountain looks noisy from far away (reported; likely the texture's lower
-   mips, ASTC decoded to BC3 on GPUs without ASTC). Not reproduced yet: needs the first-visit plaza tour.
-9. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
-10. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
-11. Packaging: fold `get_gxx.py` into `tool/get_deps.py`, make `--link` the tool's default, and a release check that
+8. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
+9. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
+10. Packaging: fold `get_gxx.py` into `tool/get_deps.py`, make `--link` the tool's default, and a release check that
    no file in the package came from the dump. `CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-12. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
+11. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
     turn and in an active minigame. See `docs/handoff/fast-forward.md`.
 
 ## 9. Board coverage
