@@ -86,7 +86,7 @@ notice) that the recompiler and every recompiled game show when they start.
               X/Space = A, Z = B, C = X, V = Y, Q = L, E = R, 1 = ZL, 3 = ZR,
               Enter = +, Backspace = -, U / O = left / right stick click
               C opens Look Around and V opens Board.
-    F1 help   F2 settings (resolution scale, shadows, FPS limit; applies live)
+    F1 help   F2 settings (resolution, texture filtering, FPS counter...; live)
     F3 screenshot   F4 FPS limit 60 / unlimited   F5 diagnostic trace
     F6 record .mp4 video (Windows)   F7 full-resolution PNG   F8 fast-forward (OpenGL)
     F9 player 1: Pro Controller / one Joy-Con (motion minigames: right stick
@@ -102,6 +102,9 @@ notice) that the recompiler and every recompiled game show when they start.
     resolution=1           internal resolution scale (0.25 .. 4), also F2 in game
     fps_limit=1            1 = 60 FPS like the console, 0 = unlimited
     shadows=1              0 skips shadow maps (faster on weak GPUs)
+    anisotropic_filtering=0  0 = the game's setting, 2/4/8/16 = sharper textures
+                           at an angle (also F2 in game)
+    show_fps=0             1 = FPS counter in the top-left corner (also F2)
     lsfg=1                 frame generation with YOUR OWN copy of Lossless
                            Scaling (its Lossless.dll is read at run time, it is
                            never included or copied)

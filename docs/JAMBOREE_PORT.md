@@ -39,9 +39,9 @@ Last updated 2026-11-28. Keep this table current with every change (see `AGENTS.
 | Esc | no longer quits on a tap: hold it 1.5 s (the title bar says so) |
 | Audio | audren mixer runs (DSP-ADPCM voices, BFSTM streams); a stalled output device no longer freezes the game (bug 20). Not checked by ear |
 | Background test evidence | Explicit milestone screenshots, bounded automatic captures, and cleanup for finished replays (bug 23) |
-| In-game settings (F2) | **F2** opens a settings panel over the running game: resolution scale (25-400%), dynamic resolution and its lowest scale, shadows and the FPS limit. Changes apply immediately and are saved to the `.ini`. Keyboard paths and a live resolution change were verified in a background test. Controller and mouse use need owner check M14 |
+| In-game settings (F2) | **F2** opens a settings panel over the running game: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed resolution scaling and controller D-pad navigation (M14). Mouse use is unchecked |
 | Local Windows playtest builds | `_work/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
-| Owner checks | M1-M10, M12 and M14 pending. The owner confirmed M11 on the updated runtime (section 7) |
+| Owner checks | M1-M10, M12 and M15 pending. The owner confirmed M11 on the updated runtime (section 7) |
 
 Fastest path to a board with a save (keys): + skips the intro, Q+E at the title, A through the plaza, then in the
 balloon pick Mario Party; ~2.5 min from launch. With `_work/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
@@ -467,7 +467,23 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   beside the panel or on its footer closes it. Other function keys keep working, and F1 closes the panel before
   opening the Controls page. While the panel is open the game gets no input. With dynamic resolution on, the
   resolution scale is the ceiling, and lowering it now takes effect at once. Before, the scale stayed above a
-  lowered ceiling until frame rate dropped. The resolution rows need the OpenGL renderer.
+  lowered ceiling until frame rate dropped. The resolution and texture filtering rows need the OpenGL renderer.
+  - A resolution change is applied 0.3 s after the last change, so stepping through several values resizes the
+    render targets once instead of at every step. This also applies to `resolution=` edits in the `.ini`.
+  - The size shown next to the scale is the game's 3D scene size, which is the largest widescreen color render
+    target, times the scale. Square targets are shadow maps. On Raceway the scene is 1920x1080 in both modes.
+  - Video memory guard: once a second the runtime adds up the render targets that scale, at their 100% size, and
+    asks the driver for the free video memory (`GL_NVX_gpu_memory_info` on NVIDIA, `GL_ATI_meminfo` on AMD). A scale
+    is allowed if those targets fit with a reserve of 10% of video memory or 512 MB, whichever is larger. The panel
+    won't step above that and notes the limit. A larger `resolution=` from the `.ini` renders at the largest scale
+    that fits and logs why. The limit never drops below 100%. If the driver still reports out of memory while
+    resizing, the runtime goes back to the previous scale and doesn't offer the larger one again in that session.
+    Intel drivers don't report free memory, so there only the out-of-memory fallback applies.
+  - Texture filtering (`anisotropic_filtering=0/2/4/8/16`): 0 keeps the game's own level. Other values raise
+    mipmapped linear samplers to at least that level, capped by the driver. Existing samplers are updated on change.
+  - FPS counter (`show_fps=1`): game frames per second and average frame time, updated every 0.5 s in the window's
+    top-left corner. It is green at 55 FPS and up, yellow from 28 and red below. It is drawn after the game image
+    with a small built-in pixel font, so F3/F7 screenshots and F6 recordings don't include it.
 - **F8** cycles the OpenGL fast-forward target between 1x, 2x and 4x. The window title shows the target. The runtime starts at 1x
   by default. The setting lasts for the session. F6 returns to 1x and locks the speed until recording ends.
   Faster speeds increase the live audio pitch. Guest rendering still runs on every game frame, while OpenGL
@@ -478,6 +494,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | Env var | Effect |
 | --- | --- |
 | `SWR_DRAW_SYNC=1` (with `SWR_NO_GLQ=1`) | `glFinish` after every draw, logs each draw and the slow ones |
+| `SWR_TEST_FPS_DUMP=1` | with the FPS counter on, saves the window's top-left corner as drawn to `captures/fps_overlay.ppm` once (a desktop capture of the background GL window is black) |
+| `SWR_TEST_VRAM_FREE_MB=N` | tests the F2 video memory guard by pretending N MB of video memory is free |
 | `SWR_CMP_LOG=1` | logs shader worker jobs. `try binary` is a cache attempt. Completion labels distinguish binary loads from source compiles |
 | `SWR_IPC_LOG=1` | logs every IPC call and result except hid/audio/nvdrv |
 | `SWR_TRACE_DYN=lo-hi,clo-chi` (hex) | logs each function in `[lo,hi)` the first time it's called through the dispatch table from a return address in `[clo,chi)` (calls between modules, e.g. `boot.nro` → main, main → sdk) |
@@ -583,6 +601,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-28 | Roll 'em Raceway, F2 panel additions (background test) | Four quick Right presses (90 ms apart) were logged as 125, 150, 200 and 250%, followed by one resize, 100% -> 250%. The panel showed 250% as 4800 x 2700. Texture filtering stepped 2x-16x, and all samplers were updated each time. The FPS counter read "60 FPS 16.6 ms" in green over the game. All settings were reloaded from the `.ini` on the next launch. With `SWR_TEST_VRAM_FREE_MB=3000`, the guard allowed up to 394% and refused 400%. | works. The out-of-memory fallback could not be triggered on this GPU |
+| 2026-11-28 | Owner playtest, F2 settings panel | Resolution scaling works. Controller D-pad navigation in the panel is correct. | confirmed (M14) |
 | 2026-11-28 | Roll 'em Raceway, F2 settings panel (background test) | F2 opened the panel on the board. Right arrow raised the scale 125% -> 150% -> 200% -> 250%, each applied within one frame (67 render targets resized), and the board rendered correctly at 250%. Shadows toggled off and on. Lowering the scale applied each step at once. F7 captured while the panel was open, and F2 and Esc both closed it with the game still running. The saved `resolution=1.25` was used on the next launch. | works. Controller, mouse and fullscreen use are owner check M14 |
 | 2026-11-28 | Rainbow Galleria, cold board entry | Baseline and updated background replays opened the board; the longest frame gap fell in this pair, with six gaps over 50 ms in both. | exact untile output and faster CPU routine verified; repeat board timing before attributing a change (bug 26) |
 | 2026-11-28 | Kamek's opening flyover | Matched background runs averaged 53.9 and 58.5 FPS over the sampled opening segment before and after the conversion change. | improvement measured (bug 24) |
@@ -629,12 +649,13 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M9 | Rewards screen | the area below the header is plain black | pending |
 | M10 | Motion minigames | with F9 (one Joy-Con) the right stick tilts and O shakes; do the 25 motion games feel playable? | pending |
 | M11 | Fast-forward audio | Check pitch and continuity at 1x, 2x and 4x during play and when switching back to 1x. | Owner confirmed fast-forward worked after launching the updated executable (bug 21) |
-| M14 | F2 settings panel | In fullscreen, press F2 on a board. Change the resolution scale with the keyboard, then the controller (D-pad, A, B) and the mouse. Is the panel readable and does the board look sharper above 100%? Does the cursor show only while the panel is open? | pending |
+| M14 | F2 settings panel | In fullscreen, press F2 on a board. Change the resolution scale with the keyboard, then the controller (D-pad, A, B) and the mouse. Is the panel readable and does the board look sharper above 100%? Does the cursor show only while the panel is open? | Owner confirmed resolution scaling and controller D-pad navigation. Mouse not reported |
+| M15 | F2 texture filtering and FPS counter | Set Texture filtering to 16x and compare floors and roads at an angle with Game default. Turn on the FPS counter: is it readable in the top-left corner, and do the values match how smooth the game feels? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
 Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
-1. Record the results of owner checks M1-M10, M12 and M14 in the playtest log (section 7).
+1. Record the results of owner checks M1-M10, M12 and M15 in the playtest log (section 7).
 2. First-entry board stalls (2.7-7.2 s, section 9) and small lag spikes during play: use `SWR_SLOW_FRAME_MS=50` and
    match frame timestamps to asset loads. For the reproducible board load hitch, investigate the time outside the
    GPU-thread categories before tuning texture work.

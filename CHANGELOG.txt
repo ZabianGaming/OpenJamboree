@@ -3,6 +3,8 @@ OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
+- F2 panel: texture filtering (anisotropic, up to 16x) and an FPS counter in the top-left corner. Resolution changes wait for
+  the last keypress, show the game's real render size, and stop at what fits in free video memory.
 - F2 opens an in-game settings panel: resolution scale (25-400%), dynamic resolution, shadows and the FPS limit change while
   the game runs and are saved to the game's .ini.
 - The Windows playtest build now installs the runtime for a closed game or stages it while the game is running.

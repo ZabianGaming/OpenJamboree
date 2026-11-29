@@ -268,27 +268,32 @@ static void show_controls(void){
    game window keeps the keyboard focus and passes keys here. The panel takes the mouse and polls the controller.
    Changes go to the game's ini */
 extern float g_opt_resf, g_opt_resmin; extern int g_opt_resdyn, g_opt_shadows, g_opt_docked;
-extern float gpu_gl_render_scale(void);
+extern float gpu_gl_render_scale(void); extern void gpu_gl_res_info(float*, int*, int*); extern int g_opt_aniso, g_opt_show_fps;
 static HWND g_st_win, g_st_dim; static int g_st_sel, g_st_tick, g_st_cursor; static float g_st_s;
 static HFONT g_st_fh, g_st_fb, g_st_fs; static u64 g_st_prev, g_st_rep_t;
 static const float st_res[]={0.25f,0.5f,0.75f,1.0f,1.25f,1.5f,2.0f,2.5f,3.0f,4.0f};
 #define ST_NRES ((int)(sizeof st_res/sizeof st_res[0]))
-#define ST_NOPT 5
+#define ST_NOPT 7
 #define ST_W 660
 #define ST_TOP 78
 #define ST_ROW 50
 #define ST_H (ST_TOP+ST_NOPT*ST_ROW+156)
-static const char* const st_names[ST_NOPT]={"Resolution scale","Dynamic resolution","Lowest dynamic scale","Shadows","FPS limit"};
+static const char* const st_names[ST_NOPT]={"Resolution scale","Dynamic resolution","Lowest dynamic scale","Texture filtering","Shadows","FPS limit","FPS counter"};
 static const char* const st_help[ST_NOPT]={
   "Renders the 3D scene at this size. Above 100% gives sharper edges and less shimmer, at a higher GPU and video memory cost.",
   "Lowers the scale automatically while the GPU can't keep up, then raises it back up to the resolution scale.",
   "The lowest scale dynamic resolution may use.",
+  "Anisotropic filtering keeps roads and floors sharp at an angle. Game default uses the game's own setting. 16x costs little on most GPUs.",
   "Off skips shadow maps, which is faster on weak GPUs.",
-  "60 matches the console. 30 draws every other frame while the game keeps its normal speed."};
+  "60 matches the console. 30 draws every other frame while the game keeps its normal speed.",
+  "Shows frames per second and frame time in the top-left corner. It isn't included in screenshots or recordings."};
 static int st_gl(void){ return gpu_gl_render_scale()>0; }
-static int st_enabled(int i){ return i==2? st_gl() && g_opt_resdyn : i<2? st_gl() : 1; }
+static int st_enabled(int i){ return i==2? st_gl() && g_opt_resdyn : i<4? st_gl() : 1; }
+/* the largest scale the free video memory allows (never below 100%) */
+static float st_vram_cap(void){ float m; int w,h; gpu_gl_res_info(&m,&w,&h); return m>1? m : 1; }
 static void st_res_text(float f, char* o, size_t n){
-  int bw=g_opt_docked? 1920 : 1280, bh=g_opt_docked? 1080 : 720;
+  float m; int bw, bh; gpu_gl_res_info(&m,&bw,&bh);   /* the game's largest render target: its 3D scene */
+  if(bw<=0 || bh<=0){ bw=g_opt_docked? 1920 : 1280; bh=g_opt_docked? 1080 : 720; }
   snprintf(o,n,"%d%%  (%d x %d)",(int)(f*100+0.5f),(int)(bw*f+0.5f),(int)(bh*f+0.5f)); }
 static void st_value(int i, char* o, size_t n){
   char v[64];
@@ -296,20 +301,27 @@ static void st_value(int i, char* o, size_t n){
     case 0: if(!st_gl()){ snprintf(o,n,"OpenGL only"); return; } st_res_text(g_opt_resf,v,sizeof v); break;
     case 1: snprintf(v,sizeof v,"%s",g_opt_resdyn? "On" : "Off"); break;
     case 2: snprintf(v,sizeof v,"%d%%",(int)(g_opt_resmin*100+0.5f)); break;
-    case 3: snprintf(v,sizeof v,"%s",g_opt_shadows? "On" : "Off"); break;
-    default: snprintf(v,sizeof v,"%s",g_opt_fps==0? "Unlimited" : g_opt_fps==30? "30" : "60"); }
+    case 3: if(g_opt_aniso>1) snprintf(v,sizeof v,"%dx",g_opt_aniso); else snprintf(v,sizeof v,"Game default"); break;
+    case 4: snprintf(v,sizeof v,"%s",g_opt_shadows? "On" : "Off"); break;
+    case 5: snprintf(v,sizeof v,"%s",g_opt_fps==0? "Unlimited" : g_opt_fps==30? "30" : "60"); break;
+    default: snprintf(v,sizeof v,"%s",g_opt_show_fps? "On" : "Off"); }
   if(st_enabled(i)) snprintf(o,n,"<   %s   >",v); else snprintf(o,n,"%s",v); }
 static void st_change(int i, int dir){
   extern void ini_set(const char*,const char*); char v[16];
   if(!st_enabled(i)) return;
   if(i==0){ int k=0; for(int j=0;j<ST_NRES;j++) if(fabsf(st_res[j]-g_opt_resf)<fabsf(st_res[k]-g_opt_resf)) k=j;
     if(fabsf(st_res[k]-g_opt_resf)<0.01f || (dir>0)==(st_res[k]<g_opt_resf)) k+=dir;   /* a custom ini value steps to its neighbor */
-    if(k<0) k=0; if(k>=ST_NRES) k=ST_NRES-1; g_opt_resf=st_res[k];
+    if(k<0) k=0; if(k>=ST_NRES) k=ST_NRES-1;
+    if(st_res[k]>g_opt_resf && st_res[k]>st_vram_cap()+0.001f){ LOG("settings: %.0f%% does not fit in the free video memory\n",st_res[k]*100); return; }
+    g_opt_resf=st_res[k];
     snprintf(v,sizeof v,"%g",g_opt_resf); ini_set("resolution",v); }
   else if(i==1){ g_opt_resdyn=!g_opt_resdyn; snprintf(v,sizeof v,"%d",g_opt_resdyn); ini_set("dynamic_resolution",v); }
   else if(i==2){ float m=g_opt_resmin+dir*0.05f; if(m<0.25f) m=0.25f; if(m>1) m=1; g_opt_resmin=m;
     snprintf(v,sizeof v,"%.2f",m); ini_set("dynamic_resolution_min",v); }
-  else if(i==3){ g_opt_shadows=!g_opt_shadows; snprintf(v,sizeof v,"%d",g_opt_shadows); ini_set("shadows",v); }
+  else if(i==3){ static const int seq[5]={0,2,4,8,16}; int k=0; for(int j=0;j<5;j++) if(seq[j]==g_opt_aniso) k=j;
+    k+=dir; if(k<0) k=0; if(k>4) k=4; g_opt_aniso=seq[k]; snprintf(v,sizeof v,"%d",g_opt_aniso); ini_set("anisotropic_filtering",v); }
+  else if(i==4){ g_opt_shadows=!g_opt_shadows; snprintf(v,sizeof v,"%d",g_opt_shadows); ini_set("shadows",v); }
+  else if(i==6){ g_opt_show_fps=!g_opt_show_fps; snprintf(v,sizeof v,"%d",g_opt_show_fps); ini_set("show_fps",v); }
   else { static const int seq[3]={1,30,0}; int k= g_opt_fps==30? 1 : g_opt_fps==0? 2 : 0; k=(k+(dir<0? 2 : 1))%3;
     g_opt_fps=seq[k]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); }
   LOG("settings: %s set to %s (F2)\n",st_names[i],v); }
@@ -334,8 +346,12 @@ static void st_paint(HWND h){
     RoundRect(d,S(26),y,W-S(26),y+S(ST_ROW),S(10),S(10)); SelectObject(d,op); SelectObject(d,ob); DeleteObject(pn); }
   int y0=S(ST_TOP+ST_NOPT*ST_ROW+14);
   { RECT r={S(44),y0,W-S(44),y0+S(48)}; SelectObject(d,g_st_fs); SetTextColor(d,dim); DrawTextA(d,st_help[g_st_sel],-1,&r,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX); }
-  { float cur=gpu_gl_render_scale(); char t[96], r[48];
-    if(cur>0){ st_res_text(cur,r,sizeof r); snprintf(t,sizeof t,"Rendering now at %s",r); }
+  { float cur=gpu_gl_render_scale(); char t[128], r[48];
+    float cap=st_vram_cap();
+    if(cur>0){ st_res_text(cur,r,sizeof r);
+      if(g_opt_resf>cur+0.01f && !g_opt_resdyn) snprintf(t,sizeof t,"Rendering now at %s, limited by free video memory",r);
+      else if(cap<4.0f) snprintf(t,sizeof t,"Rendering now at %s. Video memory allows up to %d%%",r,(int)(cap*100+0.5f));
+      else snprintf(t,sizeof t,"Rendering now at %s",r); }
     else snprintf(t,sizeof t,"Resolution scale needs the OpenGL renderer (renderer=opengl)");
     cw_text(d,g_st_fs,t,S(44),y0+S(52),W-S(88),S(28),DT_LEFT,cur>0? white : dim); }
   cw_rect(d,S(24),H-S(52),W-S(48),1,line);

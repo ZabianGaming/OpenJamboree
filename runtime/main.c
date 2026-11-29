@@ -23,7 +23,7 @@ volatile int g_quit;
 int g_frames;
 int g_opt_diag=0;
 int g_opt_docked=0, g_opt_lang=1, g_opt_res=1, g_opt_fps=1, g_opt_vsync=0, g_opt_drs=0;
-float g_opt_resf=1.0f; int g_opt_shadows=1; int g_opt_cmp_low=1; int g_opt_shader_thread=1; int g_opt_drv_excl=-1; int g_opt_shader_proc=-1; u32 g_loop_limit=16384; int g_opt_resdyn=0; int g_opt_prof=0; float g_opt_resmin=0.6f;
+float g_opt_resf=1.0f; int g_opt_shadows=1; int g_opt_cmp_low=1; int g_opt_shader_thread=1; int g_opt_drv_excl=-1; int g_opt_shader_proc=-1; u32 g_loop_limit=16384; int g_opt_resdyn=0; int g_opt_prof=0; float g_opt_resmin=0.6f; int g_opt_aniso=0; int g_opt_show_fps=0;
 static char g_hints_path[1200];
 
 /* ============================================================ exports for the generated code */
@@ -243,6 +243,8 @@ static void ini_apply(const char* k, const char* v){
     else if(!strcmp(k,"fps_limit")){ g_opt_fps=atoi(v); if(g_opt_fps!=30 && g_opt_fps<60 && g_opt_fps!=0) g_opt_fps=60; }
     else if(!strcmp(k,"resolution")){ g_opt_resf=(float)atof(v); if(g_opt_resf<0.25f) g_opt_resf=0.25f; if(g_opt_resf>4) g_opt_resf=4; }
     else if(!strcmp(k,"shadows")) g_opt_shadows=atoi(v);
+    else if(!strcmp(k,"anisotropic_filtering")){ int a=atoi(v); g_opt_aniso= a>=16? 16 : a>=8? 8 : a>=4? 4 : a>=2? 2 : 0; }
+    else if(!strcmp(k,"show_fps")) g_opt_show_fps=atoi(v)!=0;
     else if(!strcmp(k,"fps_target")){ /* 30/20: draw every 2nd/3rd frame at normal game speed, 120: frame generation x2 */
       extern int g_opt_frame_skip; extern void lsfg_ini(const char*, const char*); int t=atoi(v);
       g_opt_frame_skip= t==30? 1 : t==20? 2 : 0;
@@ -301,6 +303,8 @@ static const IniOpt INI_GRAPHICS[]={
   {"dynamic_resolution_min","0.6","Lowest internal resolution allowed by dynamic_resolution"},
   {"game_dynamic_resolution","0","1 = let the game lower its own resolution like on the console (0 = always full resolution)"},
   {"shadows","1","0 = disable shadow maps (more FPS)"},
+  {"anisotropic_filtering","0","Texture sharpness at an angle: 0 = the game's own setting, 2 / 4 / 8 / 16 = force that level (F2 in game)"},
+  {"show_fps","0","1 = FPS counter in the top-left corner (F2 in game)"},
   {NULL,NULL,NULL}};
 
 static const IniOpt INI_PERF[]={

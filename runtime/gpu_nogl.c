@@ -19,6 +19,8 @@ void gpu_gl_dump_rts(void){}
 
 float gpu_gl_render_scale(void){ return 0; }
 
+void gpu_gl_res_info(float* vram_max, int* scene_w, int* scene_h){ *vram_max=4; *scene_w=*scene_h=0; }
+
 void gpu_gl_rec_finish(void){}
 
 void gpu_gl_rt_flush(u64 a){ (void)a; }
