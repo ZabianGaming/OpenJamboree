@@ -3,12 +3,13 @@ OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
-- F1 opens the in-game panel on a new Controls tab (mouse, audio, key list), replacing the separate Windows dialog;
-  it stays in fullscreen, works with a controller and works on Linux.
-- The F2 panel is drawn inside the game window by the renderer, so it works the same in fullscreen and on Linux.
-- F2 panel: texture filtering (anisotropic, up to 16x) and an FPS counter in the top-left corner. Resolution changes wait for
+- F1 is the single in-game settings menu, with Controls and Graphics tabs (Q/E, Tab or L/R switch; it reopens on the
+  last tab). It replaces the separate Windows Controls dialog and the separate F2 key; F2 is now unassigned.
+- The settings menu is drawn inside the game window by the renderer, so it stays in fullscreen, works with a controller
+  and works on Linux. The Controls tab has the mouse and audio options and the key list.
+- Settings menu: texture filtering (anisotropic, up to 16x) and an FPS counter in the top-left corner. Resolution changes wait for
   the last keypress, show the game's real render size, and stop at what fits in free video memory.
-- F2 opens an in-game settings panel: resolution scale (25-400%), dynamic resolution, shadows and the FPS limit change while
+- In-game settings menu: resolution scale (25-400%), dynamic resolution, shadows and the FPS limit change while
   the game runs and are saved to the game's .ini.
 - The Windows playtest build now installs the runtime for a closed game or stages it while the game is running.
 - OpenGL uses less CPU work to unpack block-linear textures and skips a staging copy for tightly packed levels (bug 26).

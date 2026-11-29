@@ -215,7 +215,7 @@ static int key_once(KeySym k, int down){
   for(i=0;i<8;i++) if(!held[i]){ held[i]=k; break; }
   return 1; }
 
-/* F2 settings panel (settings_ui.c, drawn by the renderer): its keys while it is open */
+/* F1 settings panel (settings_ui.c, drawn by the renderer): its keys while it is open */
 static int ui_key_xk(KeySym k){
   switch(k){ case XK_Escape: case XK_BackSpace: case XK_z: return UI_KEY_BACK;
     case XK_Up: case XK_w: return UI_KEY_UP; case XK_Down: case XK_s: return UI_KEY_DOWN;
@@ -239,8 +239,7 @@ static void key_down(XKeyEvent* e){
   switch(k){
     case XK_Escape: g_quit=1; return;
     case XK_F11: if(once) set_fullscreen(!g_fullscreen); return;
-    case XK_F1: if(once){ static int said; if(!said){ said=1; LOG("%s\n",HELP); } ui_settings_toggle(UI_TAB_CONTROLS); } return;
-    case XK_F2: if(once) ui_settings_toggle(UI_TAB_GRAPHICS); return;
+    case XK_F1: if(once){ static int said; if(!said){ said=1; LOG("%s\n",HELP); } ui_settings_toggle(); } return;
     case XK_F3: if(once) g_shot_req=1; return;
     case XK_F6: if(once) LOG("F6 video recording is only available on Windows\n"); return;
     case XK_F7: if(once){ extern volatile int g_png_capture_req; g_png_capture_req=1; } return;
@@ -276,7 +275,7 @@ void video_poll(void){
   u64 k=keys_held, b=k&0xFFFFull;
   i32 lx=axis(k,40,42), ly=axis(k,43,41), rx=axis(k,44,46), ry=axis(k,47,45);
   pad_poll(&b,&lx,&ly,&rx,&ry);
-  if(ui_settings_open()){ ui_settings_pad(b,lx,ly); b=0; lx=ly=rx=ry=0; }   /* the F2 panel has the controller */
+  if(ui_settings_open()){ ui_settings_pad(b,lx,ly); b=0; lx=ly=rx=ry=0; }   /* the settings panel has the controller */
   /* stick-as-button bits 16..23 */
   if(lx<-16000) b|=1ull<<16; if(ly>16000) b|=1ull<<17; if(lx>16000) b|=1ull<<18; if(ly<-16000) b|=1ull<<19;
   if(rx<-16000) b|=1ull<<20; if(ry>16000) b|=1ull<<21; if(rx>16000) b|=1ull<<22; if(ry<-16000) b|=1ull<<23;

@@ -2,7 +2,7 @@
    Licensed under the GNU Affero General Public License v3.0, see LICENSE.txt and NOTICE.txt.
    Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen. */
 /* win32 backend: window, WGL, keyboard, XInput.
-   F1 controls  F2 graphics settings  F3 screenshot  F4 fps limit  F11 fullscreen  hold Esc quit */
+   F1 settings  F3 screenshot  F4 fps limit  F11 fullscreen  hold Esc quit */
 #include "rt.h"
 #include "audio.h"
 #include "settings_ui.h"
@@ -177,7 +177,7 @@ void backend_opt_change(int i, int dir){
   else if(i==1){ g_mouse_invert=(g_mouse_invert+(dir<0?3:1))&3; snprintf(value,sizeof value,"%ld",g_mouse_invert); ini_set("mouse_invert",value); }
   else { LONG n=g_mouse_sensitivity+dir*10; if(n<10) n=10; if(n>500) n=500; g_mouse_sensitivity=n;
     snprintf(value,sizeof value,"%.2f",n/100.0); ini_set("mouse_sensitivity",value); } }
-/* F1/F2: the settings panel (settings_ui.c) is drawn by the renderer inside the game window. Here it gets the keys,
+/* F1: the settings panel (settings_ui.c) is drawn by the renderer inside the game window. Here it gets the keys,
    the mouse and the controller while it is open, and the cursor shows over it in fullscreen */
 static int ui_key_vk(WPARAM k){
   switch(k){ case VK_ESCAPE: case VK_BACK: case 'Z': return UI_KEY_BACK;
@@ -213,7 +213,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
   case WM_KEYDOWN:
     /* a held key auto repeats (bit 30), the one shot actions below only fire on the first press or holding F6
        would start and stop the recording every frame */
-    if(ui_settings_open()){   /* F2 panel open: the keys are for it, the function keys keep working */
+    if(ui_settings_open()){   /* settings panel open: the keys are for it, the function keys keep working */
       int u=ui_key_vk(w); if(u){ ui_settings_key(u,(l&(1<<30))!=0); return 0; }
       if(!(w>=VK_F1 && w<=VK_F12)) return 0; }
     /* Esc quits only when held (1.5 s): a stray press used to close the game. the title shows the countdown */
@@ -221,10 +221,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
       if(!(l&(1<<30)) || !g_esc_t0){ g_esc_t0=plat_ns(); set_game_title(h,"Hold Esc to quit"); return 0; }
       if(plat_ns()-g_esc_t0>=1500000000ull){ LOG("window: Esc held, quitting\n"); g_quit=1; }
       return 0; }
-    if((l&(1<<30)) && (w==VK_F1||w==VK_F2||w==VK_F3||w==VK_F4||w==VK_F5||w==VK_F6||w==VK_F7||w==VK_F8||w==VK_F9||w==VK_F11)) return 0;
+    if((l&(1<<30)) && (w==VK_F1||w==VK_F3||w==VK_F4||w==VK_F5||w==VK_F6||w==VK_F7||w==VK_F8||w==VK_F9||w==VK_F11)) return 0;
     if(w==VK_F11){ set_fullscreen(!g_fullscreen); return 0; }
-    if(w==VK_F1){ ui_settings_toggle(UI_TAB_CONTROLS); return 0; }
-    if(w==VK_F2){ ui_settings_toggle(UI_TAB_GRAPHICS); return 0; }
+    if(w==VK_F1){ ui_settings_toggle(); return 0; }
     if(w==VK_F3){ g_shot_req=1; return 0; }
     if(w==VK_F6){ g_rec_toggle=1; return 0; }
     if(w==VK_F8){ if(swr_speed_cycle()) set_game_title(h,NULL); return 0; }
@@ -253,7 +252,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
   case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
     if(ui_settings_open()){ ui_settings_pointer((short)LOWORD(l),(short)HIWORD(l),m==WM_LBUTTONDOWN? 1 : m==WM_RBUTTONDOWN? 2 : 0); return 0; }
     break;
-  case WM_APP+9:   /* the F2 panel opened or closed: show the cursor over it, give the mouse back to the game after */
+  case WM_APP+9:   /* the settings panel opened or closed: show the cursor over it, give the mouse back to the game after */
     if(w){ if(g_fullscreen) while(ShowCursor(TRUE)<0){} } else if(g_fullscreen) while(ShowCursor(FALSE)>=0){}
     keys_held=0; mouse_capture(); return 0;
   case WM_SETCURSOR: if(ui_settings_open() && LOWORD(l)==HTCLIENT){ SetCursor(LoadCursor(NULL,IDC_ARROW)); return TRUE; }
@@ -295,7 +294,7 @@ static void win_thread(void* arg){ (void)arg;
 }
 
 void video_init(const char* title){
-  snprintf(g_title,sizeof g_title,"%s - SwitchRecomp  (F1 controls, F2 graphics)",title);
+  snprintf(g_title,sizeof g_title,"%s - SwitchRecomp  (F1 settings)",title);
   { const char* e=getenv("SWR_BACKGROUND"); g_background= e && *e=='1'; }
   xinput_load();
   if(!g_background) win_gamepads_init();
@@ -388,7 +387,7 @@ void video_poll(void){
       break; }
   }
   __atomic_store_n(&g_pad_icons_xbox,xbox_layout,__ATOMIC_RELAXED);
-  if(ui_settings_open()){ ui_settings_pad(b,lx,ly); b=0; lx=ly=rx=ry=0; }   /* the F2 panel has the controller */
+  if(ui_settings_open()){ ui_settings_pad(b,lx,ly); b=0; lx=ly=rx=ry=0; }   /* the settings panel has the controller */
   /* stick-as-button bits 16..23 */
   if(lx<-16000) b|=1ull<<16; if(ly>16000) b|=1ull<<17; if(lx>16000) b|=1ull<<18; if(ly<-16000) b|=1ull<<19;
   if(rx<-16000) b|=1ull<<20; if(ry>16000) b|=1ull<<21; if(rx>16000) b|=1ull<<22; if(ry<-16000) b|=1ull<<23;

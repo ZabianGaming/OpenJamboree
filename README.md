@@ -44,7 +44,7 @@ Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT
    `games/<Game>.exe` and `games/<Game>_code.dll` on your PC and writes `game_dump=` into `games/<Game>.ini`.
 3. Start `games/<Game>.exe`. If it can't find the dump it asks for the folder and checks that it's the right game.
 
-Saves go to `games/<Game>_data/save/`. Controls and options: [`README.txt`](README.txt) (F1 in game shows the keys and control options, F2 changes resolution and graphics settings while playing).
+Saves go to `games/<Game>_data/save/`. Controls and options: [`README.txt`](README.txt) (F1 in game opens the settings menu: control options, the key list, and resolution and graphics settings that apply while playing).
 Keyboard: arrows = D-pad, WASD = left stick, IJKL = right stick, U/O = stick clicks, X/Space = A, Z = B, C = X, V = Y,
 Q = L, E = R, Enter = +, Backspace = -. F9 switches player 1 between a Pro Controller and one Joy-Con (motion games).
 A confirms the selected Dice Block or balloon destination, X opens Look Around, and Y opens Board.

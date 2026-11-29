@@ -1,15 +1,15 @@
 /* SwitchRecomp - Copyright 2026 MZ Labs
    Licensed under the GNU Affero General Public License v3.0, see LICENSE.txt and NOTICE.txt.
    Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen. */
-/* F1/F2 settings panel, drawn by the renderer over the game on every platform (settings_ui.c). F1 opens its
-   Controls tab, F2 its Graphics tab. The backends pass it keys, the mouse and the controller while it is open */
+/* F1 settings panel, drawn by the renderer over the game on every platform (settings_ui.c), with a Controls and a
+   Graphics tab. The backends pass it keys, the mouse and the controller while it is open */
 #ifndef SWR_SETTINGS_UI_H
 #define SWR_SETTINGS_UI_H
 #include "rt.h"
 enum { UI_KEY_UP=1, UI_KEY_DOWN, UI_KEY_LEFT, UI_KEY_RIGHT, UI_KEY_OK, UI_KEY_BACK, UI_KEY_PREV_TAB, UI_KEY_NEXT_TAB };
 enum { UI_TAB_CONTROLS=0, UI_TAB_GRAPHICS=1 };
 int  ui_settings_open(void);
-void ui_settings_toggle(int tab);                         /* opens that tab, switches to it, or closes it if it is showing */
+void ui_settings_toggle(void);                            /* F1: opens on the last tab used, or closes */
 void ui_settings_close(void);
 void ui_settings_key(int key, int repeat);                 /* UI_KEY_*, repeat = held key auto repeat */
 void ui_settings_pointer(int x, int y, int button);         /* window pixels from the top left; button 0 move, 1 left, 2 right */

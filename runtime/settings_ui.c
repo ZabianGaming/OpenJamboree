@@ -1,8 +1,8 @@
 /* SwitchRecomp - Copyright 2026 MZ Labs
    Licensed under the GNU Affero General Public License v3.0, see LICENSE.txt and NOTICE.txt.
    Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen. */
-/* F1/F2: the settings panel. F1 opens its Controls tab (mouse and audio options, the key list), F2 its Graphics tab
-   (resolution scale and the other options that apply while the game runs). The panel is drawn into an image here,
+/* F1: the settings panel, one menu with tabs: Controls (mouse and audio options, the key list) and Graphics
+   (resolution scale and the other options that apply while the game runs). It opens on the tab used last. The panel is drawn into an image here,
    with the Hind font through stb_truetype, and the renderer puts it over the game image on a light dim, so it works
    the same in a window, in fullscreen and on every platform. The backends pass keys, the mouse and the controller
    while it is open, and supply their own options (the mouse on Windows). Changes go to the game's ini */
@@ -77,7 +77,7 @@ static void row_change(int tab, int i, int dir){
     if(i<backend_opt_count()) backend_opt_change(i,dir);
     else { g_opt_audio_slowdown=!g_opt_audio_slowdown; ini_set("audio_slowdown",g_opt_audio_slowdown? "1" : "0"); }
     if(i<backend_opt_count()) backend_opt_value(i,v,sizeof v); else snprintf(v,sizeof v,"%s",g_opt_audio_slowdown? "On" : "Off");
-    LOG("settings: %s set to %s (F1)\n",row_name(tab,i),v); return; }
+    LOG("settings: %s set to %s\n",row_name(tab,i),v); return; }
   if(i==0){ int k=0; for(int j=0;j<UI_NRES;j++) if(fabsf(ui_res[j]-g_opt_resf)<fabsf(ui_res[k]-g_opt_resf)) k=j;
     if(fabsf(ui_res[k]-g_opt_resf)<0.01f || (dir>0)==(ui_res[k]<g_opt_resf)) k+=dir;   /* a custom ini value steps to its neighbor */
     if(k<0) k=0; if(k>=UI_NRES) k=UI_NRES-1;
@@ -92,14 +92,14 @@ static void row_change(int tab, int i, int dir){
   else if(i==5){ static const int seq[3]={1,30,0}; int k= g_opt_fps==30? 1 : g_opt_fps==0? 2 : 0; k=(k+(dir<0? 2 : 1))%3;
     g_opt_fps=seq[k]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); }
   else { g_opt_show_fps=!g_opt_show_fps; snprintf(v,sizeof v,"%d",g_opt_show_fps); ini_set("show_fps",v); }
-  LOG("settings: %s set to %s (F2)\n",g_names[i],v); }
+  LOG("settings: %s set to %s\n",g_names[i],v); }
 
 /* the key list on the Controls tab */
 static const char* const ui_keys[][2]={
   {"D-Pad","Arrows"}, {"Left stick","W A S D"}, {"Right stick","I J K L (or the mouse)"}, {"A  B  X  Y","X/Space  Z  C  V"},
   {"L  R  ZL  ZR","Q  E  1  3"}, {"+  -","Enter  Backspace"}, {"Stick clicks","U  O"}, {"Controller","Xbox / Switch Pro"}};
 static const char* const ui_fkeys[][2]={
-  {"F1","Controls (this tab)"}, {"F2","Graphics settings"}, {"F3","Screenshot"}, {"F4","FPS limit on/off"}, {"F5","Diagnostic trace"},
+  {"F1","Settings (this menu)"}, {"F3","Screenshot"}, {"F4","FPS limit on/off"}, {"F5","Diagnostic trace"},
 #ifdef _WIN32
   {"F6","Record video"},
 #else
@@ -115,12 +115,10 @@ static const char* const ui_fkeys[][2]={
 /* ---------------------------------------------------------------- input */
 int ui_settings_open(void){ return g_ui_open; }
 void ui_settings_close(void){ if(!g_ui_open) return; g_ui_open=0; backend_ui_changed(0); LOG("settings: panel closed\n"); }
-void ui_settings_toggle(int tab){
-  if(g_ui_open && g_ui_tab==tab){ ui_settings_close(); return; }
-  g_ui_tab=tab; g_ui_dirty=1;
-  if(g_ui_open) return;
-  g_ui_prev=~0ull; g_ui_open=1; backend_ui_changed(1);   /* buttons held at open don't count */
-  LOG("settings: panel opened on %s\n",tab==UI_TAB_GRAPHICS? "Graphics (F2)" : "Controls (F1)"); }
+void ui_settings_toggle(void){
+  if(g_ui_open){ ui_settings_close(); return; }
+  g_ui_prev=~0ull; g_ui_dirty=1; g_ui_open=1; backend_ui_changed(1);   /* buttons held at open don't count */
+  LOG("settings: panel opened on %s\n",g_ui_tab==UI_TAB_GRAPHICS? "Graphics" : "Controls"); }
 static void ui_input(int dy, int dx, int ok){
   int t=g_ui_tab, n=rows(t);
   if(g_ui_sel[t]>=n) g_ui_sel[t]=n-1;
@@ -257,7 +255,7 @@ static void ui_draw(float s){
     for(int i=0;i<(int)(sizeof ui_fkeys/sizeof ui_fkeys[0]);i++){ float y=ky+lh*(i+1);
       text_box(m,fs,ui_fkeys[i][0],S(380),y,S(44),lh,0,cyan); text_box(m,fs,ui_fkeys[i][1],S(428),y,S(220),lh,0,white); } }
   fill_rr(m,S(24),H-S(52),W-S(48),fmaxf(1,S(1)),0,line);
-  text_box(m,fs,"Up / Down select     Left / Right or A change     L / R switch tab     Esc or B close",S(32),H-S(50),W-S(64),S(48),1,dim);
+  text_box(m,fs,"Up / Down select     Left / Right or A change     L / R switch tab     F1, Esc or B close",S(32),H-S(50),W-S(64),S(48),1,dim);
   #undef S
 }
 int ui_settings_frame(int ww, int wh, const u8** px, int* x, int* y, int* w, int* h, int* changed){

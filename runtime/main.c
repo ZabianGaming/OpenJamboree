@@ -298,13 +298,13 @@ static const IniOpt INI_INPUT[]={
   {NULL,NULL,NULL}};
 
 static const IniOpt INI_GRAPHICS[]={
-  {"resolution","1","Internal 3D resolution: 1 = native, 2 = double, 0.75 / 0.5 = faster (applies live, also in game with F2)"},
+  {"resolution","1","Internal 3D resolution: 1 = native, 2 = double, 0.75 / 0.5 = faster (applies live, also in game with F1)"},
   {"dynamic_resolution","0","1 = lower the resolution automatically when the GPU can't keep up (down to dynamic_resolution_min)"},
   {"dynamic_resolution_min","0.6","Lowest internal resolution allowed by dynamic_resolution"},
   {"game_dynamic_resolution","0","1 = let the game lower its own resolution like on the console (0 = always full resolution)"},
   {"shadows","1","0 = disable shadow maps (more FPS)"},
-  {"anisotropic_filtering","0","Texture sharpness at an angle: 0 = the game's own setting, 2 / 4 / 8 / 16 = force that level (F2 in game)"},
-  {"show_fps","0","1 = FPS counter in the top-left corner (F2 in game)"},
+  {"anisotropic_filtering","0","Texture sharpness at an angle: 0 = the game's own setting, 2 / 4 / 8 / 16 = force that level (F1 in game)"},
+  {"show_fps","0","1 = FPS counter in the top-left corner (F1 in game)"},
   {NULL,NULL,NULL}};
 
 static const IniOpt INI_PERF[]={
@@ -363,7 +363,7 @@ void ini_write(void){
   fprintf(f,";  %s - SwitchRecomp settings\n",g_mod && g_mod->title? g_mod->title : g_exename);
   fprintf(f,";  Edit a value and save: most settings apply live while the game runs\n");
   fprintf(f,";  (docked, language, fullscreen and frame generation apply on restart).\n");
-  fprintf(f,";  Keys in game: F1 controls, F2 graphics settings, F3 screenshot, F4 FPS limit, F5 trace,\n");
+  fprintf(f,";  Keys in game: F1 settings, F3 screenshot, F4 FPS limit, F5 trace,\n");
   fprintf(f,";  F6 record video, F7 full-res screenshot, F8 fast-forward (OpenGL).\n");
   fprintf(f,";  F9 Pro Controller / one Joy-Con, F11 fullscreen.\n");
   fprintf(f,"; =====================================================================\n");
