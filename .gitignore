@@ -109,6 +109,9 @@ _work/save-library/*
 *.bmp
 *.webp
 !tool/**/*.png
+# the OpenJamboree logo (not from the game)
+!docs/art/logo-512.png
+!tools/launcher/logo.png
 
 # ---- editors / OS ----
 .vscode/
