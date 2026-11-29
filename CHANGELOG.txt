@@ -3,6 +3,16 @@ OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
+- FPS limit in the settings menu: 30, 60, 90, 120 or unlimited. The FPS counter now shows images on screen, so it reads
+  30 with the 30 FPS limit instead of 60.
+- F1 is the single in-game settings menu, with Controls and Graphics tabs (Q/E, Tab or L/R switch; it reopens on the
+  last tab). It replaces the separate Windows Controls dialog and the separate F2 key; F2 is now unassigned.
+- The settings menu is drawn inside the game window by the renderer, so it stays in fullscreen, works with a controller
+  and works on Linux. The Controls tab has the mouse and audio options and the key list.
+- Settings menu: texture filtering (anisotropic, up to 16x) and an FPS counter in the top-left corner. Resolution changes wait for
+  the last keypress, show the game's real render size, and stop at what fits in free video memory.
+- In-game settings menu: resolution scale (25-400%), dynamic resolution, shadows and the FPS limit change while
+  the game runs and are saved to the game's .ini.
 - NVIDIA OpenGL: first loads with empty shader caches no longer freeze for seconds. On Roll 'em Raceway the longest
   pause fell from 4.2 s to under 0.6 s, and first-hover character previews no longer wait behind each other (bugs 28, 29).
 - NVIDIA OpenGL: rebuilding shaders after a driver update runs in the background without dropping the frame rate.

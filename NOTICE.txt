@@ -30,6 +30,8 @@ Some fixes came from the SwitchRecomp fork by Mythrax-ZS under the Apache
 License 2.0. Those parts keep that license's notice and are distributed here
 as part of the AGPL v3 work.
 
+F1 settings menu text: stb_truetype by Sean Barrett (runtime/stb/stb_truetype.h, public domain or MIT,
+license text at the end of that file) rasterizes the Hind font (SIL Open Font License 1.1).
 Background music decoders: dr_wav/dr_mp3 by David Reid and stb_vorbis by
 Sean Barrett and contributors. Their licenses are retained in tool/audio_decode/.
 Windows tool build libraries: SDL2, SDL2_image, SDL2_ttf (including FreeType and

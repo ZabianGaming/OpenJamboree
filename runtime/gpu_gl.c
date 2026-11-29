@@ -13,6 +13,7 @@
 
 int g_gl=0;                     /* active renderer */
 static int g_gl_ready;
+static int g_mem_ext;   /* free video memory query: 1 NVX_gpu_memory_info, 2 ATI_meminfo, 0 none */
 #include "glq.h"
 
 /* GL calls in this file go through glq when it's on */
@@ -34,6 +35,7 @@ extern u32 g_submit_epoch;
 static u64 st_compiling, st_cb_skip, st_cb_bytes, st_vb_hashed, st_vb_up, st_tex_up; static u64 st_noshader, st_shfail, st_noprog, st_nort, st_drawn, st_clears, st_pres_rt, st_pres_cpu, st_shaders;
 extern int g_opt_res;
 #include "render_scale.h"
+#include "settings_ui.h"
 static float g_draw_scale=1.0f;
 static void rs_update(void);
 static float g_scale=1.0f;       /* internal res scale, 0.25..4 */
@@ -1104,6 +1106,15 @@ static GLenum wrap(u32 m){ switch(m){ case 0: return GL_REPEAT; case 1: return G
 
 static short samp_ht[4096];
 
+/* anisotropic filtering (F1 settings panel, anisotropic_filtering= in the ini): 0 keeps the game's own level, 2-16 raises it
+   on mipmapped linear samplers. existing samplers are updated when it changes */
+static int g_aniso_cur, g_aniso_max=16;
+static void samp_aniso(GLuint s, const u32* tsc, int always){
+  u32 a=(tsc[0]>>20)&7, min=(tsc[1]>>4)&3, mip=(tsc[1]>>6)&3; float v= a? (float)(1<<a) : 1.0f;
+  if(g_aniso_cur>1 && min==2 && mip>=2 && !((tsc[0]>>9)&1) && (float)g_aniso_cur>v) v=(float)g_aniso_cur;
+  if(v>(float)g_aniso_max) v=(float)g_aniso_max;
+  if(always || v>1.0f) glSamplerParameterf(s,0x84FE,v); }
+
 static GLuint sampler_get(const u32* tsc){
   u32 hk=2166136261u; for(int i=0;i<8;i++){ hk^=tsc[i]; hk*=16777619u; } hk&=4095;
   for(u32 j=hk;;j=(j+1)&4095){ int e=samp_ht[j]; if(!e) break; if(!memcmp(samps[e-1].tsc,tsc,32)) return samps[e-1].id; }
@@ -1114,7 +1125,7 @@ static GLuint sampler_get(const u32* tsc){
   GLenum mf= min==2? (mip==3? GL_LINEAR_MIPMAP_LINEAR : mip==2? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR) : (mip==3? GL_NEAREST_MIPMAP_LINEAR : mip==2? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
   glSamplerParameteri(s,GL_TEXTURE_MIN_FILTER,mf);
   if((tsc[0]>>9)&1){ glSamplerParameteri(s,GL_TEXTURE_COMPARE_MODE,GL_COMPARE_REF_TO_TEXTURE); glSamplerParameteri(s,GL_TEXTURE_COMPARE_FUNC,GL_NEVER+((tsc[0]>>10)&7)); }
-  u32 aniso=(tsc[0]>>20)&7; if(aniso) glSamplerParameterf(s,0x84FE,(float)(1<<aniso));
+  samp_aniso(s,tsc,0);
   float minl=(float)(tsc[2]&0xFFF)/256.f, maxl=(float)((tsc[2]>>12)&0xFFF)/256.f; glSamplerParameterf(s,GL_TEXTURE_MIN_LOD,minl); glSamplerParameterf(s,GL_TEXTURE_MAX_LOD,maxl);
   i32 bias=(i32)((tsc[1]>>12)&0x1FFF); if(bias&0x1000) bias|=~0x1FFF; glSamplerParameterf(s,GL_TEXTURE_LOD_BIAS,(float)bias/256.f);
   float bc[4]; { u32 b4[4]; memcpy(b4,&tsc[4],16); if(b4[3]&0x80000000u){ b4[3]&=0x7FFFFFFFu; glSamplerParameteri(s,0x8A48,0x8A4A); } memcpy(bc,b4,16); } glSamplerParameterfv(s,GL_TEXTURE_BORDER_COLOR,bc);   /* tsc[7] bit 31 = skip sRGB decode */
@@ -3737,7 +3748,80 @@ static void screen_quad(GLuint tex, const float* xf, int tw, int th){
   glTexParameteri(GL_TEXTURE_2D,0x8A48,0x8A49); }   /* restore DECODE for when the game samples it */
 
 static u64 g_window_swaps;
-static void screen_swap(void){ TM(TM_SWAP,backend_gl_swap()); g_window_swaps++; state_dirty(); g_pipe_on=0; mb_reset(); }
+/* FPS counter (F1 settings panel, show_fps= in the ini): game frames per second and the average frame time, drawn in the
+   window's top-left corner after the game image. it isn't in F3/F7 captures or F6 recordings, which read the game
+   image. a 5x7 pixel font in a small texture, blitted with integer scaling */
+static const char g_fps_chars[]="0123456789.FPSms -";
+static const u8 g_fps_font[][7]={
+  {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},
+  {31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},
+  {0,0,0,0,0,12,12},{31,16,16,30,16,16,16},{30,17,17,30,16,16,16},{15,16,16,14,1,1,30},{0,0,26,21,21,17,17},
+  {0,0,14,16,14,1,30},{0,0,0,0,0,0,0},{0,0,0,31,0,0,0}};
+static GLuint g_fps_tex, g_fps_fbo; static int g_fps_w, g_fps_h, g_fps_n, g_fps_ok; static u64 g_fps_t, g_fps_f;
+static void fps_draw(void){
+  u64 now=plat_ns();
+  if(!g_fps_tex || now-g_fps_t>=500000000ull){
+    /* counts images put on screen, not game frames: fps_limit=30 skips every other one, frame generation adds some */
+    double fps= g_fps_t && now>g_fps_t? (double)(g_window_swaps-g_fps_f)*1e9/(double)(now-g_fps_t) : 0;
+    g_fps_t=now; g_fps_f=g_window_swaps; g_fps_ok= fps>0;
+    char txt[32]; if(fps>0) snprintf(txt,sizeof txt,"%d FPS  %.1f ms",(int)(fps+0.5),1000.0/fps); else snprintf(txt,sizeof txt,"-- FPS");
+    int n=(int)strlen(txt), W=n*6+5, H=13;
+    u32* img=calloc((size_t)W*H,4); if(!img) return;
+    u32 col= fps>=55 || fps==0? 0xFF60FF60u : fps>=28? 0xFF40E0FFu : 0xFF5050FFu;   /* ABGR: green, yellow, red */
+    for(int i=0;i<W*H;i++) img[i]=0xFF101010u;
+    for(int c=0;c<n;c++){ const char* p=strchr(g_fps_chars,txt[c]); if(!p || !*p) continue; const u8* g=g_fps_font[p-g_fps_chars];
+      for(int y=0;y<7;y++) for(int x=0;x<5;x++) if(g[y]>>(4-x)&1) img[(H-1-(3+y))*W+3+c*6+x]=col; }   /* rows bottom up */
+    if(!g_fps_tex){ glGenTextures(1,&g_fps_tex); glGenFramebuffers(1,&g_fps_fbo); }
+    glBindTexture(GL_TEXTURE_2D,g_fps_tex); glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,W,H,0,GL_RGBA,GL_UNSIGNED_BYTE,img);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,g_fps_fbo); glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,g_fps_tex,0);
+    free(img); g_fps_w=W; g_fps_h=H; g_fps_n++; }
+  int ww,wh; backend_window_size(&ww,&wh); int k=wh/270; if(k<2) k=2; if(k>6) k=6; int m=k*3;
+  glDisable(GL_SCISSOR_TEST); glDisable(GL_FRAMEBUFFER_SRGB); glColorMaski(0,1,1,1,1);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER,g_fps_fbo); glReadBuffer(GL_COLOR_ATTACHMENT0); glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+  glBlitFramebuffer(0,0,g_fps_w,g_fps_h,m,wh-m-g_fps_h*k,m+g_fps_w*k,wh-m,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+  { /* SWR_TEST_FPS_DUMP=1 (tests): the window's top-left corner as drawn, to captures/fps_overlay.ppm (a desktop capture
+       of the GL window comes out black) */
+    static int dump=-1, last_n; if(dump<0) dump=getenv("SWR_TEST_FPS_DUMP")!=NULL;
+    if(dump && g_fps_n>=6 && g_fps_ok && g_fps_n!=last_n){ last_n=g_fps_n;   /* rewritten each time the counter updates */ int W=m*2+g_fps_w*k, H=m*2+g_fps_h*k; if(W>ww) W=ww; if(H>wh) H=wh; u8* px=malloc((size_t)W*H*4);
+      if(px){ glBindFramebuffer(GL_READ_FRAMEBUFFER,0); glReadBuffer(GL_BACK); glPixelStorei(GL_PACK_ALIGNMENT,1); glReadPixels(0,wh-H,W,H,GL_RGBA,GL_UNSIGNED_BYTE,px);
+        plat_mkdir("captures"); FILE* f=fopen("captures/fps_overlay.ppm","wb");
+        if(f){ fprintf(f,"P6\n%d %d\n255\n",W,H); for(int y=H-1;y>=0;y--) for(int x=0;x<W;x++) fwrite(px+((size_t)y*W+x)*4,1,3,f); fclose(f); }
+        free(px); } } }
+  glBindFramebuffer(GL_FRAMEBUFFER,0); }
+/* F1 settings panel (settings_ui.c): its image over the game on a light dim, blended with premultiplied alpha */
+static GLuint g_ui_prog, g_ui_tex, g_ui_dim_tex;
+static const char* UI_FS="#version 430 core\nin vec2 uv; out vec4 o; layout(binding=0) uniform sampler2D t; void main(){ o=texture(t,uv); }";
+static void ui_overlay_draw(void){
+  int ww,wh; backend_window_size(&ww,&wh); const u8* px; int x,y,w,h,ch;
+  static u64 open_t;
+  if(!ui_settings_frame(ww,wh,&px,&x,&y,&w,&h,&ch)){ open_t=0; return; }
+  if(!g_ui_prog){ GLuint a=compile(GL_VERTEX_SHADER,BLIT_VS,NULL,0), b=compile(GL_FRAGMENT_SHADER,UI_FS,NULL,0); g_ui_prog=link2(a,b,0);
+    glGenTextures(1,&g_ui_tex); glGenTextures(1,&g_ui_dim_tex);
+    static const u8 d[4]={0,0,0,90}; glBindTexture(GL_TEXTURE_2D,g_ui_dim_tex); glPixelStorei(GL_UNPACK_ALIGNMENT,1); glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,d);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST); ch=1; }
+  glBindTexture(GL_TEXTURE_2D,g_ui_tex);
+  if(ch){ glPixelStorei(GL_UNPACK_ALIGNMENT,1); glPixelStorei(GL_UNPACK_ROW_LENGTH,0); glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE); }
+  glBindFramebuffer(GL_FRAMEBUFFER,0); glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE);
+  glDisable(GL_FRAMEBUFFER_SRGB); glColorMaski(0,1,1,1,1);
+  glEnablei(GL_BLEND,0); glBlendEquationSeparatei(0,GL_FUNC_ADD,GL_FUNC_ADD); glBlendFuncSeparatei(0,GL_ONE,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+  glUseProgram(g_ui_prog); g_pipe_on=0; GLint xl=glGetUniformLocation(g_ui_prog,"xf");
+  glActiveTexture(GL_TEXTURE0); glBindSampler(0,0); glBindVertexArray(g_scratch_vao);
+  glViewport(0,0,ww,wh); { static const float f[4]={0,0,1,1}; glUniform4fv(xl,1,f); } glBindTexture(GL_TEXTURE_2D,g_ui_dim_tex); glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+  glViewport(x,wh-y-h,w,h); { static const float f[4]={0,1,1,-1}; glUniform4fv(xl,1,f); } glBindTexture(GL_TEXTURE_2D,g_ui_tex); glDrawArrays(GL_TRIANGLE_STRIP,0,4);   /* rows are top down */
+  glDisablei(GL_BLEND,0); state_dirty();
+  { /* SWR_TEST_UI_DUMP=1 (tests): 1.5 s after the panel opens, the whole window as drawn, to captures/settings_window.ppm */
+    static int dump=-1; if(dump<0) dump=getenv("SWR_TEST_UI_DUMP")!=NULL;
+    u64 now=plat_ns(); if(!open_t) open_t=now;
+    if(dump && open_t!=1 && now-open_t>1500000000ull){ open_t=1; u8* rb=malloc((size_t)ww*wh*4);
+      if(rb){ glBindFramebuffer(GL_READ_FRAMEBUFFER,0); glReadBuffer(GL_BACK); glPixelStorei(GL_PACK_ALIGNMENT,1); glReadPixels(0,0,ww,wh,GL_RGBA,GL_UNSIGNED_BYTE,rb);
+        plat_mkdir("captures"); FILE* f=fopen("captures/settings_window.ppm","wb");
+        if(f){ fprintf(f,"P6\n%d %d\n255\n",ww,wh); for(int yy=wh-1;yy>=0;yy--) for(int xx=0;xx<ww;xx++) fwrite(rb+((size_t)yy*ww+xx)*4,1,3,f); fclose(f); }
+        free(rb); } } } }
+static void screen_swap(void){ ui_overlay_draw(); { extern int g_opt_show_fps; if(g_opt_show_fps) fps_draw(); } TM(TM_SWAP,backend_gl_swap()); g_window_swaps++; state_dirty(); g_pipe_on=0; mb_reset(); }
 
 /* ============================================================ LSFG frame gen (user's own Lossless.dll) */
 extern int lsfg_init(void); extern int lsfg_ready(void); extern int lsfg_context(u32,u32); extern GLuint lsfg_in_tex(void); extern void lsfg_reset(void); extern int lsfg_process(int, GLuint*);
@@ -4116,6 +4200,8 @@ static u64 g_fr_t0, g_fr_max; static int g_fr_slow; static u64 g_fr_shnew;
 /* ---- dynamic res: move every RT to the new scale with a GPU copy */
 /* UBO with 1/scale for gl_FragCoord math (shaders do uv = pos * 1/native size) */
 static GLuint g_rs_ubo;
+static volatile float g_res_vram_max=4.0f; static int g_res_oom; static volatile int g_scene_w, g_scene_h;
+static float g_res_req=-1, g_res_settled=-1; static u64 g_res_req_t;   /* requested scale, and since when (resizes wait 0.3 s) */
 
 static void rs_update(void){ extern int g_rs_binding;
   if(!g_rs_ubo){ GLint mx=84; glGetIntegerv(GL_MAX_UNIFORM_BUFFER_BINDINGS,&mx); if(mx<2) return; g_rs_binding=mx-1; glGenBuffers(1,&g_rs_ubo); glBindBuffer(GL_UNIFORM_BUFFER,g_rs_ubo); glBufferData(GL_UNIFORM_BUFFER,16,NULL,GL_DYNAMIC_DRAW); }
@@ -4149,16 +4235,54 @@ static void rt_rescale(float ns){
     if(t->view){ glDeleteTextures(1,&t->view); t->view=0; }
     n++; }
   { GLenum c0=GL_COLOR_ATTACHMENT0; glBindFramebuffer(GL_READ_FRAMEBUFFER,g_rfbo); glReadBuffer(GL_COLOR_ATTACHMENT0); glBindFramebuffer(GL_DRAW_FRAMEBUFFER,g_dfbo); glDrawBuffers(1,&c0); }
-  while(glGetError()!=GL_NO_ERROR){}
+  int oom=0; for(GLenum e;(e=glGetError())!=GL_NO_ERROR;) if(e==GL_OUT_OF_MEMORY) oom=1;
   g_scale=ns; g_draw_scale=ns; rs_update(); g_fb_sig_ok=0; g_tmap_gen++; mb_reset(); state_dirty(); glBindFramebuffer(GL_FRAMEBUFFER,g_fbo);
   LOG("gpu: internal resolution %.0f%% -> %.0f%% (%d render targets)\n",old*100,ns*100,n);
-  if(g_rf){ fprintf(g_rf,"   internal resolution %.0f%% -> %.0f%%\n",old*100,ns*100); fflush(g_rf); } }
+  if(g_rf){ fprintf(g_rf,"   internal resolution %.0f%% -> %.0f%%\n",old*100,ns*100); fflush(g_rf); }
+  /* the driver ran out of video memory for the bigger targets: go back, and don't offer that size again */
+  if(oom && ns>old){ static int back; if(!back){ back=1; WARN("gpu: out of video memory at %.0f%%, back to %.0f%%\n",ns*100,old*100);
+      g_res_vram_max=old; g_res_oom=1; rt_rescale(old); back=0; } } }
+
+/* video memory guard for the resolution scale (F1 settings panel). once a second: the render targets that scale, their size
+   at 100%, and the free video memory (NVIDIA and AMD report it). g_res_vram_max is the largest scale whose targets
+   still fit with a reserve left for the game's textures; never below 100% */
+static void res_mem_step(void){
+  static u64 last; u64 now=plat_ns(); if(now-last<1000000000ull) return; last=now;
+  double nat=0; u32 bw=0, bh=0;
+  for(int k=0;k<TEXH;k++) for(Tex* t=texh[k];t;t=t->next){ if(!t->is_rt || (t->gva==~0ull && !t->alias)) continue;
+    if(swr_rt_scale(t->w,t->h,2.0f)==1.0f) continue;
+    nat+=(double)t->w*t->h*(t->f.bpp? t->f.bpp : 4)*(1+(t->crop? 1 : 0)+(t->zc? 1 : 0));
+    /* the 3D scene: the largest widescreen color target (square ones are shadow maps) */
+    if(!t->f.depth && t->w*2>=t->h*3 && t->w*10<=t->h*21 && (u64)t->w*t->h>(u64)bw*bh){ bw=t->w; bh=t->h; } }
+  if(bw){ g_scene_w=(int)bw; g_scene_h=(int)bh; }
+  if(!g_mem_ext || nat<=0 || g_res_oom) return;
+  GLint kb[4]={0,0,0,0}, tot=0;
+  if(g_mem_ext==1){ glGetIntegerv(0x9049,kb); glGetIntegerv(0x9048,&tot); } else glGetIntegerv(0x87FC,kb);
+  while(glGetError()!=GL_NO_ERROR){}
+  { const char* e=getenv("SWR_TEST_VRAM_FREE_MB"); if(e) kb[0]=atoi(e)*1024; }   /* tests: pretend this much is free */
+  if(kb[0]<=0) return;
+  double total=(double)tot*1024.0, reserve= total*0.10>512.0*1048576? total*0.10 : 512.0*1048576;
+  double avail=(double)kb[0]*1024.0+nat*g_scale*g_scale-reserve;
+  float mx= avail>0? (float)sqrt(avail/nat) : 1.0f; if(mx<1) mx=1; if(mx>4) mx=4;
+  if(mx<g_res_vram_max-0.05f || mx>g_res_vram_max+0.05f){ g_res_vram_max=mx;
+    LOG("gpu: video memory: %d MB free, render targets %d MB at 100%%: scales up to %.0f%% fit\n",kb[0]/1024,(int)(nat/1048576),mx*100); } }
+
+/* the scale to render at: the requested one, capped by the video memory guard */
+static float res_target(void){
+  extern float g_opt_resf; float f=g_opt_resf;
+  if(f>1.0f && f>g_res_vram_max){ f= g_res_vram_max>1.0f? g_res_vram_max : 1.0f;
+    static float said; if(said!=g_opt_resf){ said=g_opt_resf; LOG("gpu: resolution %.0f%% needs more free video memory, rendering at %.0f%%\n",g_opt_resf*100,f*100); } }
+  return f; }
+
+/* for the F1 settings panel */
+void gpu_gl_res_info(float* vram_max, int* scene_w, int* scene_h){ *vram_max=g_res_vram_max; *scene_w=g_scene_w; *scene_h=g_scene_h; }
 
 static u64 rd_t0, rd_f0, rd_busy0, rd_cpu0, rd_swap; static int rd_hold, rd_up; static u64 rd_lastdown;
 
 static void res_dyn_step(void){
   extern int g_opt_resdyn; extern float g_opt_resmin, g_opt_resf;
   if(!g_opt_resdyn || !p_cis) return;
+  if(g_res_settled>0 && g_scale>g_res_settled+0.01f){ rt_rescale(g_res_settled); return; }   /* the resolution scale (the ceiling) was lowered */
   u64 now=plat_ns(); extern u64 plat_thread_cpu_ns(void);
   if(!rd_t0){ rd_t0=now; rd_f0=g_frame; rd_busy0=g_gpu_busy; rd_cpu0=plat_thread_cpu_ns(); rd_swap=0; return; }
   u64 dt=now-rd_t0; if(dt<1000000000ull) return;
@@ -4169,7 +4293,7 @@ static void res_dyn_step(void){
     static u64 last_new; u32 pend=sh_pending();
     if(pend>0 || st_sh_new!=last_new){ last_new=st_sh_new; rd_hold=2; return; } }
   if(rd_hold>0){ rd_hold--; return; }
-  float mx=g_opt_resf, mn=g_opt_resmin; if(mn>mx) mn=mx;
+  float mx= g_res_settled>0? g_res_settled : g_opt_resf, mn=g_opt_resmin; if(mn>mx) mn=mx;
   /* gpu bound if the GPU thread spends its time in swap, or busy without using cpu */
   int gpu_bound= swapw>0.20 || (busy>0.90 && cpu<0.55*busy);
   int headroom= swapw<0.04 && busy<0.65;
@@ -4198,8 +4322,16 @@ static void frame_stats(void){
   }
   rd_swap+=g_tm[TM_SWAP];
   for(int k=0;k<TM_N;k++){ g_tmp[k]+=g_tm[k]; g_tm[k]=0; } g_fr_shnew=st_sh_new;
-  { /* resolution edited in the ini while running: apply now */
-    extern int g_opt_resdyn; extern float g_opt_resf; if(!g_opt_resdyn && p_cis && (g_scale>g_opt_resf+0.01f || g_scale<g_opt_resf-0.01f)) rt_rescale(g_opt_resf); }
+  res_mem_step();
+  { /* resolution changed (F1 settings panel or the ini): apply once it has stayed the same for 0.3 s, so stepping through
+       several values resizes the render targets once */
+    extern int g_opt_resdyn; extern float g_opt_resf; u64 now=plat_ns();
+    if(g_opt_resf!=g_res_req){ g_res_req=g_opt_resf; g_res_req_t=now; }
+    if(now-g_res_req_t>=300000000ull || g_res_settled<0) g_res_settled=res_target();
+    if(!g_opt_resdyn && p_cis && (g_scale>g_res_settled+0.01f || g_scale<g_res_settled-0.01f)) rt_rescale(g_res_settled); }
+  { extern int g_opt_aniso; if(g_opt_aniso!=g_aniso_cur){ g_aniso_cur=g_opt_aniso;
+      for(int i=0;i<nsamps;i++) samp_aniso(samps[i].id,samps[i].tsc,1);
+      LOG("gpu: anisotropic filtering %s (%d samplers updated)\n",g_aniso_cur>1? "forced" : "as the game sets it",nsamps); } }
   res_dyn_step(); }
 
 /* ============================================================ startup screen
@@ -4275,6 +4407,7 @@ static void gpu_thread(void* arg){ t_gpu_thread=1;
     for(GLint k=0;k<n && gsi;k++){ const char* e=(const char*)gsi(GL_EXTENSIONS,(GLuint)k); if(!e) continue;
       if(!strcmp(e,"GL_KHR_parallel_shader_compile")||!strcmp(e,"GL_ARB_parallel_shader_compile")) g_par=1;
       if(!strcmp(e,"GL_KHR_texture_compression_astc_ldr")) g_has_astc=1;
+      if(!strcmp(e,"GL_NVX_gpu_memory_info")) g_mem_ext=1; else if(!strcmp(e,"GL_ATI_meminfo") && !g_mem_ext) g_mem_ext=2;
       if(!strcmp(e,"GL_ARB_shader_viewport_layer_array")) vl|=1; if(!strcmp(e,"GL_AMD_vertex_shader_layer")) vl|=2; if(!strcmp(e,"GL_NV_viewport_array2")) vl|=4; }
     { extern int g_vs_layer_ext; g_vs_layer_ext= (vl&1)? 1 : (vl&2)? 2 : (vl&4)? 3 : 0; if(getenv("SWR_NO_VS_LAYER")) g_vs_layer_ext=0;
       LOG("gpu: render target layer from the vertex shader: %s\n",g_vs_layer_ext==1? "ARB_shader_viewport_layer_array" : g_vs_layer_ext==2? "AMD_vertex_shader_layer" : g_vs_layer_ext==3? "NV_viewport_array2" : "not available (drawn to layer 0)"); }
@@ -4302,6 +4435,8 @@ static void gpu_thread(void* arg){ t_gpu_thread=1;
   { GLuint a=compile(GL_VERTEX_SHADER,BLIT_VS,NULL,0), b=compile(GL_FRAGMENT_SHADER,BLIT_FS,NULL,0); g_blit_prog=link2(a,b,0); }
   { glEnable(GL_FRAMEBUFFER_SRGB); glDisable(GL_FRAMEBUFFER_SRGB); glEnable(0x8642); }   /* GL_PROGRAM_POINT_SIZE, gl_PointSize comes from the shader */
   { extern float g_opt_resf; g_scale=g_opt_resf; g_draw_scale=g_scale; if(g_scale!=1.0f) LOG("internal resolution x%.2f\n",g_scale); }
+  { GLint am=0; glGetIntegerv(0x84FF,&am); if(am>=1) g_aniso_max=am; while(glGetError()!=GL_NO_ERROR){}
+    LOG("gpu: anisotropic filtering up to %dx, free video memory query: %s\n",g_aniso_max,g_mem_ext==1? "NVX_gpu_memory_info" : g_mem_ext==2? "ATI_meminfo" : "not available"); }
   rs_update();
   worker_start();
   sep_init();
@@ -4440,6 +4575,9 @@ u64 gpu_gl_screenshot(const char* path){
   Work k; memset(&k,0,sizeof k); k.kind=WK_SHOT; k.n=my; if(path) strncpy(k.path,path,255); q_push(&k);
   u64 t0=plat_ns(); while((i32)(__atomic_load_n(&g_shot_done,__ATOMIC_SEQ_CST)-my)<0 && plat_ns()-t0<30000000000ull) plat_sleep_ns(2000000);
   return g_last_shot_hash; }
+
+/* internal resolution scale now (F1 settings panel), 0 when the OpenGL renderer isn't drawing */
+float gpu_gl_render_scale(void){ extern int g_edenvk_on; return g_gl && !g_edenvk_on? g_scale : 0; }
 
 void gpu_gl_dump_rts(void){ if(!g_gl) return; Work k; memset(&k,0,sizeof k); k.kind=WK_DUMP; q_push(&k); }
 

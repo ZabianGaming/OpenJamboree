@@ -1,7 +1,7 @@
 # OpenJamboree: project rules
 
 Static recompilation of Super Mario Party Jamboree for Windows, built on SwitchRecomp by MZ Labs.
-Public repo: https://github.com/drewkellar/OpenJamboree (remote name `github`). Port notes: `docs/JAMBOREE_PORT.md`.
+Public repo: https://github.com/ZabianGaming/OpenJamboree (remote name `github`). Port notes: `docs/JAMBOREE_PORT.md`.
 
 These rules apply to every AI coding agent and person working in this repo (Claude Code, Codex/GPT, others).
 `CLAUDE.md` only points here, so keep the rules in this one file.
