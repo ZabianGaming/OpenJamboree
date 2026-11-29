@@ -185,11 +185,50 @@ Look Around repeatedly, move the camera across multiple spaces, and check for a 
 
 ## Cold board-entry timing
 
-Prepare a fresh `galleria-opening` replay for each build, sharing its binaries from an immutable build
-snapshot with `_work/save-library/prepare.ps1`. Use the same controls and configuration for each run.
-With `SWR_SLOW_FRAME_MS=50`, compare `performance.txt` over the 20 seconds after the board archive
-first appears in `Recomp.log`. Record the longest frame gap, counts above 50 ms, and texture work in
-the slow frames. Keep the timing logs and clean up generated caches and replay binaries after checking.
+Start each replay with the same save, controls and configuration, an empty shader cache, and shared
+binaries from an immutable build snapshot. For a Rainbow Galleria resume with the local
+`galleria-opening` checkpoint, choose the fourth slot in Mario Party's Offline Data menu.
+The first slot loads Roll 'em Raceway. Confirm that `/Archive/bd~bd05.nx.bea` opens in
+`Recomp.log` before comparing Galleria runs. For a new-party test, select the board by name.
+With `SWR_SLOW_FRAME_MS=50`, compare `performance.txt` over the 20 seconds after the archive opens.
+Record the longest frame gap, counts above 50 ms, and texture work in the slow frames. To check
+whether a queued compressed 2D upload accounts for a gap, set `SWR_GL_UPLOAD_MS=20` and compare
+its timestamp and duration in `Recomp.log` with the slow frame and watchdog lines. Keep the timing
+logs and clean up generated caches and replay binaries after checking.
+
+An empty runtime cache alone does not make a load cold. NVIDIA's own disk cache usually still
+has the shaders from earlier runs. For a fully cold load, create an empty `nvcache` folder in the
+replay and launch with `__GL_SHADER_DISK_CACHE=1`,
+`__GL_SHADER_DISK_CACHE_PATH=<replay>\nvcache` and `__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1`. The shader
+helper inherits these. `finish-replay.ps1` clears the folder. The `galleria-opening` checkpoint has
+five full Offline Data slots. To start a new party, highlight slot one and press X (Overwrite),
+then Start Over. Close the rules with B. On the board picker, press Right then Up to reach Roll 'em Raceway.
+Answer No to the Joy-Con prompt, then Yes to playing without motion minigames.
+
+For the reported Raceway blackout, start a new party on Roll 'em Raceway (`bd04`). Save a short,
+bounded sequence of frames around the first visible board image and repeat on re-entry with the
+same settings. Use `SWR_CMP_LOG=1` with the upload and slow-frame timings. If assets are still
+black in a repeatable frame, compare its draw trace with a frame where they are visible. Compare
+with the volcano board in both launch orders using separate caches to check for order effects.
+On the tested RTX 4060 Ti, the cold new-party Raceway entry now peaks near 0.57 s with no slow uploads.
+The log should show seven compiler threads on 20 or more hardware threads. A gap over 1.5 s, or uploads over
+100 ms that end with a `(source)` compile, means skippable compiles are running in the game again.
+
+To check shader preloading, copy only `shader_cache/shader_inputs_v1.bin` from a finished replay into a fresh
+replay with empty caches. The log should report the saved inputs as translated, with none already compiled, and
+later report the pack as precompiled. On the same route, the board entry's `cmp: done` lines should all say
+`(binary)` and its first frames should have no black assets. With all caches warm, every record should be
+reported as already compiled.
+
+## First-hover character preview timing
+
+In a fresh background launch, highlight Boo, move away and return. Repeat with a second previously
+unseen character. Record time from the highlight or name change to the first visible 3D model
+and the longest frame gap in that interval. Log shader jobs with `SWR_CMP_LOG=1` and use
+`SWR_SLOW_FRAME_MS=50`. An empty runtime shader cache can leave the driver's own cache warm, so
+isolate the NVIDIA cache as described under cold board entry. Hold `burst.flag` (with `SWR_SHOT8_FLAG=6`
+and a raised `SWR_TEST_SHOT_LIMIT`) across the hover and revisit to sample about every 100 ms.
+Keep the recording or frame sample short enough to cover the hover and the revisit.
 
 ## When something breaks
 
