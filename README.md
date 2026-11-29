@@ -39,11 +39,20 @@ Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT
 
 ## Setup
 
-**Release package (recommended).** Unzip `OpenJamboree-v<version>-Windows-x64.zip`, run `OpenJamboreeSetup.exe`, pick
-your game file and `prod.keys` (it finds `prod.keys` where Ryujinx and the yuzu family keep it), and press **Set up**.
-It checks the copy in seconds, fetches GCC once (hash-checked), unpacks the game with your keys and recompiles it
-(10 to 30 minutes the first time). **Play** starts it. Everything goes into `recompdata/` next to the setup: the
-unpacked game in `dump/`, the built game, its `.ini`, saves and caches in `game/`.
+**Release package (recommended).** Unzip `OpenJamboree-v<version>-Windows-x64.zip` and run `OpenJamboree.exe`. Its
+start screen has **Play**, **Settings**, **Game files** and **Tools**, and works with the mouse, the keyboard or a
+controller. The first time, **Set up the game** opens Game files: pick your game file and `prod.keys` (it finds
+`prod.keys` where Ryujinx and the yuzu family keep it, and offers a Jamboree `.nsp`/`.xci` it finds in your usual
+folders), then press **Set up**. It checks the copy in seconds, fetches GCC once (hash-checked), unpacks the game with
+your keys and recompiles it (10 to 30 minutes the first time). After that, **Play** starts the game.
+
+- **Settings**: fullscreen, console mode, language, resolution scale, texture filtering, shadows, the FPS limit and
+  counter, the mouse and the button layout, saved to the game's `.ini` (most also change in game with F1).
+- **Tools**: back up your saves, open the saves, game and log, create a desktop shortcut, check for updates, report a
+  problem. A newer release is also offered at the top right of the start screen.
+- Everything goes into `recompdata/` next to `OpenJamboree.exe`: the unpacked game in `dump/`, and the built game
+  (`game/Jamboree.exe`) with its `.ini`, saves (`game/Jamboree_data/save/`), captures and caches in `game/`.
+  `OpenJamboree.exe --play` starts the game without the start screen.
 
 **Recomp Launcher.** The release carries [`recomplauncher.json`](recomplauncher.json): the launcher asks for the game
 file (or folder) and your shared `prod.keys`, runs the same build as its setup step and plays the result. Keys and
@@ -53,12 +62,12 @@ the game stay on your PC.
 
 1. Run `Install.bat` once. It downloads Python and GCC (hash-checked) into this folder. Then run
    `python\python.exe _work\get_gxx.py` to add the C++ compiler the runtime needs, and build the runtime with
-   `python\python.exe switchrecomp.py --build-runtime`.
-2. Recompile your dump without copying it: `python switchrecomp.py <path to your dump> --link`. This builds
-   `games/<Game>.exe` and `games/<Game>_code.dll` on your PC and writes `game_dump=` into `games/<Game>.ini`.
-3. Start `games/<Game>.exe`. If it can't find the dump it asks for the folder and checks that it's the right game.
+   `python\python.exe switchrecomp.py --build-runtime --cc gcc\Library\bin\x86_64-w64-mingw32-gcc.exe`.
+2. Build the start screen into this folder with `launcher\build_launcher.ps1` (needs the .NET 10 SDK).
+3. Run `OpenJamboree.exe` and set up the game from Game files, the same as a release. A checkout works as a release:
+   everything goes into `recompdata/`.
 
-Saves go to `games/<Game>_data/save/`. Controls and options: [`README.txt`](README.txt) (F1 in game opens the settings menu: control options, the key list, and resolution and graphics settings that apply while playing).
+Saves go to `recompdata/game/Jamboree_data/save/`. Controls and options: [`README.txt`](README.txt) (F1 in game opens the settings menu: control options, the key list, and resolution and graphics settings that apply while playing).
 Keyboard: arrows = D-pad, WASD = left stick, IJKL = right stick, U/O = stick clicks, X/Space = A, Z = B, C = X, V = Y,
 Q = L, E = R, Enter = +, Backspace = -. F9 switches player 1 between a Pro Controller and one Joy-Con (motion games).
 A confirms the selected Dice Block or balloon destination, X opens Look Around, and Y opens Board.
@@ -76,7 +85,7 @@ with the rebuilt runtime as described in the [developer guide](DEVELOPER_GUIDE.m
 The `.gitignore` blocks these, but check `git status` before every push:
 
 - the dump (`exefs/`, `romfs/`, `control.nacp`, any `.nsp/.xci/.nca/.nso/.nro`), keys, firmware
-- anything under `games/`: the built game, `*_code.dll`, `*_build/` (the game's code as C), `*_data/`, saves
+- anything under `recompdata/` or `games/`: the built game, `*_code.dll`, `*_build/` (the game's code as C), `*_data/`, saves
 - shader caches, captures, screenshots, logs, `threads.txt`, `.hints`, the `_work/` symbol caches
 - tokens or credentials of any kind
 

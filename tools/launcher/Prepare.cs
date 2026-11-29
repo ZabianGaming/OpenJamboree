@@ -1,12 +1,12 @@
 // Runs launcher/prepare.py (the build from the player's copy) with the release's Python, passing every line it prints.
-// Used by "OpenJamboreeSetup prepare ..." (the Recomp Launcher's setup step) and by the setup window.
+// Used by "OpenJamboree prepare ..." (the Recomp Launcher's setup step) and by the start screen's Game files page.
 using System.Diagnostics;
 
-namespace OpenJamboreeSetup;
+namespace OpenJamboree;
 
 public static class Prepare
 {
-    /// <summary>The release folder: where OpenJamboreeSetup sits (a source checkout keeps it in tools/setup/out).</summary>
+    /// <summary>The release folder: where OpenJamboree.exe sits (the project folder in a source checkout).</summary>
     public static string Home
     {
         get {
@@ -29,7 +29,7 @@ public static class Prepare
     {
         var home = Home;
         var script = Path.Combine(home, "launcher", "prepare.py");
-        if (!File.Exists(script)) { onLine("launcher/prepare.py is missing next to OpenJamboreeSetup: use a release package."); return 1; }
+        if (!File.Exists(script)) { onLine("launcher/prepare.py is missing next to OpenJamboree.exe: use a release package."); return 1; }
         var psi = new ProcessStartInfo(Python(home)) {
             WorkingDirectory = home, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true,
@@ -38,7 +38,7 @@ public static class Prepare
         psi.ArgumentList.Add("-u"); psi.ArgumentList.Add("-I"); psi.ArgumentList.Add(script);
         foreach (var a in args) psi.ArgumentList.Add(a);
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
-        // the build runs our own setup tool for .nsp/.xci files: this one, wherever the release keeps it
+        // the build reads .nsp/.xci files with this same program
         psi.Environment["OPENJAMBOREE_SETUP"] = Environment.ProcessPath ?? "";
         Process p;
         try { p = Process.Start(psi); }

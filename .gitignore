@@ -119,8 +119,9 @@ desktop.ini
 .DS_Store
 
 # OpenJamboree release builds: the setup program's build output, staged releases, and a player's built game
-tools/setup/bin/
-tools/setup/obj/
-tools/setup/out/
+tools/launcher/bin/
+tools/launcher/obj/
+/OpenJamboree.exe
+/VERSION.txt
 dist/
 recompdata/

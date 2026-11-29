@@ -3,21 +3,23 @@
 # Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen.
 [CmdletBinding()]
 param(
-    [string]$GameDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'games'),
+    # the start screen's game (recompdata/game/Jamboree.exe); an older games/Recomp.exe install works with -GameDir
+    [string]$GameDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'recompdata\game'),
     [switch]$ApplyPending
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $game = (Resolve-Path -LiteralPath $GameDir).Path
-$runtime = (Resolve-Path -LiteralPath (Join-Path $game 'Recomp.exe')).Path
+$exeName = if (Test-Path -LiteralPath (Join-Path $game 'Jamboree.exe')) { 'Jamboree' } else { 'Recomp' }
+$runtime = (Resolve-Path -LiteralPath (Join-Path $game "$exeName.exe")).Path
 $state = Join-Path $game '.playtest'
-$pending = Join-Path $state 'Recomp.pending.exe'
-$rollback = Join-Path $state 'Recomp.rollback.exe'
+$pending = Join-Path $state "$exeName.pending.exe"
+$rollback = Join-Path $state "$exeName.rollback.exe"
 New-Item -ItemType Directory -Path $state -Force | Out-Null
 
 function Test-RuntimeRunning {
-    Get-Process -Name Recomp -ErrorAction SilentlyContinue |
+    Get-Process -Name $exeName -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $runtime } | Select-Object -First 1
 }
 
@@ -43,7 +45,7 @@ try {
         return
     }
     if (Test-RuntimeRunning) {
-        Write-Output 'Recomp is running. The update is staged. Close the game and rerun with -ApplyPending.'
+        Write-Output 'The game is running. The update is staged. Close the game and rerun with -ApplyPending.'
         return
     }
     try {
@@ -51,7 +53,7 @@ try {
     } catch {
         $code = $_.Exception.GetBaseException().HResult -band 0xffff
         if ($code -in 32,33 -or (Test-RuntimeRunning)) {
-            Write-Output 'Recomp.exe is in use. The update is staged. Rerun with -ApplyPending when it is available.'
+            Write-Output "$exeName.exe is in use. The update is staged. Rerun with -ApplyPending when it is available."
             return
         }
         throw

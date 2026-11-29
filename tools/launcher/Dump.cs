@@ -21,7 +21,7 @@ using FileStream = System.IO.FileStream;
 using FileMode = System.IO.FileMode;
 using FileShare = System.IO.FileShare;
 
-namespace OpenJamboreeSetup;
+namespace OpenJamboree;
 
 /// <summary>One content meta (cnmt) found in a package: which title, version and kind, and its NCAs.</summary>
 public sealed class Meta

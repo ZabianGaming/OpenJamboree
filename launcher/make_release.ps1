@@ -1,8 +1,8 @@
 # Builds the Windows release: dist/OpenJamboree-v<version>-Windows-x64.zip, for the Recomp Launcher and for players who
-# unzip it and run OpenJamboreeSetup.exe.
+# unzip it and run OpenJamboree.exe (the start screen).
 #   powershell -File launcher/make_release.ps1 -Version 0.1.0 [-Stage <folder>]
 # Contents: the tracked source (git ls-files, without _work/), recomplauncher.json at the top, the prebuilt runtime
-# (bin/runtime_win64_win32.exe), OpenJamboreeSetup.exe and a clean embedded Python 3.14 (hash-checked).
+# (bin/runtime_win64_win32.exe), OpenJamboree.exe and a clean embedded Python 3.14 (hash-checked).
 # No game files, keys, GCC or SDL3: setup fetches GCC and SDL3 (hash-checked) on the player's PC.
 # Based on launcher/make_release.ps1 from the Fulixts/OpenJamboree fork.
 param([Parameter(Mandatory)][string]$Version, [string]$Stage = '', [switch]$NoZip)
@@ -20,9 +20,9 @@ if ($LASTEXITCODE) { throw 'building the runtime failed' }
 $runtime = Join-Path $root 'bin\runtime_win64_win32.exe'
 if (-not (Test-Path $runtime)) { throw 'the runtime build left no bin\runtime_win64_win32.exe' }
 
-# 2) OpenJamboreeSetup.exe (needs the .NET 10 SDK)
-& dotnet publish tools\setup -f net10.0-windows -r win-x64 -c Release -o tools\setup\out -v q -nologo
-if ($LASTEXITCODE) { throw 'building OpenJamboreeSetup failed' }
+# 2) OpenJamboree.exe, the start screen and setup step (needs the .NET 10 SDK)
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build_launcher.ps1')
+if ($LASTEXITCODE) { throw 'building OpenJamboree.exe failed' }
 
 # 3) a clean embedded Python, the same package and hash as Install.bat
 $pyPkg = Join-Path $env:TEMP 'python.3.14.9.nupkg'
@@ -43,7 +43,7 @@ foreach ($f in (git ls-files --cached --others --exclude-standard)) {   # tracke
     Copy-Item -LiteralPath $f $dst
 }
 Copy-Item $runtime (Join-Path $Stage 'bin\runtime_win64_win32.exe')
-Copy-Item tools\setup\out\OpenJamboreeSetup.exe (Join-Path $Stage 'OpenJamboreeSetup.exe')
+Copy-Item OpenJamboree.exe (Join-Path $Stage 'OpenJamboree.exe')
 $tmpPy = Join-Path $env:TEMP ('ojpy-' + [guid]::NewGuid())
 Copy-Item $pyPkg "$tmpPy.zip"   # a .nupkg is a zip; Expand-Archive only takes the .zip name
 Expand-Archive -Path "$tmpPy.zip" -DestinationPath $tmpPy -Force

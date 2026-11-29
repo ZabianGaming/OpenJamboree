@@ -5,8 +5,9 @@ param([int]$Seconds=40, [string]$ShotList="", [string]$Tag="run", [string]$Keys=
 $ErrorActionPreference = "Stop"
 $Shots = @(if ($ShotList.Trim()) { $ShotList.Split(",") | ForEach-Object { [int]$_ } })
 $root = Split-Path -Parent $PSScriptRoot   # the Switch2Recomp folder
-$game = if ($GameDir) { (Resolve-Path -LiteralPath $GameDir).Path } else { Join-Path $root "games" }
-$exe = Join-Path $game "Recomp.exe"
+$game = if ($GameDir) { (Resolve-Path -LiteralPath $GameDir).Path } else { Join-Path $root "recompdata\game" }
+# the start screen's build is Jamboree.exe; replays and older installs use Recomp.exe
+$exe = if (Test-Path -LiteralPath (Join-Path $game "Jamboree.exe")) { Join-Path $game "Jamboree.exe" } else { Join-Path $game "Recomp.exe" }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Test executable not found at $exe" }
 $out  = Join-Path $PSScriptRoot "shots"
 if ($Shots.Count) { New-Item -ItemType Directory -Force $out | Out-Null }
@@ -29,8 +30,8 @@ if($Keys){ foreach($k in $Keys.Split(',')){ $a=$k.Split(':'); $keyEvents += ,@([
 $shotIdx = 0; $keyIdx = 0
 $env:SWR_INPUT_UNFOCUSED = "1"   # keys count even if Windows keeps another window in front
 $env:SWR_BACKGROUND = if($Foreground){ "" } else { "1" }
-if (Get-Process Recomp -ErrorAction SilentlyContinue) {
-  throw "Recomp is already running. Close it before starting a test."
+if (Get-Process Recomp,Jamboree -ErrorAction SilentlyContinue) {
+  throw "The game is already running. Close it before starting a test."
 }
 $p = Start-Process -FilePath $exe -WorkingDirectory $game -PassThru
 $t0 = Get-Date

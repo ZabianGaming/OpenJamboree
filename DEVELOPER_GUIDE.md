@@ -63,8 +63,9 @@ A game folder holds `<Game>` (or `<Game>.exe`), which is a copy of the runtime, 
 `<Game>_code.dll` (the recompiled game), `<Game>_data/`, `<Game>.ini` and `<Game>.log`.
 
 For a local Windows playtest, run `_work/playtest-build.ps1` from the source checkout you want to test.
-A successful build updates `games/Recomp.exe` when the game is closed and keeps the previous executable
-at `games/.playtest/Recomp.rollback.exe`. If the game is running, close it and run
+A successful build updates `recompdata/game/Jamboree.exe` (the game the start screen plays) when the game is
+closed and keeps the previous executable at `recompdata/game/.playtest/Jamboree.rollback.exe`. `-GameDir` takes an
+older `Recomp.exe` install too. `_work/run.ps1` starts the same game by default. If the game is running, close it and run
 `_work/playtest-build.ps1 -ApplyPending` to apply the staged build without recompiling. Use `-GameDir`
 for an isolated install. The script changes only the runtime and its update files.
 
@@ -81,13 +82,19 @@ Packaging (what the release has):
 
 `launcher/make_release.ps1 -Version <x.y.z>` builds `dist/OpenJamboree-v<x.y.z>-Windows-x64.zip`: the tracked and new
 source (without `_work/`), `recomplauncher.json` at the top, the runtime built from this source with GCC,
-`OpenJamboreeSetup.exe` and a clean embedded Python from NuGet (hash-checked). It refuses to package any game file or
+`OpenJamboree.exe` and a clean embedded Python from NuGet (hash-checked). It refuses to package any game file or
 game folder. It needs the GCC from `Install.bat` plus `get_gxx.py`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
 to stage a test install without zipping.
 
-- `tools/setup` (C#, LibHac) is one program. Without arguments on Windows it is the setup window. `info` lists the
-  games and updates in a `.nsp`/`.xci`, `extract` unpacks `exefs/` and `romfs/` with the player's keys, and `prepare`
-  runs `launcher/prepare.py` with the release's Python (the Recomp Launcher's setup step).
+- `tools/launcher` (C#, LibHac) builds `OpenJamboree.exe`; `launcher/build_launcher.ps1` puts it in the project folder,
+  where a checkout runs it exactly like a release. Without arguments on Windows it is the start screen
+  (`LauncherForm.cs`, drawn with GDI+, modelled on mkw-recomp's launcher): Play, the controller (XInput), Settings
+  (the game's `.ini`, `Ini.cs`), Game files (the build), Tools (save backup, shortcut, folders, update check, report)
+  and Quit, an update card from GitHub's latest release, and the game files' state. `--play` starts the game
+  directly. `info` lists the games and updates in a `.nsp`/`.xci`, `extract` unpacks `exefs/` and `romfs/` with the
+  player's keys, and `prepare` runs `launcher/prepare.py` with the release's Python (the Recomp Launcher's setup
+  step). `OPENJAMBOREE_SHOT=<file.png>|<page>[|<tab>|<focus id>]` draws a page to a PNG without opening a window,
+  for checking the layout in tests.
 - `launcher/prepare.py` checks the copy, fetches GCC and SDL3 once, unpacks into `<data>/dump`, checks `exefs/main`
   against the supported code, and recompiles into `<data>/game`. `<data>` is the launcher's `{data}`
   (`recompdata/` in the release folder). It prints `progress <0..1> <text>` lines and prints

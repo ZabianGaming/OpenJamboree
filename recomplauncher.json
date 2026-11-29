@@ -21,21 +21,21 @@
     }
   ],
   "prepare": {
-    "program": ["OpenJamboreeSetup.exe", "OpenJamboreeSetup"],
+    "program": ["OpenJamboree.exe", "OpenJamboree"],
     "args": ["prepare", "--game={input:game}", "--keys={input:keys}", "--data={data}"],
     "label": "Building the game from your copy (10 to 30 minutes the first time)",
     "done": ["{data}/game/openjamboree_build.json"],
     "keeps_copy": true
   },
   "start": {
-    "program": ["recompdata/game/OpenJamboree.exe", "recompdata/game/OpenJamboree"]
+    "program": ["recompdata/game/Jamboree.exe", "recompdata/game/Jamboree"]
   },
   "folders": {
     "game": [{ "path": "{data}/game" }],
     "logs": [{ "path": "{data}/game" }],
-    "saves": [{ "path": "{data}/game/OpenJamboree_data/save" }]
+    "saves": [{ "path": "{data}/game/Jamboree_data/save" }]
   },
-  "saves": ["{data}/game/OpenJamboree_data/save", "{data}/game/OpenJamboree.ini"],
+  "saves": ["{data}/game/Jamboree_data/save", "{data}/game/Jamboree.ini"],
   "actions": [
     { "id": "saves", "label": "Saves", "help": "Where your saves are kept.", "open": "saves" },
     { "id": "game", "label": "Game folder", "help": "The built game, with its .ini and log.", "open": "game" }

@@ -1,5 +1,5 @@
 # OpenJamboree setup step: builds Super Mario Party Jamboree on the player's PC from THEIR OWN copy.
-# Run by the setup window (OpenJamboreeSetup.exe), by the Recomp Launcher (the "prepare" in recomplauncher.json), or
+# Run by the start screen (OpenJamboree.exe, Game files), by the Recomp Launcher (the "prepare" in recomplauncher.json), or
 # by hand:
 #   python launcher/prepare.py --game <game .nsp/.xci, or a folder with exefs/ and romfs/> [--keys prod.keys] [--data <folder>]
 #
@@ -9,13 +9,13 @@
 #
 # Layout, all under <data> (the launcher's {data}, else recompdata/ in the release folder):
 #   dump/   exefs/ + romfs/ unpacked from a .nsp/.xci (a picked folder is used where it is instead)
-#   game/   OpenJamboree.exe, OpenJamboree_code.dll, OpenJamboree.ini, OpenJamboree_data/save, caches
+#   game/   Jamboree.exe, Jamboree_code.dll, Jamboree.ini, Jamboree_data/save, caches
 # Based on launcher/prepare.py from the Fulixts/OpenJamboree fork.
 import argparse, hashlib, json, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the release folder ({install})
 WIN = os.name == 'nt'
-GAME = 'OpenJamboree'
+GAME = 'Jamboree'
 TITLE = '0100965017338000'
 # exefs/main of each game version this port builds. The base game as sold (title version 0, shown as 1.1.0) is the one
 # the port is made for; updates change the code, and the port's version-specific fixes don't fit them yet.
@@ -88,14 +88,14 @@ def tree_key(paths):
 
 
 def setup_tool():
-    own = os.environ.get('OPENJAMBOREE_SETUP')   # set when OpenJamboreeSetup started this build
+    own = os.environ.get('OPENJAMBOREE_SETUP')   # set when OpenJamboree.exe started this build
     if own and os.path.isfile(own): return own
-    names = ('OpenJamboreeSetup.exe',) if WIN else ('OpenJamboreeSetup',)
+    names = ('OpenJamboree.exe',) if WIN else ('OpenJamboree',)
     for n in names:
-        for d in (HERE, os.path.join(HERE, 'tools', 'setup', 'out')):
+        for d in (HERE,):
             p = os.path.join(d, n)
             if os.path.isfile(p): return p
-    fail('OpenJamboreeSetup is missing from this folder: use a release package, or build tools/setup with the .NET SDK.')
+    fail('OpenJamboree.exe is missing from this folder: use a release package, or run launcher/build_launcher.ps1 (.NET 10 SDK).')
 
 
 def compiler():

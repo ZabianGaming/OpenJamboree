@@ -1,16 +1,16 @@
-// OpenJamboreeSetup: with no arguments on Windows, the setup window (SetupForm.cs). With arguments, the command line
-// that launcher/prepare.py uses on every system:
-//   OpenJamboreeSetup info    --keys prod.keys [--title-keys title.keys] <package>...
+// OpenJamboree: with no arguments on Windows, the start screen (LauncherForm.cs); "--play" starts the game straight
+// away when it is built. With other arguments, the command line the setup step uses on every system:
+//   OpenJamboree info    --keys prod.keys [--title-keys title.keys] <package>...
 //       prints "meta <title id> <version> <Application|Patch|...> <package>" for every game and update inside
-//   OpenJamboreeSetup extract --keys prod.keys [--title-keys title.keys] --title <id> --out <folder> <package>...
+//   OpenJamboree extract --keys prod.keys [--title-keys title.keys] --title <id> --out <folder> <package>...
 //       unpacks exefs/ and romfs/ (the newest update applied, or none with --base-only) and prints
 //       "progress <0..1> <text>" lines
-//   OpenJamboreeSetup prepare --game=<.nsp/.xci or folder> [--keys=prod.keys] [--data=<folder>]
+//   OpenJamboree prepare --game=<.nsp/.xci or folder> [--keys=prod.keys] [--data=<folder>]
 //       builds the game: runs launcher/prepare.py with the release's Python (the Recomp Launcher's setup step)
 // Exit codes: 0 ok, 1 failed, 2 usage, 3 the keys can't open the package, 4 the game isn't in the packages.
 using System.Globalization;
 
-namespace OpenJamboreeSetup;
+namespace OpenJamboree;
 
 public static class Program
 {
@@ -28,10 +28,15 @@ public static class Program
             var o = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
             Console.SetOut(o); Console.SetError(o); Console.WriteLine();
         }
-        if (args.Length == 0) {
+        if (Environment.GetEnvironmentVariable("OPENJAMBOREE_SHOT") is { Length: > 0 } shot) { LauncherForm.Shot(shot); return 0; }
+        if (args.Length > 0 && args[0] == "--play" && Paths.Built != null) {   // straight into the game, no start screen
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Paths.GameExe) { WorkingDirectory = Paths.GameDir, UseShellExecute = false });
+            return 0;
+        }
+        if (args.Length == 0 || args[0] == "--play" || args[0] == "--setup") {
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
-            System.Windows.Forms.Application.Run(new SetupForm());
+            System.Windows.Forms.Application.Run(new LauncherForm(args));
             return 0;
         }
 #endif
@@ -78,6 +83,7 @@ public static class Program
     }
 
     static void Usage() =>
-        Say("usage: OpenJamboreeSetup info --keys prod.keys [--title-keys title.keys] <package>...\n" +
-            "       OpenJamboreeSetup extract --keys prod.keys [--title-keys title.keys] --title <id> [--base-only] --out <folder> <package>...");
+        Say("usage: OpenJamboree info --keys prod.keys [--title-keys title.keys] <package>...\n" +
+            "       OpenJamboree prepare --game=<.nsp/.xci or folder> [--keys=prod.keys] [--data=<folder>]\n" +
+            "       OpenJamboree extract --keys prod.keys [--title-keys title.keys] --title <id> [--base-only] --out <folder> <package>...");
 }
