@@ -30,6 +30,7 @@ Last updated 2026-11-29. Keep this table current with every change (see `AGENTS.
 | Save dates | **fixed** (bug 6): parties were dated 12/31/1969 |
 | Mode list backdrop | not reproduced: the gray panel seen there is the game's own Offline Data dialog |
 | Reading the user's dump in place | works (`game_dump=`), nothing copied |
+| Setup from a `.nsp`/`.xci` and Recomp Launcher | `OpenJamboreeSetup.exe` (window) and `recomplauncher.json` build the game from the player's own `.nsp`/`.xci` and `prod.keys`, or an unpacked folder (section 5). Windows release package only so far; Linux packaging and a real Recomp Launcher install are still to do |
 | Dialog boxes, text bubbles, dice counters | **fixed** (bug 7): they were clipped away. Coin change popups ("-5" when buying at the shop) show too |
 | Characters missing (Mario in character select and on the board) | **fixed** with bug 7: all previews render |
 | Title movie / attract cutscene choppy | **fixed** (bug 8): the video texture now updates every decoded picture |
@@ -44,7 +45,7 @@ Last updated 2026-11-29. Keep this table current with every change (see `AGENTS.
 | Background test evidence | Explicit milestone screenshots, bounded automatic captures, and cleanup for finished replays (bug 23) |
 | In-game settings (F1) | **F1** opens one settings menu, drawn by the renderer inside the game window on Windows and Linux. It reopens on the tab used last, and Q/E, Tab, L/R or a click switch tabs. Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit (30, 60, 90, 120 or unlimited) and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
 | Local Windows playtest builds | `_work/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
-| Owner checks | M1-M10, M12, M15 and M17 pending. The owner confirmed M11 on the updated runtime (section 7) |
+| Owner checks | M1-M10, M12, M13, M15, M17 and M18 pending. The owner confirmed M11 on the updated runtime (section 7) |
 
 Fastest path to a board with a save (keys): + skips the intro, Q+E at the title, A through the plaza, then in the
 balloon pick Mario Party; ~2.5 min from launch. With `_work/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
@@ -724,11 +725,18 @@ the dump in place and uses its own save directory. Other tools include `fn.sh` (
 A Windows build that plays Jamboree from the user's own dump, without shipping anything of Nintendo's.
 
 What the user does:
-1. Dumps their own copy of the game and the 1.1.0 update on their own Switch, extracts `exefs/` and `romfs/` with
-   their own keys (hactool), as in `README.txt`.
-2. Runs the package's tool once: it recompiles `exefs/` into `<Game>_code.dll` on their PC (GCC, a few minutes) and
-   links their dump folder (`--link`, nothing copied).
-3. Starts the game. Settings in `<Game>.ini`; saves in `<Game>_data/save/`.
+1. Dumps their own copy of the game (the base game; its code reads 1.1.0, title version 0) and `prod.keys` on their
+   own Switch.
+2. Unzips the release and runs `OpenJamboreeSetup.exe`, or installs it from the Recomp Launcher. Either one runs
+   `launcher/prepare.py`: it checks the `.nsp`/`.xci` with the keys in seconds, fetches GCC once, unpacks `exefs/` and
+   `romfs/` into `recompdata/dump`, checks `exefs/main` against the supported code, and recompiles into
+   `recompdata/game` (`--link`: the game reads the unpacked folder). An unpacked folder is used where it is.
+3. Presses Play. Settings in `recompdata/game/OpenJamboree.ini`; saves in `recompdata/game/OpenJamboree_data/save/`.
+
+Game version: the player's base `.nsp` unpacked to the same 1,539 RomFS files and byte-identical `exefs` as the
+dump this port was made from (2026-11-29). Updates change `exefs/main`, so `prepare.py` refuses other code with a
+message to leave the update out. The Fulixts/OpenJamboree fork targets the 2.3.0 update instead; supporting a newer
+update means rechecking this port's version-specific fixes (bug 22's build-ID hooks among them) against its code.
 
 What the distributed package contains (no game data, no game code):
 
@@ -738,6 +746,7 @@ What the distributed package contains (no game data, no game code):
 | `bin/runtime_win64_win32.exe` | the runtime (OS services, GPU → OpenGL, audio, video) with the fixes above |
 | `runtime/` source, `LICENSE.txt`, `NOTICE.txt`, `README*`, `CHANGELOG.txt` | AGPL v3 requires the source; NOTICE requires the MZ Labs credit and startup screen |
 | `Install.bat`, `tool/get_deps.py` | downloads Python and GCC (+ g++) on the user's PC, hash-checked |
+| `OpenJamboreeSetup.exe`, `launcher/`, `recomplauncher.json`, `python/` (embedded) | the setup window and the Recomp Launcher's setup step; reads the player's `.nsp`/`.xci` with their keys (LibHac) |
 | `tcc/` | small compiler fallback (LGPL) |
 | `docs/JAMBOREE_PORT.md` | this file |
 
@@ -776,6 +785,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-29 | Setup from the owner's base `.nsp` (staged release, background) | `make_release.ps1 -Stage` staged a 105 MB package. `OpenJamboreeSetup.exe prepare` checked the copy (0100965017338000 v0 Application), fetched GCC, unpacked 5.3 GB in about 35 s and recompiled 554 files: `progress 1.000 Ready` after 14 minutes. The unpacked folder matched the existing dump file for file. The built game booted in background mode and held 60 FPS. A second run printed `Already built` in 1 s. Another game's `.nsp`, a bad key file, no game and a folder without `exefs/main` each stopped with a plain reason. The Linux command-line build compiles. | works. The setup window and a Recomp Launcher install still need the owner (M18) |
 | 2026-11-29 | Owner playtest, FPS limit | Dropping the limit from 60 to 30 halved the frame rate, but the FPS counter still read 60. Asked for 30, 60, 90, 120 and unlimited as the limit steps. | fixed (bug 30), menu steps added |
 | 2026-11-29 | Roll 'em Raceway, FPS limit steps (background test) | Right and Left on FPS limit logged 30, 60, 90, 120 and unlimited, and a second Right stayed on unlimited. The counter read 61, 30, 90, 64 and 96 FPS at those limits. In this background run 120 averaged 64 and uncapped about 96, so this PC didn't reach 120. Paired uncapped and 60 FPS replays advanced the intro at the same speed. | works. 120 didn't reach its cap in background mode |
 | 2026-11-28 | Roll 'em Raceway, F1 as the only menu key (background test) | F2 did nothing. F1 opened the menu on Controls, Tab switched to Graphics, F1 closed it, and F1 reopened it on Graphics (window dump checked). Esc closed it with the game running. | works |
@@ -846,6 +856,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M17 | F1 settings menu | In fullscreen, press F1. Does it stay in fullscreen? Change mouse sensitivity and the right stick source and check them in the game. Switch tabs with Q/E, Tab, L/R and a click. Close and reopen: does it come back on the same tab? | pending |
 | M15 | Texture filtering and FPS counter (F1, Graphics tab) | Set Texture filtering to 16x and compare floors and roads at an angle with Game default. Turn on the FPS counter: is it readable in the top-left corner, and do the values match how smooth the game feels? Step the FPS limit through 30, 60, 90, 120 and unlimited: does the counter follow each one (30 should read 30), and does the game keep its normal speed at 90 and above? | pending |
 | M13 | First load after a shader cache reset | After the next playtest update, start a new Roll 'em Raceway party and hover new characters. Is there a freeze, and how long do black areas last? | pending |
+| M18 | Setup window and Recomp Launcher | Unzip a release (or the staged `_work/release-test/OpenJamboree`), run `OpenJamboreeSetup.exe`: is `prod.keys` found by itself, does picking the `.nsp` and Set up show progress, and does Play start the game? Then add the release to the Recomp Launcher from a folder (Developer tools): does Easy Setup ask for the game and keys, build, and play? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
@@ -859,7 +870,7 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
    NVIDIA's first in-process binary load (20-700 ms with a cold driver cache) is the remaining first-load stall.
    Shaders never seen on the machine would need precompiling from the dump's own shader archives (option B in bug 29).
 3. Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
-4. Record the results of owner checks M1-M10, M12, M13, M15 and M17 in the playtest log (section 7).
+4. Record the results of owner checks M1-M10, M12, M13, M15, M17 and M18 in the playtest log (section 7).
    Run the F1 settings menu on Linux (X11) once, since it has only been compile-checked there.
 5. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
 6. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
@@ -869,7 +880,11 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
 9. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
 10. Packaging: fold `get_gxx.py` into `tool/get_deps.py`, make `--link` the tool's default, and a release check that
    no file in the package came from the dump. `CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-11. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
+11. Release: tag a first GitHub release with `launcher/make_release.ps1`, then submit it to the Recomp Launcher catalog
+    (recomplauncher.com/submit). Linux package: a runtime and `OpenJamboreeSetup` built in an `ubuntu:22.04` container,
+    as a `.tar.xz` and an AppImage. Supporting the current game update (2.3.0, which the Fulixts fork targets) needs this
+    port's version-specific fixes rechecked against its code.
+12. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
     turn and in an active minigame. See `docs/handoff/fast-forward.md`.
 
 ## 9. Board coverage

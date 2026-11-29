@@ -117,3 +117,10 @@ _work/save-library/*
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# OpenJamboree release builds: the setup program's build output, staged releases, and a player's built game
+tools/setup/bin/
+tools/setup/obj/
+tools/setup/out/
+dist/
+recompdata/

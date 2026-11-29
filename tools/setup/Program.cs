@@ -1,0 +1,83 @@
+// OpenJamboreeSetup: with no arguments on Windows, the setup window (SetupForm.cs). With arguments, the command line
+// that launcher/prepare.py uses on every system:
+//   OpenJamboreeSetup info    --keys prod.keys [--title-keys title.keys] <package>...
+//       prints "meta <title id> <version> <Application|Patch|...> <package>" for every game and update inside
+//   OpenJamboreeSetup extract --keys prod.keys [--title-keys title.keys] --title <id> --out <folder> <package>...
+//       unpacks exefs/ and romfs/ (the newest update applied, or none with --base-only) and prints
+//       "progress <0..1> <text>" lines
+//   OpenJamboreeSetup prepare --game=<.nsp/.xci or folder> [--keys=prod.keys] [--data=<folder>]
+//       builds the game: runs launcher/prepare.py with the release's Python (the Recomp Launcher's setup step)
+// Exit codes: 0 ok, 1 failed, 2 usage, 3 the keys can't open the package, 4 the game isn't in the packages.
+using System.Globalization;
+
+namespace OpenJamboreeSetup;
+
+public static class Program
+{
+#if SETUP_GUI
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+#endif
+    static void Say(string m) { Console.Out.WriteLine(m); Console.Out.Flush(); }
+
+    [STAThread]
+    public static int Main(string[] args)
+    {
+#if SETUP_GUI
+        // a window program: from a terminal, print to it (the Recomp Launcher reads our output through pipes anyway)
+        if (args.Length > 0 && !Console.IsOutputRedirected && AttachConsole(-1)) {
+            var o = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true };
+            Console.SetOut(o); Console.SetError(o); Console.WriteLine();
+        }
+        if (args.Length == 0) {
+            System.Windows.Forms.Application.EnableVisualStyles();
+            System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
+            System.Windows.Forms.Application.Run(new SetupForm());
+            return 0;
+        }
+#endif
+        try { return Cli(args); }
+        catch (SetupError e) { Say(e.Message); return e.Code; }
+        catch (Exception e) { Say("Setup failed: " + e.Message); return 1; }
+    }
+
+    static int Cli(string[] args)
+    {
+        if (args.Length == 0) { Usage(); return 2; }
+        if (args[0] == "prepare") return Prepare.Run(args.Skip(1), Say);
+        string cmd = args[0], keys = null, titleKeys = null, outDir = null, title = null;
+        bool baseOnly = false;
+        var files = new List<string>();
+        for (int i = 1; i < args.Length; i++) {
+            string a = args[i];
+            string Val() { int eq = a.IndexOf('='); if (eq > 0) return a[(eq + 1)..]; if (i + 1 >= args.Length) throw new SetupError("missing value for " + a, 2); return args[++i]; }
+            if (a == "--base-only") baseOnly = true;
+            else if (a.StartsWith("--keys")) keys = Val();
+            else if (a.StartsWith("--title-keys")) titleKeys = Val();
+            else if (a.StartsWith("--out")) outDir = Val();
+            else if (a.StartsWith("--title")) title = Val();
+            else files.Add(a);
+        }
+        if (files.Count == 0) { Usage(); return 2; }
+        foreach (var f in files) if (!File.Exists(f)) throw new SetupError("The file is missing: " + f);
+        var ks = Dump.LoadKeys(keys, titleKeys);
+        var metas = new List<Meta>();
+        foreach (var f in files) metas.AddRange(Dump.ReadMetas(ks, f));
+        foreach (var m in metas) Say($"meta {m.TitleId:x16} {m.Version} {m.Type} {Path.GetFileName(m.Package)}");
+        if (cmd == "info") return 0;
+        if (cmd != "extract" || outDir == null || title == null) { Usage(); return 2; }
+
+        ulong tid = ulong.Parse(title, NumberStyles.HexNumber);
+        var (app, patch) = Dump.Pick(metas, tid);
+        if (baseOnly) patch = null;
+        if (app == null) throw new SetupError($"The base game ({tid:x16}) isn't in the files you picked.", 4);
+        Say("game: " + app.Display + (patch != null ? ", update: " + patch.Display : ", no update"));
+        Directory.CreateDirectory(outDir);
+        Dump.Extract(ks, app, patch, Path.GetFullPath(outDir), (f, text) => Say(string.Format(CultureInfo.InvariantCulture, "progress {0:0.000} {1}", f, text)));
+        Say("done");
+        return 0;
+    }
+
+    static void Usage() =>
+        Say("usage: OpenJamboreeSetup info --keys prod.keys [--title-keys title.keys] <package>...\n" +
+            "       OpenJamboreeSetup extract --keys prod.keys [--title-keys title.keys] --title <id> [--base-only] --out <folder> <package>...");
+}

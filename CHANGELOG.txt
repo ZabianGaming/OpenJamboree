@@ -3,6 +3,9 @@ OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
+- Setup from your own .nsp or .xci: OpenJamboreeSetup.exe takes the game file and your prod.keys (or an unpacked
+  folder), checks it, unpacks it and builds the game, then Play starts it. The Recomp Launcher runs the same build
+  from recomplauncher.json. launcher/make_release.ps1 makes the Windows release zip.
 - Fix blocky Party Plaza paving by aligning the lighting texture's mip copies, and reduce harsh fountain reflections (bug 27).
 - FPS limit in the settings menu: 30, 60, 90, 120 or unlimited. The FPS counter now shows images on screen, so it reads
   30 with the 30 FPS limit instead of 60.

@@ -32,11 +32,24 @@ Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT
 
 ## What you need
 
-- Windows 10/11 x64, a GPU with OpenGL 4.6 (tested on an NVIDIA RTX 4060 Ti).
-- Your own Super Mario Party Jamboree with the 1.1.0 update, dumped from your own Switch, with `exefs/` and `romfs/`
-  extracted using your own keys.
+- Windows 10/11 x64, a GPU with OpenGL 4.6 (tested on an NVIDIA RTX 4060 Ti), about 15 GB free.
+- Your own Super Mario Party Jamboree, dumped from your own Switch: the base game as a `.nsp` or `.xci` together with
+  your `prod.keys`, or an unpacked folder with `exefs/` and `romfs/`. The port is made for the game as sold (its code
+  reads 1.1.0, title version 0). Leave updates out: their code is different and isn't supported yet.
 
 ## Setup
+
+**Release package (recommended).** Unzip `OpenJamboree-v<version>-Windows-x64.zip`, run `OpenJamboreeSetup.exe`, pick
+your game file and `prod.keys` (it finds `prod.keys` where Ryujinx and the yuzu family keep it), and press **Set up**.
+It checks the copy in seconds, fetches GCC once (hash-checked), unpacks the game with your keys and recompiles it
+(10 to 30 minutes the first time). **Play** starts it. Everything goes into `recompdata/` next to the setup: the
+unpacked game in `dump/`, the built game, its `.ini`, saves and caches in `game/`.
+
+**Recomp Launcher.** The release carries [`recomplauncher.json`](recomplauncher.json): the launcher asks for the game
+file (or folder) and your shared `prod.keys`, runs the same build as its setup step and plays the result. Keys and
+the game stay on your PC.
+
+**From source (developers).**
 
 1. Run `Install.bat` once. It downloads Python and GCC (hash-checked) into this folder. Then run
    `python\python.exe _work\get_gxx.py` to add the C++ compiler the runtime needs, and build the runtime with

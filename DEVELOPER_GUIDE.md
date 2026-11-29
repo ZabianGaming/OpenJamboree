@@ -77,6 +77,25 @@ Packaging (what the release has):
 - Linux tar.gz: the Linux package folder (`SwitchRecomp` launcher script + `SwitchRecomp.bin`, `lib/`, `bin/`).
 - AppImage: the Linux package + `AppRun`, built with `mksquashfs -comp zstd` on top of an AppImage runtime.
 
+### OpenJamboree release package and Recomp Launcher
+
+`launcher/make_release.ps1 -Version <x.y.z>` builds `dist/OpenJamboree-v<x.y.z>-Windows-x64.zip`: the tracked and new
+source (without `_work/`), `recomplauncher.json` at the top, the runtime built from this source with GCC,
+`OpenJamboreeSetup.exe` and a clean embedded Python from NuGet (hash-checked). It refuses to package any game file or
+game folder. It needs the GCC from `Install.bat` plus `get_gxx.py`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
+to stage a test install without zipping.
+
+- `tools/setup` (C#, LibHac) is one program. Without arguments on Windows it is the setup window. `info` lists the
+  games and updates in a `.nsp`/`.xci`, `extract` unpacks `exefs/` and `romfs/` with the player's keys, and `prepare`
+  runs `launcher/prepare.py` with the release's Python (the Recomp Launcher's setup step).
+- `launcher/prepare.py` checks the copy, fetches GCC and SDL3 once, unpacks into `<data>/dump`, checks `exefs/main`
+  against the supported code, and recompiles into `<data>/game`. `<data>` is the launcher's `{data}`
+  (`recompdata/` in the release folder). It prints `progress <0..1> <text>` lines and prints
+  `progress 1 Already built` when the copy, the recompiler and the runtime are unchanged. When only the runtime
+  changed, it copies the new runtime without recompiling.
+- `recomplauncher.json` follows RecompLauncher's `docs/DEVELOPERS.md` and `docs/SETUP-INPUTS.md`. Check it against
+  `docs/recomplauncher.schema.json` from that repo after each change.
+
 Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESSION.md.
 
 ---

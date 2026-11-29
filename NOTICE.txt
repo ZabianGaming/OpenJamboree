@@ -71,4 +71,11 @@ Vulkan-Utility-Libraries (Apache-2.0), xbyak (BSD-3-Clause, with a small mingw p
 lz4 (BSD-2-Clause) and zstd (BSD-3-Clause), each with its own licence file. runtime/edenvk/externals has FidelityFX-FSR
 (MIT), bc_decoder (MPL-2.0) and stb (MIT/public domain).
 
+OpenJamboree setup (OpenJamboreeSetup.exe, tools/setup, launcher/): reads the player's own .nsp/.xci with their own keys
+through LibHac (https://github.com/Thealexbarney/LibHac, BSD-3-Clause, (c) Alex Barney), and ships as a self-contained
+.NET 10 program (the .NET runtime, MIT, (c) the .NET Foundation). The approach (tickets first, the update's code, base
+and update RomFS through LibHac), the Recomp Launcher manifest and the release packaging follow the Fulixts/OpenJamboree
+fork (https://github.com/Fulixts/OpenJamboree, AGPL v3); this port's version is written for its own layout and game
+version. The release package brings the embedded Python 3.14 from NuGet (PSF license, python/LICENSE.txt).
+
 Thanks to all of these projects.

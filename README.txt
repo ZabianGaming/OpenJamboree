@@ -17,6 +17,18 @@ keep NOTICE.txt and keep the SwitchRECOMP startup screen (logo and copyright
 notice) that the recompiler and every recompiled game show when they start.
 
 --------------------------------------------------------------------------------
+0) OPENJAMBOREE RELEASE PACKAGE: THE EASY WAY
+--------------------------------------------------------------------------------
+  Unzip OpenJamboree-v<version>-Windows-x64.zip, run OpenJamboreeSetup.exe, pick your
+  own Super Mario Party Jamboree (.nsp or .xci of the base game, or a folder with
+  exefs\ and romfs\) and your own prod.keys, and press Set up. It unpacks the game
+  with your keys, fetches GCC once and recompiles (10 to 30 minutes the first time).
+  Play starts the game. Everything lands in recompdata\ next to the setup:
+  recompdata\game\ holds the game, its .ini, saves and caches. The Recomp Launcher
+  runs the same build (recomplauncher.json). Leave updates out: the port is made for
+  the game as sold (1.1.0 code).
+
+--------------------------------------------------------------------------------
 1) RECOMPILE A GAME
 --------------------------------------------------------------------------------
   First double-click Install.bat once (needs internet, no admin rights): it downloads Python
@@ -145,6 +157,9 @@ Third-party components
   texture2ddecoder (MIT)                BCn textures  runtime\bcn\LICENSE_texture2ddecoder.txt
   TCC (LGPL)                            tcc\COPYING.txt
   Python (PSF license)                  downloaded by Install.bat, python\LICENSE.txt
+                                        (the release package brings it)
+  LibHac (BSD-3-Clause)                 OpenJamboreeSetup.exe reads your .nsp/.xci with it
+  .NET 10 runtime (MIT)                 inside OpenJamboreeSetup.exe
   GCC / MinGW-w64 (GPL with the GCC runtime library exception), downloaded from conda-forge
     by Install.bat (tool\get_deps.py)
 

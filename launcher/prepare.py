@@ -1,0 +1,237 @@
+# OpenJamboree setup step: builds Super Mario Party Jamboree on the player's PC from THEIR OWN copy.
+# Run by the setup window (OpenJamboreeSetup.exe), by the Recomp Launcher (the "prepare" in recomplauncher.json), or
+# by hand:
+#   python launcher/prepare.py --game <game .nsp/.xci, or a folder with exefs/ and romfs/> [--keys prod.keys] [--data <folder>]
+#
+# Nothing from Nintendo is in the release or downloaded by it. The keys and the game never leave the PC.
+# Prints "progress <0..1> <text>" lines. Exit 0 = the game is ready. On a failure the reason is the last line printed
+# (the Recomp Launcher shows the last 10 lines).
+#
+# Layout, all under <data> (the launcher's {data}, else recompdata/ in the release folder):
+#   dump/   exefs/ + romfs/ unpacked from a .nsp/.xci (a picked folder is used where it is instead)
+#   game/   OpenJamboree.exe, OpenJamboree_code.dll, OpenJamboree.ini, OpenJamboree_data/save, caches
+# Based on launcher/prepare.py from the Fulixts/OpenJamboree fork.
+import argparse, hashlib, json, os, re, shutil, subprocess, sys
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the release folder ({install})
+WIN = os.name == 'nt'
+GAME = 'OpenJamboree'
+TITLE = '0100965017338000'
+# exefs/main of each game version this port builds. The base game as sold (title version 0, shown as 1.1.0) is the one
+# the port is made for; updates change the code, and the port's version-specific fixes don't fit them yet.
+KNOWN_MAIN = {
+    '3d58c3215ca0e8e8c13d2150fc075f3a944e11a201f012d466ae5c0502884af8': '1.1.0',
+}
+# bump when what the build makes changes in a way the file hashes below don't see
+BUILD_VERSION = 1
+PY = sys.executable
+
+
+def progress(f, text):
+    print('progress %.3f %s' % (max(0.0, min(1.0, f)), text), flush=True)
+
+
+def say(m): print(m, flush=True)
+
+
+def fail(msg):
+    say(msg)
+    raise SystemExit(1)
+
+
+def recomp_progress(line):
+    """switchrecomp.py's counters: C generation is the first 15% of its time, compiling the rest"""
+    m = re.match(r'\s*C generated: (\d+)/(\d+)', line)
+    if m: return 0.15 * int(m.group(1)) / int(m.group(2)), 'Translating the game code to C'
+    m = re.match(r'\s*compiled (\d+)/(\d+)', line)
+    if m: return 0.15 + 0.85 * int(m.group(1)) / int(m.group(2)), 'Compiling the game code (%s of %s)' % (m.group(1), m.group(2))
+    return None
+
+
+def run(args, what, scale=None, parse=None):
+    """runs a step; with scale=(start, end), its own progress lines (or what parse(line) reads from its output) are
+    passed on mapped into that range"""
+    p = subprocess.Popen(args, cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding='utf-8', errors='replace', bufsize=1)
+    tail = []
+    for line in p.stdout:
+        line = line.rstrip('\r\n')
+        if scale and line.startswith('progress '):
+            parts = line.split(' ', 2)
+            try: progress(scale[0] + (scale[1] - scale[0]) * float(parts[1]), parts[2] if len(parts) > 2 else what)
+            except ValueError: say(line)
+            continue
+        if scale and parse:
+            r = parse(line)
+            if r: progress(scale[0] + (scale[1] - scale[0]) * r[0], r[1])
+        say(line)
+        tail = (tail + [line])[-3:]
+    p.wait()
+    if p.returncode:
+        last = next((t for t in reversed(tail) if t.strip()), '')
+        fail('%s failed (exit %d). %s' % (what, p.returncode, last))
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''): h.update(b)
+    return h.hexdigest()
+
+
+def tree_key(paths):
+    """what the game code is made from on our side: the recompiler and the runtime headers it includes"""
+    h = hashlib.sha256()
+    for p in sorted(paths):
+        h.update(os.path.relpath(p, HERE).replace('\\', '/').encode()); h.update(sha256(p).encode())
+    return h.hexdigest()
+
+
+def setup_tool():
+    own = os.environ.get('OPENJAMBOREE_SETUP')   # set when OpenJamboreeSetup started this build
+    if own and os.path.isfile(own): return own
+    names = ('OpenJamboreeSetup.exe',) if WIN else ('OpenJamboreeSetup',)
+    for n in names:
+        for d in (HERE, os.path.join(HERE, 'tools', 'setup', 'out')):
+            p = os.path.join(d, n)
+            if os.path.isfile(p): return p
+    fail('OpenJamboreeSetup is missing from this folder: use a release package, or build tools/setup with the .NET SDK.')
+
+
+def compiler():
+    """GCC for this system, fetched once into gcc/ (hash-checked) when there is none"""
+    sys.path.insert(0, os.path.join(HERE, 'tool'))
+    import get_deps
+    if not os.path.isfile(get_deps.CC):
+        run([PY, '-u', '-I', os.path.join(HERE, 'tool', 'get_deps.py'), 'gcc'], 'Getting the compiler')
+    if not os.path.isfile(get_deps.CC): fail('The compiler could not be set up. Check the internet connection and try again.')
+    return get_deps.CC
+
+
+def gamepads():
+    """Windows: SDL3 for PlayStation and Switch pads (lib/SDL3.dll, hash-checked); XInput works without it"""
+    if not WIN: return
+    if not os.path.isfile(os.path.join(HERE, 'lib', 'SDL3.dll')):
+        subprocess.run([PY, '-u', '-I', os.path.join(HERE, 'tool', 'get_deps.py'), 'sdl3'], cwd=HERE)
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Builds OpenJamboree from your own copy of the game.')
+    ap.add_argument('--game', help='the game: a .nsp or .xci, or a folder with exefs/ and romfs/')
+    ap.add_argument('--keys', help='prod.keys (needed for a .nsp or .xci)')
+    ap.add_argument('--title-keys', help='title.keys (only if the package has no ticket; next to prod.keys is found by itself)')
+    ap.add_argument('--data', default=os.environ.get('RECOMPLAUNCHER_DATA') or os.path.join(HERE, 'recompdata'))
+    a = ap.parse_args()
+
+    data = os.path.abspath(a.data)
+    dump = os.path.join(data, 'dump')
+    games = os.path.join(data, 'game')
+    marker = os.path.join(games, 'openjamboree_build.json')
+    exe = os.path.join(games, GAME + ('.exe' if WIN else ''))
+    module = os.path.join(games, GAME + ('_code.dll' if WIN else '_code.so'))
+    runtime = os.path.join(HERE, 'bin', 'runtime_win64_win32.exe' if WIN else 'runtime_linux_x11')
+    old = {}
+    if os.path.isfile(marker):
+        try: old = json.load(open(marker, encoding='utf-8'))
+        except ValueError: old = {}
+
+    # 0) the copy: a folder is used where it is; a package is checked with the keys, in seconds
+    progress(0.01, 'Checking your copy of the game')
+    folder = None
+    if a.game and os.path.isdir(a.game):
+        folder = os.path.abspath(a.game)
+        if os.path.isfile(os.path.join(folder, 'exefs', 'main')): pass
+        elif os.path.isfile(os.path.join(folder, 'main')) and os.path.isdir(os.path.join(os.path.dirname(folder), 'romfs')):
+            folder = os.path.dirname(folder)   # the exefs folder itself was picked
+        else: fail('That folder has no exefs/main. Pick the folder that holds exefs/ and romfs/, or the game .nsp/.xci file.')
+        if not os.path.isdir(os.path.join(folder, 'romfs')): fail('That folder has exefs/ but no romfs/: the game data is missing.')
+        source = {'folder': folder}
+    elif a.game:
+        if not os.path.isfile(a.game): fail('Your game file is missing: %s' % a.game)
+        if not a.keys: fail('A .nsp or .xci needs your prod.keys too. Pick prod.keys, dumped from your own Switch.')
+        if not os.path.isfile(a.keys): fail('Your prod.keys file is missing: %s' % a.keys)
+        source = {'package': [os.path.basename(a.game), os.path.getsize(a.game), int(os.path.getmtime(a.game))]}
+    elif os.path.isfile(os.path.join(dump, 'exefs', 'main')) or old.get('source', {}).get('folder'):
+        source = old.get('source') or {'kept': True}   # rebuild from what the last setup kept (keeps_copy)
+        if source.get('folder'):
+            folder = source['folder']
+            if not os.path.isfile(os.path.join(folder, 'exefs', 'main')): fail('The game folder used last time is gone: %s. Pick your game again.' % folder)
+    else:
+        fail('Pick your game: the .nsp or .xci file (with prod.keys), or a folder with exefs/ and romfs/.')
+
+    tool = None
+    if a.game and not folder:
+        tool = setup_tool()
+        args = [tool, 'info', '--keys=' + a.keys] + (['--title-keys=' + a.title_keys] if a.title_keys else []) + [a.game]
+        p = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace')
+        if p.returncode: fail((p.stdout + p.stderr).strip().splitlines()[-1] if (p.stdout + p.stderr).strip() else 'Your game file could not be read.')
+        metas = [l.split() for l in p.stdout.splitlines() if l.startswith('meta ')]
+        apps = [m for m in metas if m[3] == 'Application']
+        if not any(m[1] == TITLE for m in apps):
+            other = ', '.join(m[1] for m in apps) or 'no game'
+            fail('That file is another game (%s). Pick Super Mario Party Jamboree (%s).' % (other, TITLE))
+        if any(m[3] == 'Patch' for m in metas):
+            say('Note: the update inside this file is not used. OpenJamboree is built from the game as sold (1.1.0).')
+        say('Copy checked: %s' % ', '.join('%s v%s %s' % (m[1], m[2], m[3]) for m in metas))
+
+    root = folder or dump
+    main_bin = os.path.join(root, 'exefs', 'main')
+    code_key = tree_key([os.path.join(HERE, f) for f in ('switchrecomp.py', 'codegen.py', 'a64.py', 'nxloader.py')]
+                        + [os.path.join(HERE, 'runtime', f) for f in os.listdir(os.path.join(HERE, 'runtime')) if f.endswith('.h')])
+    if not os.path.isfile(runtime): fail('The game runtime is missing (%s): use a release package.' % os.path.relpath(runtime, HERE))
+    rt_hash = sha256(runtime)
+
+    same_copy = old.get('source') == source and os.path.isfile(main_bin)
+    if same_copy and old.get('code') == code_key and old.get('build') == BUILD_VERSION and os.path.isfile(module):
+        if old.get('runtime') == rt_hash and os.path.isfile(exe):
+            progress(1.0, 'Already built'); return
+        # only the runtime is new (a release that changed nothing in the game code): put it in, no recompile
+        shutil.copy2(runtime, exe)
+        old['runtime'] = rt_hash
+        json.dump(old, open(marker, 'w', encoding='utf-8'), indent=1)
+        progress(1.0, 'Updated the game runtime')
+        return
+    if os.path.isfile(marker): os.remove(marker)   # a build cut short must never look finished
+
+    # 1) compiler (once) and, on Windows, SDL3 for PlayStation/Switch pads
+    progress(0.03, 'Getting the compiler (once, about 100 MB)')
+    cc = compiler()
+    gamepads()
+
+    # 2) unpack a .nsp/.xci (skipped when the same file was already unpacked)
+    if tool and not same_copy:
+        progress(0.06, 'Unpacking your game (about 5.3 GB)')
+        if os.path.isdir(dump): shutil.rmtree(dump)
+        os.makedirs(data, exist_ok=True)
+        run([tool, 'extract', '--keys=' + a.keys] + (['--title-keys=' + a.title_keys] if a.title_keys else [])
+            + ['--title=' + TITLE, '--base-only', '--out=' + dump, a.game], 'Unpacking the game', scale=(0.06, 0.30))
+    if not os.path.isfile(main_bin): fail('The game code (exefs/main) is missing after unpacking. Pick your game again.')
+
+    # 3) the code is the one this port knows
+    h = sha256(main_bin)
+    ver = KNOWN_MAIN.get(h)
+    if not ver:
+        fail('This copy has game code OpenJamboree does not support yet (exefs/main %s). It is made for the game as sold '
+             '(1.1.0, no update installed): dump the base game without its update.' % h[:16])
+    say('Game code: %s' % ver)
+
+    # 4) recompile (GCC: the first build takes 10 to 30 minutes; the C it writes is kept for later builds)
+    progress(0.32, 'Recompiling the game code (10 to 30 minutes the first time)')
+    os.makedirs(games, exist_ok=True)
+    run([PY, '-u', '-I', os.path.join(HERE, 'switchrecomp.py'), root, '--link', '-o', GAME, '--outdir', games,
+         '--cc', cc, '--runtime', runtime], 'Recompiling the game', scale=(0.32, 0.97), parse=recomp_progress)
+    for f in (exe, module):
+        if not os.path.isfile(f): fail('The build left no %s.' % os.path.basename(f))
+    if WIN and os.path.isfile(os.path.join(HERE, 'lib', 'SDL3.dll')):
+        shutil.copy2(os.path.join(HERE, 'lib', 'SDL3.dll'), os.path.join(games, 'SDL3.dll'))
+
+    tmp = marker + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump({'source': source, 'main_sha256': h, 'version': ver, 'code': code_key, 'runtime': rt_hash,
+                   'build': BUILD_VERSION}, f, indent=1)
+    os.replace(tmp, marker)
+    progress(1.0, 'Ready')
+
+
+if __name__ == '__main__':
+    main()
