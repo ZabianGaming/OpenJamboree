@@ -1,6 +1,6 @@
 # Next playtest investigations
 
-Start from `perf/board-entry-stalls`, the branch for [PR #17](https://github.com/drewkellar/OpenJamboree/pull/17).
+Start from `perf/board-entry-stalls`, the branch for [PR #17](https://github.com/ZabianGaming/OpenJamboree/pull/17).
 Read [the project rules](../../AGENTS.md) and use the [regression procedures](../../REGRESSION.md#cold-board-entry-timing).
 
 ## Status (2026-11-28)
