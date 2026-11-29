@@ -67,7 +67,7 @@ static void row_value(int tab, int i, char* o, size_t n){
     case 2: snprintf(v,sizeof v,"%d%%",(int)(g_opt_resmin*100+0.5f)); break;
     case 3: if(g_opt_aniso>1) snprintf(v,sizeof v,"%dx",g_opt_aniso); else snprintf(v,sizeof v,"Game default"); break;
     case 4: snprintf(v,sizeof v,"%s",g_opt_shadows? "On" : "Off"); break;
-    case 5: snprintf(v,sizeof v,"%s",g_opt_fps==0? "Unlimited" : g_opt_fps==30? "30" : "60"); break;
+    case 5: if(g_opt_fps==0) snprintf(v,sizeof v,"Unlimited"); else snprintf(v,sizeof v,"%d",g_opt_fps<30? 60 : g_opt_fps); break;
     default: snprintf(v,sizeof v,"%s",g_opt_show_fps? "On" : "Off"); }
   if(row_enabled(tab,i)) snprintf(o,n,"<   %s   >",v); else snprintf(o,n,"%s",v); }
 static void row_change(int tab, int i, int dir){
@@ -89,8 +89,10 @@ static void row_change(int tab, int i, int dir){
   else if(i==3){ static const int seq[5]={0,2,4,8,16}; int k=0; for(int j=0;j<5;j++) if(seq[j]==g_opt_aniso) k=j;
     k+=dir; if(k<0) k=0; if(k>4) k=4; g_opt_aniso=seq[k]; snprintf(v,sizeof v,"%d",g_opt_aniso); ini_set("anisotropic_filtering",v); }
   else if(i==4){ g_opt_shadows=!g_opt_shadows; snprintf(v,sizeof v,"%d",g_opt_shadows); ini_set("shadows",v); }
-  else if(i==5){ static const int seq[3]={1,30,0}; int k= g_opt_fps==30? 1 : g_opt_fps==0? 2 : 0; k=(k+(dir<0? 2 : 1))%3;
-    g_opt_fps=seq[k]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); }
+  else if(i==5){ static const int seq[5]={30,60,90,120,0};   /* in menu order; a custom ini value steps from its nearest */
+    int k= g_opt_fps==0? 4 : g_opt_fps<45? 0 : g_opt_fps<75? 1 : g_opt_fps<105? 2 : 3;
+    k+=dir; if(k<0) k=0; if(k>4) k=4; g_opt_fps=seq[k]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v);
+    if(!g_opt_fps) snprintf(v,sizeof v,"unlimited"); }
   else { g_opt_show_fps=!g_opt_show_fps; snprintf(v,sizeof v,"%d",g_opt_show_fps); ini_set("show_fps",v); }
   LOG("settings: %s set to %s\n",g_names[i],v); }
 

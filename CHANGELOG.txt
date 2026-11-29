@@ -3,6 +3,8 @@ OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
+- FPS limit in the settings menu: 30, 60, 90, 120 or unlimited. The FPS counter now shows images on screen, so it reads
+  30 with the 30 FPS limit instead of 60.
 - F1 is the single in-game settings menu, with Controls and Graphics tabs (Q/E, Tab or L/R switch; it reopens on the
   last tab). It replaces the separate Windows Controls dialog and the separate F2 key; F2 is now unassigned.
 - The settings menu is drawn inside the game window by the renderer, so it stays in fullscreen, works with a controller

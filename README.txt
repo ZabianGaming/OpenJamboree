@@ -101,7 +101,8 @@ notice) that the recompiler and every recompiled game show when they start.
   Options (MyGame.ini, rewritten on every start with all the available keys):
     docked=1               TV mode (1080p) instead of handheld (720p)
     resolution=1           internal resolution scale (0.25 .. 4), also F1 in game
-    fps_limit=1            1 = 60 FPS like the console, 0 = unlimited
+    fps_limit=1            1 or 60 = 60 FPS like the console, 30, 90 or 120 = other
+                           caps (also F1 in game), 0 = unlimited
     shadows=1              0 skips shadow maps (faster on weak GPUs)
     anisotropic_filtering=0  0 = the game's setting, 2/4/8/16 = sharper textures
                            at an angle (also F1 in game)

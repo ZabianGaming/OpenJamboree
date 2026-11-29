@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-11-28. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-11-29. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -39,7 +39,7 @@ Last updated 2026-11-28. Keep this table current with every change (see `AGENTS.
 | Esc | no longer quits on a tap: hold it 1.5 s (the title bar says so) |
 | Audio | audren mixer runs (DSP-ADPCM voices, BFSTM streams); a stalled output device no longer freezes the game (bug 20). Not checked by ear |
 | Background test evidence | Explicit milestone screenshots, bounded automatic captures, and cleanup for finished replays (bug 23) |
-| In-game settings (F1) | **F1** opens one settings menu, drawn by the renderer inside the game window on Windows and Linux. It reopens on the tab used last, and Q/E, Tab, L/R or a click switch tabs. Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
+| In-game settings (F1) | **F1** opens one settings menu, drawn by the renderer inside the game window on Windows and Linux. It reopens on the tab used last, and Q/E, Tab, L/R or a click switch tabs. Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit (30, 60, 90, 120 or unlimited) and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
 | Local Windows playtest builds | `_work/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
 | Owner checks | M1-M10, M12, M15 and M17 pending. The owner confirmed M11 on the updated runtime (section 7) |
 
@@ -439,6 +439,15 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   opened fell from 668 ms to 622 ms. Both runs had six gaps over 50 ms. Texture work in the slowest
   frame was 297 ms before and 316 ms after, so the pair does not isolate a board-wide speedup.
 
+### Bug 30: the FPS counter read 60 with the 30 FPS limit (fixed)
+
+- Owner playtest: with the FPS limit at 30 the game visibly ran at 30 FPS, but the top-left counter stayed at 60.
+- Cause: the counter counted game frames. The 30 FPS limit keeps the game at 60 steps a second and skips every
+  other image, so the game frame count didn't change.
+- Fix: the counter counts images put on the screen (window swaps), the same figure as "window swaps/s" in the
+  log's performance line. Frame generation's extra images count too, since they reach the screen.
+- Check (background test): the counter read 61, 30, 90, 64 and 96 FPS at the 60, 30, 90, 120 and unlimited limits.
+
 ## 3. Features added
 
 - `_work/playtest-build.ps1` builds the current Windows OpenGL checkout and updates `games/Recomp.exe` only
@@ -464,7 +473,9 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   backends only forward keys, the mouse and the controller. F3/F7 screenshots and F6 recordings read the
   game image, so the panel doesn't appear in them. Options are the resolution scale (25%, 50%, 75%, 100%, 125%, 150%, 200%, 250%, 300% and
   400%), shown with the size it renders at, plus dynamic resolution, the lowest dynamic scale, shadows and the FPS
-  limit (60, 30 or unlimited). Each change is written to the `.ini` (`resolution`, `dynamic_resolution`,
+  limit (30, 60, 90, 120 or unlimited, in that order; the ends don't wrap). 90 and 120 cap the images per
+  second above the console's 60. The game keeps its normal speed at any limit: in a 3-second stretch of the Raceway
+  intro, the camera moved the same distance at about 96 FPS uncapped as at 60. Each change is written to the `.ini` (`resolution`, `dynamic_resolution`,
   `dynamic_resolution_min`, `shadows`, `fps_limit`). Use Up/Down (or W/S) to select a row and Left/Right
   (or A/D) to change it. Enter, Space or X steps forward. F1, Esc, Backspace or Z closes the panel, and Esc
   never quits while it is open. On a controller, the D-pad or left stick moves, A changes and B closes. With the
@@ -492,7 +503,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
     Intel drivers don't report free memory, so there only the out-of-memory fallback applies.
   - Texture filtering (`anisotropic_filtering=0/2/4/8/16`): 0 keeps the game's own level. Other values raise
     mipmapped linear samplers to at least that level, capped by the driver. Existing samplers are updated on change.
-  - FPS counter (`show_fps=1`): game frames per second and average frame time, updated every 0.5 s in the window's
+  - FPS counter (`show_fps=1`): images on screen per second and average frame time, updated every 0.5 s in the window's
     top-left corner. It is green at 55 FPS and up, yellow from 28 and red below. It is drawn after the game image
     with a small built-in pixel font, so F3/F7 screenshots and F6 recordings don't include it.
 - **F8** cycles the OpenGL fast-forward target between 1x, 2x and 4x. The window title shows the target. The runtime starts at 1x
@@ -506,7 +517,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | --- | --- |
 | `SWR_DRAW_SYNC=1` (with `SWR_NO_GLQ=1`) | `glFinish` after every draw, logs each draw and the slow ones |
 | `SWR_TEST_UI_DUMP=1` | 1.5 s after the F1 settings menu opens, saves the whole window as drawn to `captures/settings_window.ppm` |
-| `SWR_TEST_FPS_DUMP=1` | with the FPS counter on, saves the window's top-left corner as drawn to `captures/fps_overlay.ppm` once (a desktop capture of the background GL window is black) |
+| `SWR_TEST_FPS_DUMP=1` | with the FPS counter on, saves the window's top-left corner as drawn to `captures/fps_overlay.ppm`, rewritten each time the counter updates (a desktop capture of the background GL window is black) |
 | `SWR_TEST_VRAM_FREE_MB=N` | tests the settings menu's video memory guard by pretending N MB of video memory is free |
 | `SWR_CMP_LOG=1` | logs shader worker jobs. `try binary` is a cache attempt. Completion labels distinguish binary loads from source compiles |
 | `SWR_IPC_LOG=1` | logs every IPC call and result except hid/audio/nvdrv |
@@ -613,6 +624,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-29 | Owner playtest, FPS limit | Dropping the limit from 60 to 30 halved the frame rate, but the FPS counter still read 60. Asked for 30, 60, 90, 120 and unlimited as the limit steps. | fixed (bug 30), menu steps added |
+| 2026-11-29 | Roll 'em Raceway, FPS limit steps (background test) | Right and Left on FPS limit logged 30, 60, 90, 120 and unlimited, and a second Right stayed on unlimited. The counter read 61, 30, 90, 64 and 96 FPS at those limits. In this background run 120 averaged 64 and uncapped about 96, so this PC didn't reach 120. Paired uncapped and 60 FPS replays advanced the intro at the same speed. | works. 120 didn't reach its cap in background mode |
 | 2026-11-28 | Roll 'em Raceway, F1 as the only menu key (background test) | F2 did nothing. F1 opened the menu on Controls, Tab switched to Graphics, F1 closed it, and F1 reopened it on Graphics (window dump checked). Esc closed it with the game running. | works |
 | 2026-11-28 | Roll 'em Raceway, F1 Controls tab (background test) | F1 opened the panel on Controls with the mouse rows, audio slowdown and the key list. Smooth audio slowdown toggled. Tab switched to Graphics and Esc closed the panel. F2 opened Graphics, F1 switched to Controls and a second F1 closed the panel. Window dumps of both tabs were correct. Linux GCC compiled the backends and the panel without errors or warnings. | works on Windows. Linux has not been run |
 | 2026-11-28 | Owner playtest, in-game F2 panel | Everything works in the game. | confirmed (M16) |
@@ -668,7 +681,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M14 | F2 settings panel | In fullscreen, press F2 on a board. Change the resolution scale with the keyboard, then the controller (D-pad, A, B) and the mouse. Is the panel readable and does the board look sharper above 100%? Does the cursor show only while the panel is open? | Owner confirmed resolution scaling and controller D-pad navigation. Mouse not reported |
 | M16 | F2 panel drawn in the game | In fullscreen and in a window, press F2. Is the text sharp at your resolution? Do the keyboard, controller and mouse still work? Does the cursor appear over the panel in fullscreen and hide again after closing? | Owner confirmed: everything works |
 | M17 | F1 settings menu | In fullscreen, press F1. Does it stay in fullscreen? Change mouse sensitivity and the right stick source and check them in the game. Switch tabs with Q/E, Tab, L/R and a click. Close and reopen: does it come back on the same tab? | pending |
-| M15 | Texture filtering and FPS counter (F1, Graphics tab) | Set Texture filtering to 16x and compare floors and roads at an angle with Game default. Turn on the FPS counter: is it readable in the top-left corner, and do the values match how smooth the game feels? | pending |
+| M15 | Texture filtering and FPS counter (F1, Graphics tab) | Set Texture filtering to 16x and compare floors and roads at an angle with Game default. Turn on the FPS counter: is it readable in the top-left corner, and do the values match how smooth the game feels? Step the FPS limit through 30, 60, 90, 120 and unlimited: does the counter follow each one (30 should read 30), and does the game keep its normal speed at 90 and above? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps

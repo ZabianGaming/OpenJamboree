@@ -3704,8 +3704,9 @@ static GLuint g_fps_tex, g_fps_fbo; static int g_fps_w, g_fps_h, g_fps_n, g_fps_
 static void fps_draw(void){
   u64 now=plat_ns();
   if(!g_fps_tex || now-g_fps_t>=500000000ull){
-    double fps= g_fps_t && now>g_fps_t? (double)(g_frame-g_fps_f)*1e9/(double)(now-g_fps_t) : 0;
-    g_fps_t=now; g_fps_f=g_frame; g_fps_ok= fps>0;
+    /* counts images put on screen, not game frames: fps_limit=30 skips every other one, frame generation adds some */
+    double fps= g_fps_t && now>g_fps_t? (double)(g_window_swaps-g_fps_f)*1e9/(double)(now-g_fps_t) : 0;
+    g_fps_t=now; g_fps_f=g_window_swaps; g_fps_ok= fps>0;
     char txt[32]; if(fps>0) snprintf(txt,sizeof txt,"%d FPS  %.1f ms",(int)(fps+0.5),1000.0/fps); else snprintf(txt,sizeof txt,"-- FPS");
     int n=(int)strlen(txt), W=n*6+5, H=13;
     u32* img=calloc((size_t)W*H,4); if(!img) return;
@@ -3724,12 +3725,12 @@ static void fps_draw(void){
   glBlitFramebuffer(0,0,g_fps_w,g_fps_h,m,wh-m-g_fps_h*k,m+g_fps_w*k,wh-m,GL_COLOR_BUFFER_BIT,GL_NEAREST);
   { /* SWR_TEST_FPS_DUMP=1 (tests): the window's top-left corner as drawn, to captures/fps_overlay.ppm (a desktop capture
        of the GL window comes out black) */
-    static int dump=-1; if(dump<0) dump=getenv("SWR_TEST_FPS_DUMP")!=NULL;
-    if(dump && g_fps_n>=6 && g_fps_ok){ int W=m*2+g_fps_w*k, H=m*2+g_fps_h*k; if(W>ww) W=ww; if(H>wh) H=wh; u8* px=malloc((size_t)W*H*4);
+    static int dump=-1, last_n; if(dump<0) dump=getenv("SWR_TEST_FPS_DUMP")!=NULL;
+    if(dump && g_fps_n>=6 && g_fps_ok && g_fps_n!=last_n){ last_n=g_fps_n;   /* rewritten each time the counter updates */ int W=m*2+g_fps_w*k, H=m*2+g_fps_h*k; if(W>ww) W=ww; if(H>wh) H=wh; u8* px=malloc((size_t)W*H*4);
       if(px){ glBindFramebuffer(GL_READ_FRAMEBUFFER,0); glReadBuffer(GL_BACK); glPixelStorei(GL_PACK_ALIGNMENT,1); glReadPixels(0,wh-H,W,H,GL_RGBA,GL_UNSIGNED_BYTE,px);
         plat_mkdir("captures"); FILE* f=fopen("captures/fps_overlay.ppm","wb");
         if(f){ fprintf(f,"P6\n%d %d\n255\n",W,H); for(int y=H-1;y>=0;y--) for(int x=0;x<W;x++) fwrite(px+((size_t)y*W+x)*4,1,3,f); fclose(f); }
-        free(px); } dump=0; } }
+        free(px); } } }
   glBindFramebuffer(GL_FRAMEBUFFER,0); }
 /* F1 settings panel (settings_ui.c): its image over the game on a light dim, blended with premultiplied alpha */
 static GLuint g_ui_prog, g_ui_tex, g_ui_dim_tex;
