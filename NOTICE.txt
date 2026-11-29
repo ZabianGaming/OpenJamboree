@@ -33,9 +33,9 @@ as part of the AGPL v3 work.
 F1 settings menu text: stb_truetype by Sean Barrett (runtime/stb/stb_truetype.h, public domain or MIT,
 license text at the end of that file) rasterizes the Hind font (SIL Open Font License 1.1).
 Background music decoders: dr_wav/dr_mp3 by David Reid and stb_vorbis by
-Sean Barrett and contributors. Their licenses are retained in tool/audio_decode/.
+Sean Barrett and contributors. Their licenses are retained in tools/swrtool/audio_decode/.
 Windows tool build libraries: SDL2, SDL2_image, SDL2_ttf (including FreeType and
-HarfBuzz); copyright/license notices are retained under tool/deps/.
+HarfBuzz); copyright/license notices are retained under tools/swrtool/deps/.
 
 Switch 2 graphics: the task/mesh pipeline emulation (runtime/gpu_gl.c mesh_run, the ISBE handling in sm86.c and
 shader.c) follows the stage buffer layout and register fields documented by the Eden Emulator Project and its
@@ -46,7 +46,7 @@ encoder (MIT).
 The Ampere instructions added in fix36 (F2IP, IMAD.WIDE, MUFU.TANH, LDGSTS, TXD, BRA.U, textures with the handle in
 a uniform register, TLD4 with per-tap offsets) and the rule for sizing global buffers behind bare pointers follow the
 behavior described by Lichii's nx2 branch (GPL-3.0-or-later) and its instruction tests; the code here is written
-from that description, not copied. Thanks to Lichii. The Ocarina of Time resolution patch (nxloader.py) is the
+from that description, not copied. Thanks to Lichii. The Ocarina of Time resolution patch (recompiler/nxloader.py) is the
 offset and words from Lichii's built-in patch list. fix37's geometry stage handling (OUT, ISBERD, LEPC, the exit
 handler) follows the same notes. The ARMv8.2/8.3 instructions follow the ARM Architecture Reference Manual; qemu was
 only used as a test oracle, none of its code is included.
@@ -71,7 +71,7 @@ Vulkan-Utility-Libraries (Apache-2.0), xbyak (BSD-3-Clause, with a small mingw p
 lz4 (BSD-2-Clause) and zstd (BSD-3-Clause), each with its own licence file. runtime/edenvk/externals has FidelityFX-FSR
 (MIT), bc_decoder (MPL-2.0) and stb (MIT/public domain).
 
-OpenJamboree start screen and setup (OpenJamboree.exe, tools/launcher, launcher/): reads the player's own .nsp/.xci with their own keys
+OpenJamboree start screen and setup (OpenJamboree.exe, launcher/app, launcher/): reads the player's own .nsp/.xci with their own keys
 through LibHac (https://github.com/Thealexbarney/LibHac, BSD-3-Clause, (c) Alex Barney), and ships as a self-contained
 .NET 10 program (the .NET runtime, MIT, (c) the .NET Foundation). The approach (tickets first, the update's code, base
 and update RomFS through LibHac), the Recomp Launcher manifest and the release packaging follow the Fulixts/OpenJamboree
@@ -79,7 +79,7 @@ fork (https://github.com/Fulixts/OpenJamboree, AGPL v3); this port's version is 
 version. The start screen's layout and pages follow mkw-recomp's launcher (https://github.com/adriadam10/mkw-recomp,
 MIT); it is written anew in C# and draws its own dice backdrop and mark, with no art of either game. The release package brings the embedded Python 3.14 from NuGet (PSF license, python/LICENSE.txt).
 
-The OpenJamboree logo (docs/art/logo-512.png, tools/launcher/logo.png and icon.ico, runtime/icon/openjamboree.ico) was
+The OpenJamboree logo (docs/art/logo-512.png, launcher/app/logo.png and icon.ico, runtime/icon/openjamboree.ico) was
 provided by the project owner for this port.
 
 Thanks to all of these projects.

@@ -24,16 +24,17 @@ LEGAL: does not include or download games, keys or firmware. Use your own copy.
 import argparse, os, sys, shutil, subprocess, time, hashlib, filecmp, re, struct, threading
 from concurrent.futures import ThreadPoolExecutor
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(os.path.abspath(__file__))   # recompiler/: this script, its modules and bin/ (built runtimes)
+ROOT = os.path.dirname(HERE)                         # the project folder: runtime/, deps/ (downloaded tools), build/
 sys.path.insert(0, HERE)
 import nxloader, codegen
 
-RT = os.path.join(HERE, 'runtime')
+RT = os.path.join(ROOT, 'runtime')
 RUNTIME_SRC = ['plat', 'mem', 'kernel', 'ipc', 'svc_core', 'audio', 'svc_hid', 'svc_fs', 'svc_vi', 'nvdrv', 'svc_ns2', 'sm86', 'gpu', 'gpu_engines',
                'gpu_3d', 'loader', 'main', 'nvn_hook', 'nvn_glue', 'settings_ui']
 ABI = 1
-# portable compilers next to us: tcc\, the GCC package (gcc\), w64devkit
-CC_DIRS = [os.path.join(HERE, *d) for d in (('tcc',), ('tools', 'tcc'), ('gcc', 'bin'), ('gcc', 'Library', 'bin'),
+# portable compilers in the project: deps/tcc, the GCC package (deps/gcc), w64devkit
+CC_DIRS = [os.path.join(ROOT, *d) for d in (('deps', 'tcc'), ('tools', 'tcc'), ('deps', 'gcc', 'bin'), ('deps', 'gcc', 'Library', 'bin'),
                                              ('w64devkit', 'bin'))]
 
 
@@ -324,9 +325,9 @@ def build_runtime(cc, out, target_win, backend, say, opt='2'):
         if r.returncode == 0: cmd += [res]
         else: say('  (no icon: windres failed: %s)' % (r.stderr or r.stdout).strip()[-200:])
     # renderer=vulkan: the NVN layer (runtime/nvn, built by tools/build_nvn.py into build/nvn/libnvn.a), Windows only
-    nvn_lib = os.path.join(HERE, 'build', 'nvn', 'libnvn.a')
+    nvn_lib = os.path.join(ROOT, 'build', 'nvn', 'libnvn.a')
     if target_win and backend == 'win32' and os.path.isfile(nvn_lib) and not os.environ.get('SWR_NO_NVN'): cmd += ['-DSWR_HAVE_NVN', nvn_lib, '-lbcrypt', '-luuid']
-    nvn_lin = os.path.join(HERE, 'build', 'nvn_lin', 'libnvn.a')   # tools/build_nvn.py --linux
+    nvn_lin = os.path.join(ROOT, 'build', 'nvn_lin', 'libnvn.a')   # tools/build_nvn.py --linux
     if not target_win and backend == 'x11' and os.path.isfile(nvn_lin) and not os.environ.get('SWR_NO_NVN'): cmd += ['-DSWR_HAVE_NVN', nvn_lin, '-lstdc++', '-ldl', '-lpthread']
     if h264: cmd += h264_libs
     if opus: cmd += [os.path.join(op, 'libopus.a')]
@@ -554,7 +555,7 @@ def main():
             say('Compiling the runtime (%s)...' % backend)
             build_runtime(cc, exe, target_win, backend, say)
     if target_win and backend == 'win32':
-        sdl = os.path.join(HERE, 'lib', 'SDL3.dll')
+        sdl = os.path.join(ROOT, 'deps', 'lib', 'SDL3.dll')
         if os.path.isfile(sdl):
             dst = os.path.join(os.path.dirname(exe), 'SDL3.dll')
             if os.path.abspath(sdl) != os.path.abspath(dst):

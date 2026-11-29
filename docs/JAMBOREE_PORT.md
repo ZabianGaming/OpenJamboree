@@ -376,7 +376,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - `plat.c`: prebuilt `vp9/win/libvpx.a` calls `_setjmp`, which the UCRT import library no longer exports; a jump shim
   to `__intrinsic_setjmp`.
 - The GCC from `Install.bat` has no C++ compiler (the runtime needs it for `bcn/*.cpp`): `_work/get_gxx.py` adds
-  conda-forge `gxx_impl_win-64 16.2.0` (sha256-checked) to `gcc/`. This belongs in `tool/get_deps.py`.
+  conda-forge `gxx_impl_win-64 16.2.0` (sha256-checked) to `deps/gcc/`. This belongs in `tools/get_deps.py`.
 - The rebuilt runtime is ~5 MB; the shipped one was ~20 MB because it also had the optional `renderer=vulkan/eden`
   libraries, whose prebuilt archives aren't in this package. `renderer=opengl` (default) is what's used.
 
@@ -598,10 +598,10 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 ## 3. Features added
 
 - The OpenJamboree logo (`docs/art/logo-512.png`) is the start screen's mark and the icon of `OpenJamboree.exe`
-  (`tools/launcher/icon.ico`) and of the game: `switchrecomp.py` compiles `runtime/icon/openjamboree.ico` into the
+  (`launcher/app/icon.ico`) and of the game: `recompiler/switchrecomp.py` compiles `runtime/icon/openjamboree.ico` into the
   Windows runtime as icon resource 1 with `windres`, which the win32 backend already loads for its window, so
   `Jamboree.exe` shows it in Explorer, on its window and on the taskbar.
-- `OpenJamboree.exe` start screen (`tools/launcher`, laid out like mkw-recomp's launcher): Play, the controller,
+- `OpenJamboree.exe` start screen (`launcher/app`, laid out like mkw-recomp's launcher): Play, the controller,
   Settings (the main `.ini` options in three tabs), Game files (pick the `.nsp`/`.xci` or folder and `prod.keys`, then
   Set up or Build again with progress and details), Tools (back up saves, open the saves, game folder and log, desktop
   shortcut, update check, report a problem) and Quit. A newer GitHub release is offered at the upper right, the game
@@ -755,12 +755,12 @@ What the distributed package contains (no game data, no game code):
 
 | Ship | Why |
 | --- | --- |
-| `SwitchRecomp.exe` (tool), `switchrecomp.py`, `a64.py`, `codegen.py`, `nxloader.py`, `brt.py`, `tools_sym.py` | the recompiler that turns the user's own exefs into a DLL locally |
-| `bin/runtime_win64_win32.exe` | the runtime (OS services, GPU → OpenGL, audio, video) with the fixes above |
+| `recompiler/` (`switchrecomp.py`, `a64.py`, `codegen.py`, `nxloader.py`, `brt.py`, `tools_sym.py`) | the recompiler that turns the user's own exefs into a DLL locally |
+| `recompiler/bin/runtime_win64_win32.exe` | the runtime (OS services, GPU → OpenGL, audio, video) with the fixes above |
 | `runtime/` source, `LICENSE.txt`, `NOTICE.txt`, `README*`, `CHANGELOG.txt` | AGPL v3 requires the source; NOTICE requires the MZ Labs credit and startup screen |
-| `Install.bat`, `tool/get_deps.py` | downloads Python and GCC (+ g++) on the user's PC, hash-checked |
+| `recompiler/Install.bat`, `tools/get_deps.py` | downloads Python and GCC (+ g++) on the user's PC, hash-checked |
 | `OpenJamboree.exe`, `launcher/`, `recomplauncher.json`, `python/` (embedded) | the start screen and the Recomp Launcher's setup step; reads the player's `.nsp`/`.xci` with their keys (LibHac) |
-| `tcc/` | small compiler fallback (LGPL) |
+| `deps/tcc/` | small compiler fallback (LGPL) |
 | `docs/JAMBOREE_PORT.md` | this file |
 
 Never shipped (each one is Nintendo's work or derived from it):
@@ -775,12 +775,12 @@ Never shipped (each one is Nintendo's work or derived from it):
 | Nintendo fonts, keys, firmware | never needed: the runtime has its own font fallback |
 
 Rule: everything the game needs is read from the user's own dump at build or run time. A release must pass a check
-that no file in it came out of the dump (`.gitignore` here already excludes `recompdata/`, `games/`, `gcc/`, `python/`).
+that no file in it came out of the dump (`.gitignore` here already excludes `recompdata/`, `games/`, `deps/`).
 
 ## 6. Files needed at run time (per user install)
 
 ```
-<Game>.exe                 runtime (copy of bin/runtime_win64_win32.exe)
+<Game>.exe                 runtime (copy of recompiler/bin/runtime_win64_win32.exe)
 <Game>_code.dll            built locally from the user's exefs
 <Game>.ini                 options; [Game] game_dump= points at the user's dump
 <dump>/exefs/main, main.npdm, rtld, sdk, subsdk0           user's dump (read in place)
@@ -798,6 +798,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-29 | Project folder reorganised (background) | Top level down to `OpenJamboree.exe`, the readmes, licence, notice, changelog, the Recomp Launcher manifest and the agent rules, plus `deps/`, `docs/`, `launcher/` (start screen source in `app/`), `recompdata/`, `recompiler/` (with `bin/`), `runtime/`, `tools/` (the old `tool/` folded in) and `_work/`. GCC was fetched again into `deps/gcc` (its install path is built into it), Python, TCC and SDL3 moved there. From the new layout the runtime and the start screen built, `OpenJamboree.exe prepare` rebuilt the game from the owner's dump in 15 minutes, the game held 58 FPS in background mode, and a staged release had the same folders with `deps/python` and `recompiler/bin`. | works |
 | 2026-11-29 | Start screen and the project folder as the install (background) | `OpenJamboree.exe` in the project folder built the game from the owner's dump folder into `recompdata/game` in 17 minutes, with the owner's `.ini`, saves and shader cache carried over from the old `games/` install. `OpenJamboree.exe --play` started `Jamboree.exe`, which compiled none of the 241 cached shaders again, held 46 to 48 FPS at the owner's 150% scale in background mode, and wrote to the carried-over save. Each page was drawn off-screen with `OPENJAMBOREE_SHOT` and checked. The old `games/` folder (11.5 GB, with a dump copy) and 15.4 GB of finished test snapshots in `_work` were removed; the original saves are in `recompdata/backups`. | works. The start screen by hand needs the owner (M18) |
 | 2026-11-29 | Setup from the owner's base `.nsp` (staged release, background) | `make_release.ps1 -Stage` staged a 105 MB package. `OpenJamboreeSetup.exe prepare` checked the copy (0100965017338000 v0 Application), fetched GCC, unpacked 5.3 GB in about 35 s and recompiled 554 files: `progress 1.000 Ready` after 14 minutes. The unpacked folder matched the existing dump file for file. The built game booted in background mode and held 60 FPS. A second run printed `Already built` in 1 s. Another game's `.nsp`, a bad key file, no game and a folder without `exefs/main` each stopped with a plain reason. The Linux command-line build compiles. | works. The setup window and a Recomp Launcher install still need the owner (M18) |
 | 2026-11-29 | Owner playtest, FPS limit | Dropping the limit from 60 to 30 halved the frame rate, but the FPS counter still read 60. Asked for 30, 60, 90, 120 and unlimited as the limit steps. | fixed (bug 30), menu steps added |
@@ -892,7 +893,7 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
    game's own fade or a rendering bug.
 8. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
 9. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
-10. Packaging: fold `get_gxx.py` into `tool/get_deps.py`, make `--link` the tool's default, and a release check that
+10. Packaging: fold `get_gxx.py` into `tools/get_deps.py`, make `--link` the tool's default, and a release check that
    no file in the package came from the dump. `CHANGELOG.txt` has an OpenJamboree section, kept current per change.
 11. Release: tag a first GitHub release with `launcher/make_release.ps1`, then submit it to the Recomp Launcher catalog
     (recomplauncher.com/submit). Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,

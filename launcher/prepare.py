@@ -14,6 +14,8 @@
 import argparse, hashlib, json, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the release folder ({install})
+RECOMPILER = os.path.join(HERE, 'recompiler')                        # switchrecomp.py and bin/ (the built runtime)
+DEPS = os.path.join(HERE, 'deps')                                    # what setup downloads: gcc/, lib/ (SDL3), python/
 WIN = os.name == 'nt'
 GAME = 'Jamboree'
 TITLE = '0100965017338000'
@@ -82,8 +84,8 @@ def sha256(path):
 def tree_key(paths):
     """what the game code is made from on our side: the recompiler and the runtime headers it includes"""
     h = hashlib.sha256()
-    for p in sorted(paths):
-        h.update(os.path.relpath(p, HERE).replace('\\', '/').encode()); h.update(sha256(p).encode())
+    for p in sorted(paths, key=os.path.basename):   # by name only, so moving a folder doesn't rebuild the game
+        h.update(os.path.basename(p).encode()); h.update(sha256(p).encode())
     return h.hexdigest()
 
 
@@ -100,19 +102,19 @@ def setup_tool():
 
 def compiler():
     """GCC for this system, fetched once into gcc/ (hash-checked) when there is none"""
-    sys.path.insert(0, os.path.join(HERE, 'tool'))
+    sys.path.insert(0, os.path.join(HERE, 'tools'))
     import get_deps
     if not os.path.isfile(get_deps.CC):
-        run([PY, '-u', '-I', os.path.join(HERE, 'tool', 'get_deps.py'), 'gcc'], 'Getting the compiler')
+        run([PY, '-u', '-I', os.path.join(HERE, 'tools', 'get_deps.py'), 'gcc'], 'Getting the compiler')
     if not os.path.isfile(get_deps.CC): fail('The compiler could not be set up. Check the internet connection and try again.')
     return get_deps.CC
 
 
 def gamepads():
-    """Windows: SDL3 for PlayStation and Switch pads (lib/SDL3.dll, hash-checked); XInput works without it"""
+    """Windows: SDL3 for PlayStation and Switch pads (deps/lib/SDL3.dll, hash-checked); XInput works without it"""
     if not WIN: return
-    if not os.path.isfile(os.path.join(HERE, 'lib', 'SDL3.dll')):
-        subprocess.run([PY, '-u', '-I', os.path.join(HERE, 'tool', 'get_deps.py'), 'sdl3'], cwd=HERE)
+    if not os.path.isfile(os.path.join(DEPS, 'lib', 'SDL3.dll')):
+        subprocess.run([PY, '-u', '-I', os.path.join(HERE, 'tools', 'get_deps.py'), 'sdl3'], cwd=HERE)
 
 
 def main():
@@ -129,7 +131,7 @@ def main():
     marker = os.path.join(games, 'openjamboree_build.json')
     exe = os.path.join(games, GAME + ('.exe' if WIN else ''))
     module = os.path.join(games, GAME + ('_code.dll' if WIN else '_code.so'))
-    runtime = os.path.join(HERE, 'bin', 'runtime_win64_win32.exe' if WIN else 'runtime_linux_x11')
+    runtime = os.path.join(RECOMPILER, 'bin', 'runtime_win64_win32.exe' if WIN else 'runtime_linux_x11')
     old = {}
     if os.path.isfile(marker):
         try: old = json.load(open(marker, encoding='utf-8'))
@@ -176,7 +178,7 @@ def main():
 
     root = folder or dump
     main_bin = os.path.join(root, 'exefs', 'main')
-    code_key = tree_key([os.path.join(HERE, f) for f in ('switchrecomp.py', 'codegen.py', 'a64.py', 'nxloader.py')]
+    code_key = tree_key([os.path.join(RECOMPILER, f) for f in ('switchrecomp.py', 'codegen.py', 'a64.py', 'nxloader.py')]
                         + [os.path.join(HERE, 'runtime', f) for f in os.listdir(os.path.join(HERE, 'runtime')) if f.endswith('.h')])
     if not os.path.isfile(runtime): fail('The game runtime is missing (%s): use a release package.' % os.path.relpath(runtime, HERE))
     rt_hash = sha256(runtime)
@@ -218,12 +220,12 @@ def main():
     # 4) recompile (GCC: the first build takes 10 to 30 minutes; the C it writes is kept for later builds)
     progress(0.32, 'Recompiling the game code (10 to 30 minutes the first time)')
     os.makedirs(games, exist_ok=True)
-    run([PY, '-u', '-I', os.path.join(HERE, 'switchrecomp.py'), root, '--link', '-o', GAME, '--outdir', games,
+    run([PY, '-u', '-I', os.path.join(RECOMPILER, 'switchrecomp.py'), root, '--link', '-o', GAME, '--outdir', games,
          '--cc', cc, '--runtime', runtime], 'Recompiling the game', scale=(0.32, 0.97), parse=recomp_progress)
     for f in (exe, module):
         if not os.path.isfile(f): fail('The build left no %s.' % os.path.basename(f))
-    if WIN and os.path.isfile(os.path.join(HERE, 'lib', 'SDL3.dll')):
-        shutil.copy2(os.path.join(HERE, 'lib', 'SDL3.dll'), os.path.join(games, 'SDL3.dll'))
+    if WIN and os.path.isfile(os.path.join(DEPS, 'lib', 'SDL3.dll')):
+        shutil.copy2(os.path.join(DEPS, 'lib', 'SDL3.dll'), os.path.join(games, 'SDL3.dll'))
 
     tmp = marker + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:

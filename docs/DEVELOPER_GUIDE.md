@@ -11,7 +11,7 @@ Rules of the project:
 - No code from GPL-2.0-only or other incompatible projects. yuzu, Eden and similar emulators may be read to understand
   hardware behavior, but their code is not copied.
 - Every source file keeps the header `SwitchRecomp - Copyright 2026 MZ Labs` (AGPL v3 with NOTICE.txt).
-- Packages stay under 20 MB. Python, GCC and SDL2 are downloaded by `Install.bat` / `Install.sh`, not shipped.
+- Packages stay under 20 MB. Python, GCC and SDL2 are downloaded by `recompiler/Install.bat`, not shipped.
 - A fix is not done until it is explained by a mechanism (log, trace or replay), not by trial and error.
 
 ---
@@ -37,8 +37,8 @@ sudo apt install build-essential gcc python3 \
 
 ### Windows
 
-Run `Install.bat`. It downloads Python 3.14 (NuGet) and GCC (conda-forge) into the SwitchRecomp folder and checks
-each download against its SHA-256. `tool/get_deps.py` holds the pinned URLs and hashes.
+Run `recompiler\Install.bat`. It downloads Python 3.14 (NuGet) and GCC (conda-forge) into `deps/` and checks
+each download against its SHA-256. `tools/get_deps.py` holds the pinned URLs and hashes.
 
 ---
 
@@ -48,15 +48,15 @@ All commands run from the `SwitchRecomp` folder.
 
 ```sh
 # runtimes (one per target/backend)
-python3 switchrecomp.py --build-runtime --target linux --backend x11      --cc gcc
-python3 switchrecomp.py --build-runtime --target win64 --backend win32    --cc x86_64-w64-mingw32-gcc
-python3 switchrecomp.py --build-runtime --target linux --backend headless --cc gcc
-python3 switchrecomp.py --build-runtime --target win64 --backend headless --cc x86_64-w64-mingw32-gcc
-# outputs: bin/runtime_linux_x11, bin/runtime_win64_win32.exe, bin/runtime_*_headless[.exe]
+python3 recompiler/switchrecomp.py --build-runtime --target linux --backend x11      --cc gcc
+python3 recompiler/switchrecomp.py --build-runtime --target win64 --backend win32    --cc x86_64-w64-mingw32-gcc
+python3 recompiler/switchrecomp.py --build-runtime --target linux --backend headless --cc gcc
+python3 recompiler/switchrecomp.py --build-runtime --target win64 --backend headless --cc x86_64-w64-mingw32-gcc
+# outputs: recompiler/bin/runtime_linux_x11, runtime_win64_win32.exe, runtime_*_headless[.exe]
 
 # the GUI tool (SwitchRecomp.exe / SwitchRecomp.bin)
-tool/build_tool.sh SwitchRecomp.exe        # Windows tool, cross-built
-tool/build_tool_linux.sh SwitchRecomp.bin  # Linux tool
+tools/swrtool/build_tool.sh SwitchRecomp.exe        # Windows tool, cross-built
+tools/swrtool/build_tool_linux.sh SwitchRecomp.bin  # Linux tool
 ```
 
 A game folder holds `<Game>` (or `<Game>.exe`), which is a copy of the runtime, plus `<Game>_code.so` /
@@ -69,12 +69,12 @@ older `Recomp.exe` install too. `_work/run.ps1` starts the same game by default.
 `_work/playtest-build.ps1 -ApplyPending` to apply the staged build without recompiling. Use `-GameDir`
 for an isolated install. The script changes only the runtime and its update files.
 
-The launcher’s **Update all games** copies its packaged runtime from `bin/`. Use the playtest build command
+The launcher’s **Update all games** copies its packaged runtime from `recompiler/bin/`. Use the playtest build command
 for source-branch builds, since the bundled runtime can be older. Use `_work/build.py <output>` to build an
 isolated runtime without updating a game.
 
 Packaging (what the release has):
-- Windows zip: the whole `SwitchRecomp` folder, without `gcc/`, `python/`, `games/*/*` and `__pycache__`.
+- Windows zip: the whole `SwitchRecomp` folder, without `deps/`, `recompdata/`, `games/*/*` and `__pycache__`.
 - Linux tar.gz: the Linux package folder (`SwitchRecomp` launcher script + `SwitchRecomp.bin`, `lib/`, `bin/`).
 - AppImage: the Linux package + `AppRun`, built with `mksquashfs -comp zstd` on top of an AppImage runtime.
 
@@ -86,7 +86,7 @@ source (without `_work/`), `recomplauncher.json` at the top, the runtime built f
 game folder. It needs the GCC from `Install.bat` plus `get_gxx.py`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
 to stage a test install without zipping.
 
-- `tools/launcher` (C#, LibHac) builds `OpenJamboree.exe`; `launcher/build_launcher.ps1` puts it in the project folder,
+- `launcher/app` (C#, LibHac) builds `OpenJamboree.exe`; `launcher/build_launcher.ps1` puts it in the project folder,
   where a checkout runs it exactly like a release. Without arguments on Windows it is the start screen
   (`LauncherForm.cs`, drawn with GDI+, modelled on mkw-recomp's launcher): Play, the controller (XInput), Settings
   (the game's `.ini`, `Ini.cs`), Game files (the build), Tools (save backup, shortcut, folders, update check, report)
@@ -111,7 +111,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 
 | Path | What it does |
 | --- | --- |
-| `switchrecomp.py`, `a64.py`, `codegen.py`, `brt.py`, `nxloader.py`, `tools_sym.py` | Recompiler: loads NSO/NRO, decodes AArch64 (`a64.py`), emits C (`codegen.py`), compiles the module |
+| `recompiler/`: `switchrecomp.py`, `a64.py`, `codegen.py`, `brt.py`, `nxloader.py`, `tools_sym.py` (`bin/` holds the built runtimes) | Recompiler: loads NSO/NRO, decodes AArch64 (`a64.py`), emits C (`codegen.py`), compiles the module |
 | `runtime/main.c` | Startup, `.ini` options (`INI_OPTS` table, `INI_ALIAS` for old Spanish keys), stall watchdog, `threads.txt` |
 | `runtime/kernel.c`, `svc_*.c`, `ipc.c` | Horizon kernel, SVCs, IPC and HLE services (fs, hid, vi, am, audio, nvdrv...) |
 | `runtime/nvdrv.c`, `host1x.c` | nvhost devices, syncpoints, GPFIFO submits, NVDEC/VIC |
@@ -126,8 +126,9 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `runtime/backend_win32.c`, `backend_x11.c`, `backend_headless.c` | Window, input, F-key menus |
 | `runtime/settings_ui.c` | F1 settings menu (Controls and Graphics tabs): options, input, and its image (Hind through `runtime/stb/stb_truetype.h`), which `gpu_gl.c` blends over the game |
 | `runtime/lsfg.c` | Lossless Scaling frame generation integration |
-| `tool/` | The GUI tool, `Install` scripts, `get_deps.py` |
-| `tool/dev/replay.c` | Offline replay of one captured draw (section 5.4) |
+| `tools/swrtool/` | SwitchRecomp's own GUI tool (OpenJamboree uses `OpenJamboree.exe`; the tool's paths still assume the old flat layout) |
+| `tools/get_deps.py`, `recompiler/Install.bat` | the pinned, hash-checked downloads into `deps/` (GCC, Python, SDL) |
+| `tools/swrtool/dev/replay.c` | Offline replay of one captured draw (section 5.4) |
 
 ### How a frame flows
 1. The game writes GPU commands and calls `nvdrv` SubmitGpfifo → `gpu_submit()` queues the work for the GPU thread
@@ -260,11 +261,11 @@ results (`convert dNNNN.ppm -format '%[fx:mean]' info:` on each half), texture m
 constants.
 
 ### 5.4 Replaying a draw offline (no game needed)
-`tool/dev/replay.c` draws one captured fullscreen pass with Mesa's software renderer, so you can change inputs and
+`tools/swrtool/dev/replay.c` draws one captured fullscreen pass with Mesa's software renderer, so you can change inputs and
 see what the shader does:
 
 ```sh
-gcc -O1 -o replay tool/dev/replay.c -lEGL -lGL -lm
+gcc -O1 -o replay tools/swrtool/dev/replay.c -lEGL -lGL -lm
 # the shader: replace binding=113 (render scale UBO) with binding=80, llvmpipe has fewer UBO slots
 sed 's/binding=113/binding=80/' captures/traces/1/sh_<fs>_fs.glsl > fs.glsl
 EGL_PLATFORM=surfaceless ./replay fs.glsl captures/traces/1/sh_<vs>_vs.glsl captures/traces/1/cbdata.bin config.txt out.ppm

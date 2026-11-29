@@ -2,7 +2,7 @@ import os as _os
 ROOT=_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))   # the Switch2Recomp folder
 import sys, subprocess, re, bisect
 exe=sys.argv[1]; dump=open(sys.argv[2]).read()
-nm=subprocess.run([ROOT+r"\gcc\Library\bin\x86_64-w64-mingw32-nm.exe","-n",exe],capture_output=True,text=True).stdout
+nm=subprocess.run([ROOT+r"\deps\gcc\Library\bin\x86_64-w64-mingw32-nm.exe","-n",exe],capture_output=True,text=True).stdout
 syms=[]
 for l in nm.splitlines():
     p=l.split()

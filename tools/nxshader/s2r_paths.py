@@ -21,7 +21,7 @@ VULKAN_SDK = os.environ.get('VULKAN_SDK', '')
 
 def gcc_bin():
     """The folder holding x86_64-w64-mingw32-gcc.exe, or None."""
-    d = _first(os.path.join(ROOT, 'gcc', 'Library', 'bin', 'x86_64-w64-mingw32-gcc.exe'), os.path.join(PARENT, 'gcc', 'Library', 'bin', 'x86_64-w64-mingw32-gcc.exe'))
+    d = _first(os.path.join(ROOT, 'deps', 'gcc', 'Library', 'bin', 'x86_64-w64-mingw32-gcc.exe'), os.path.join(PARENT, 'gcc', 'Library', 'bin', 'x86_64-w64-mingw32-gcc.exe'))
     if d: return os.path.dirname(d)
     w = shutil.which('x86_64-w64-mingw32-gcc')
     return os.path.dirname(w) if w else None
@@ -35,7 +35,7 @@ def gcc_tool(name):
 
 def python():
     """The Python that builds games: the one Install.bat downloads, else this one."""
-    return _first(os.path.join(ROOT, 'python', 'python.exe'), os.path.join(PARENT, 'SwitchRecomp', 'python', 'python.exe')) or sys.executable
+    return _first(os.path.join(ROOT, 'deps', 'python', 'python.exe'), os.path.join(PARENT, 'SwitchRecomp', 'python', 'python.exe')) or sys.executable
 
 
 def ext(*parts):

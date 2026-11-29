@@ -33,8 +33,8 @@ notice) that the recompiler and every recompiled game show when they start.
 --------------------------------------------------------------------------------
 1) RECOMPILE A GAME
 --------------------------------------------------------------------------------
-  First double-click Install.bat once (needs internet, no admin rights): it downloads Python
-  (python\) and GCC (gcc\) into this folder. TCC comes in the package. If you forget, the
+  First double-click recompiler\Install.bat once (needs internet, no admin rights): it downloads Python
+  (deps\python\) and GCC (deps\gcc\) into this folder. TCC comes in the package. If you forget, the
   recompiler opens Install.bat by itself the first time you recompile.
 
   a) Dump the game from your own console and extract it with hactool and your
@@ -65,11 +65,11 @@ notice) that the recompiler and every recompiled game show when they start.
                        Games folder      Settings (compiler, theme)   Close
      - Compiler (Settings):  GCC  takes longer to compile, the game runs faster
                              TCC  compiles in seconds, the game runs slower
-       GCC comes from Install.bat (gcc\ folder). Without it TCC is used.
+       GCC comes from Install.bat (deps\gcc\ folder). Without it TCC is used.
 
   Command line:
-     python\python.exe switchrecomp.py C:\path\to\game -o MyGame
-     python\python.exe switchrecomp.py homebrew.nro
+     deps\python\python.exe recompiler\switchrecomp.py C:\path\to\game -o MyGame
+     deps\python\python.exe recompiler\switchrecomp.py homebrew.nro
      Options: --native (optimize for your CPU)  -O 3  --jobs N  --cc tcc
 
   A big game takes several minutes with GCC the first time. Only once: if the
@@ -151,19 +151,19 @@ Third-party components
 --------------------------------------------------------------------------------
   OpenH264 (Cisco, BSD 2-clause)        game videos   runtime\oh264\LICENSE
   Opus (Xiph.Org, BSD 3-clause)         game audio    runtime\opus\LICENSE
-  Hind, Barlow Semi Condensed (OFL)    tool text     tool\fonts\OFL-*.txt
+  Hind, Barlow Semi Condensed (OFL)    tool text     tools\swrtool\fonts\OFL-*.txt
   stb_truetype (public domain / MIT)   F1 menu text  runtime\stb\stb_truetype.h
   SDL2, SDL2_ttf, SDL2_image (zlib)    tool          (linked into SwitchRecomp.exe,
     with FreeType, libpng, libjpeg-turbo and zlib under their own licenses)
   SPIRV-Cross (Khronos, Apache 2.0)     LSFG shaders  runtime\spvc\LICENSE-SPIRV-Cross.txt
   texture2ddecoder (MIT)                BCn textures  runtime\bcn\LICENSE_texture2ddecoder.txt
-  TCC (LGPL)                            tcc\COPYING.txt
-  Python (PSF license)                  downloaded by Install.bat, python\LICENSE.txt
+  TCC (LGPL)                            deps\tcc\COPYING.txt
+  Python (PSF license)                  downloaded by Install.bat, deps\python\LICENSE.txt
                                         (the release package brings it)
   LibHac (BSD-3-Clause)                 OpenJamboree.exe reads your .nsp/.xci with it
   .NET 10 runtime (MIT)                 inside OpenJamboree.exe
   GCC / MinGW-w64 (GPL with the GCC runtime library exception), downloaded from conda-forge
-    by Install.bat (tool\get_deps.py)
+    by Install.bat (tools\get_deps.py)
 
   The AGPL v3 in LICENSE.txt covers the SwitchRecomp code. Each component
   above keeps its own license.

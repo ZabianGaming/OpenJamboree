@@ -19,7 +19,7 @@ public static class Prepare
 
     static string Python(string home)
     {
-        var embedded = Path.Combine(home, "python", OperatingSystem.IsWindows() ? "python.exe" : Path.Combine("bin", "python3"));
+        var embedded = Path.Combine(home, "deps", "python", OperatingSystem.IsWindows() ? "python.exe" : Path.Combine("bin", "python3"));
         if (File.Exists(embedded)) return embedded;
         return OperatingSystem.IsWindows() ? "python" : "python3";
     }

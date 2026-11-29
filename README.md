@@ -62,9 +62,9 @@ the game stay on your PC.
 
 **From source (developers).**
 
-1. Run `Install.bat` once. It downloads Python and GCC (hash-checked) into this folder. Then run
-   `python\python.exe _work\get_gxx.py` to add the C++ compiler the runtime needs, and build the runtime with
-   `python\python.exe switchrecomp.py --build-runtime --cc gcc\Library\bin\x86_64-w64-mingw32-gcc.exe`.
+1. Run `recompiler\Install.bat` once. It downloads Python and GCC (hash-checked) into `deps\`. Then run
+   `deps\python\python.exe _work\get_gxx.py` to add the C++ compiler the runtime needs, and build the runtime with
+   `deps\python\python.exe recompiler\switchrecomp.py --build-runtime --cc deps\gcc\Library\bin\x86_64-w64-mingw32-gcc.exe`.
 2. Build the start screen into this folder with `launcher\build_launcher.ps1` (needs the .NET 10 SDK).
 3. Run `OpenJamboree.exe` and set up the game from Game files, the same as a release. A checkout works as a release:
    everything goes into `recompdata/`.
@@ -74,13 +74,13 @@ Keyboard: arrows = D-pad, WASD = left stick, IJKL = right stick, U/O = stick cli
 Q = L, E = R, Enter = +, Backspace = -. F9 switches player 1 between a Pro Controller and one Joy-Con (motion games).
 A confirms the selected Dice Block or balloon destination, X opens Look Around, and Y opens Board.
 The keyboard equivalents are X/Space, C, and V. Press a button or move a stick to switch the active controller.
-`pad_buttons=1` forces Switch positions on any controller. Install.bat supplies SDL3 for native controller detection.
+`pad_buttons=1` forces Switch positions on any controller. Setup supplies SDL3 for native controller detection.
 F5 traces a frame, F6 records video, F7 captures a full-resolution PNG, and F8 changes play speed on OpenGL.
 The window title shows the speed target. Starting a recording returns it to 1x.
 Hold Esc for 1.5 s to quit (a tap does nothing).
 
 If the F1 Controls tab lists F8 as a screenshot shortcut, the game is launching an older runtime. Update the game executable
-with the rebuilt runtime as described in the [developer guide](DEVELOPER_GUIDE.md#2-building).
+with the rebuilt runtime as described in the [developer guide](docs/DEVELOPER_GUIDE.md#2-building).
 
 ## Never commit or share
 
@@ -90,6 +90,20 @@ The `.gitignore` blocks these, but check `git status` before every push:
 - anything under `recompdata/` or `games/`: the built game, `*_code.dll`, `*_build/` (the game's code as C), `*_data/`, saves
 - shader caches, captures, screenshots, logs, `threads.txt`, `.hints`, the `_work/` symbol caches
 - tokens or credentials of any kind
+
+## What's in this folder
+
+| | |
+| --- | --- |
+| `OpenJamboree.exe` | the start screen: Play, Settings, Game files, Tools |
+| `recompdata/` | everything made for you: the unpacked game, the built game (`game/Jamboree.exe`), saves, settings, backups |
+| `docs/` | port notes, the developer guide, regression checks, the logo |
+| `launcher/` | the start screen's source (`app/`) and the setup, build and release scripts |
+| `recompiler/` | the recompiler (SwitchRecomp) and the runtime it puts in each game (`bin/`) |
+| `runtime/` | the runtime's source |
+| `tools/` | helpers: the pinned downloads (`get_deps.py`), the shader translator, SwitchRecomp's own GUI tool |
+| `deps/` | downloaded tools: GCC, Python, SDL3 (not in git) |
+| `_work/` | developer test scripts and the save library |
 
 ## Credits and licence
 

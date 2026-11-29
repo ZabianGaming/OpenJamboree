@@ -31,7 +31,7 @@ $candidate = $null
 try {
     if (!$ApplyPending) {
         $candidate = Join-Path $state ([guid]::NewGuid().ToString() + '.exe')
-        & (Join-Path $root 'python/python.exe') (Join-Path $PSScriptRoot 'build.py') $candidate
+        & (Join-Path $root 'deps/python/python.exe') (Join-Path $PSScriptRoot 'build.py') $candidate
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $candidate -PathType Leaf)) {
             throw 'Runtime build failed. The installed runtime and any pending update are intact.'
         }

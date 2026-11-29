@@ -45,7 +45,7 @@ every commit, check each of these and update what the change affects:
   - section 8 **Next steps**: remove what is done, add what was found; sections 9/10 when coverage changes.
 - `CHANGELOG.txt`, OpenJamboree section at the top: one user-facing line per change.
 - `README.md` status table and controls, and `README.txt` controls/options, when what a player sees or presses changes.
-- `DEVELOPER_GUIDE.md` / `REGRESSION.md` when a workflow, tool or regression check changes.
+- `docs/DEVELOPER_GUIDE.md` / `docs/REGRESSION.md` when a workflow, tool or regression check changes.
 - This file when a rule changes.
 
 A PR description lists which docs it updated. At the end of each request, report what the docs now say has
@@ -66,7 +66,11 @@ changed, so the owner can see they're current.
 
 - For an owner playtest update, run `_work/playtest-build.ps1` on the source checkout they want to test. It applies a
   successful build when the game is closed and stages it when it is running. Use `-ApplyPending` after exit.
-  To build for an isolated test, use `python/python.exe _work/build.py <output>`.
+  To build for an isolated test, use `deps/python/python.exe _work/build.py <output>`.
+- Layout: `OpenJamboree.exe` and the docs at the top; `recompiler/` (switchrecomp.py, bin/ runtimes),
+  `runtime/`, `launcher/` (start screen source in `app/`, setup and release scripts), `tools/`, `docs/`. Downloaded
+  tools go in `deps/` and everything made for the player in `recompdata/`; neither is committed. Keep new files in
+  these folders rather than the top level.
 - Run with `_work/run.ps1 -Seconds N -Keys "t:vk,t:vk+vk@ms"`. Add `-ShotList "a,b" -Tag t` for specific F7
   captures. Usually one to three screenshots cover a visual check. Path to a board with a save: see `docs/JAMBOREE_PORT.md`.
 - Test runs use background mode (the default in `run.ps1`, `SWR_BACKGROUND=1`): off-screen, never focused, muted,

@@ -71,9 +71,8 @@ system/
 gh_hosts.yml
 
 # ---- local tools and build output (downloaded or built on the user's PC) ----
-gcc/
-python/
-tcc/
+# deps/: GCC, Python, TCC, SDL3 and Python helpers, downloaded by recompiler/Install.bat and the setup step
+/deps/
 __pycache__/
 *.pyc
 *.exe
@@ -82,10 +81,7 @@ __pycache__/
 *.obj
 *.lib
 *.pdb
-tool/pylib/
 Lossless.dll
-lib/SDL3-LICENSE.txt
-lib/_downloads/
 
 # ---- per-user settings (the tracked SwitchRecomp.ini is the template) ----
 *.ini
@@ -108,7 +104,7 @@ _work/save-library/*
 *.jpeg
 *.bmp
 *.webp
-!tool/**/*.png
+!tools/swrtool/**/*.png
 # the OpenJamboree logo (not from the game)
 !docs/art/logo-512.png
 !tools/launcher/logo.png
@@ -122,8 +118,8 @@ desktop.ini
 .DS_Store
 
 # OpenJamboree release builds: the setup program's build output, staged releases, and a player's built game
-tools/launcher/bin/
-tools/launcher/obj/
+launcher/app/bin/
+launcher/app/obj/
 /OpenJamboree.exe
 /OpenJamboree.old.exe
 /VERSION.txt

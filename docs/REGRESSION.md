@@ -19,15 +19,15 @@ From the `SwitchRecomp` folder:
 
 ```sh
 for t in "linux x11 gcc" "win64 win32 x86_64-w64-mingw32-gcc" "linux headless gcc" "win64 headless x86_64-w64-mingw32-gcc"; do
-  set -- $t; python3 switchrecomp.py --build-runtime --target $1 --backend $2 --cc $3 2>&1 | grep -E "error|Done"
+  set -- $t; python3 recompiler/switchrecomp.py --build-runtime --target $1 --backend $2 --cc $3 2>&1 | grep -E "error|Done"
 done
-tool/build_tool.sh SwitchRecomp.exe && tool/build_tool_linux.sh SwitchRecomp.bin
+tools/swrtool/build_tool.sh SwitchRecomp.exe && tools/swrtool/build_tool_linux.sh SwitchRecomp.bin
 ```
 
 Pass when:
 - all four print `Done:` and nothing prints `error`;
-- the runtime inside each package is the one just built (`md5sum` the package's `bin/` files against `bin/`);
-- the Windows zip and the Linux tar.gz are under 20 MB and contain no `gcc/`, `python/`, `games/*/*` or
+- the runtime inside each package is the one just built (`md5sum` the package's `recompiler/bin/` files against `recompiler/bin/`);
+- the Windows zip and the Linux tar.gz are under 20 MB and contain no `deps/`, `games/*/*` or
   `__pycache__`;
 - every new source file starts with the MZ Labs header and `CHANGELOG.txt` has a line for the change.
 
@@ -88,7 +88,7 @@ Rebuilding a set like this is the first thing to do before more GPU changes. Add
 # once, with the last runtime known to be good: the baseline
 tests/regress/regrun.sh path/to/good/runtime_linux_x11 base
 # with the new runtime
-tests/regress/regrun.sh bin/runtime_linux_x11 new
+tests/regress/regrun.sh recompiler/bin/runtime_linux_x11 new
 python3 tests/regress/cmpreg.py new base
 ```
 

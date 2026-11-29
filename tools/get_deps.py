@@ -9,10 +9,10 @@
 import hashlib, io, json, os, shutil, sys, tarfile, tempfile, time, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(HERE, 'tool', 'pylib'))   # zstandard for pythons older than 3.14
+sys.path.insert(0, os.path.join(HERE, 'deps', 'pylib'))   # zstandard for pythons older than 3.14
 WIN = sys.platform.startswith('win')
 URL = 'https://conda.anaconda.org/conda-forge/'
-DEST = os.path.join(HERE, 'gcc')
+DEST = os.path.join(HERE, 'deps', 'gcc')
 CC = os.path.join(DEST, 'Library', 'bin', 'x86_64-w64-mingw32-gcc.exe') if WIN else os.path.join(DEST, 'bin', 'x86_64-conda-linux-gnu-gcc')
 
 # package, sha256 (from conda-forge's index). gcc 16.2 for 64 bit windows (mingw-w64, ucrt) or for linux (glibc 2.34+)
@@ -63,7 +63,7 @@ SDL_WHEEL = ('https://files.pythonhosted.org/packages/5d/6e/07ec92ba241b2aa941ab
              '12b136c38114ae0f8a85453a879795ba5d61663d98673ba19c36c3008ff00353')
 SDL3_WIN = ('https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20-win32-x64.zip',
             '368bed8b24e44ad9ea372990814f2343fcfb9e468abb7f8f4a3bc146c7304752')
-LIB = os.path.join(HERE, 'lib')
+LIB = os.path.join(HERE, 'deps', 'lib')
 
 
 def fetch(url, sha, cache, tries=4):
@@ -85,7 +85,7 @@ def fetch(url, sha, cache, tries=4):
 
 def zstd_module():
     # python 3.14 has zstd built in. older ones (the system's python on linux) get the zstandard wheel from PyPI
-    # for exactly this python, unpacked into tool/pylib
+    # for exactly this python, unpacked into deps/pylib
     try:
         from compression import zstd
         return lambda d: zstd.decompress(d)
@@ -101,8 +101,8 @@ def zstd_module():
                and plat in u['filename'] and (WIN or 'manylinux' in u['filename'])]
         if not whl: raise RuntimeError('no zstandard for Python %d.%d, install Python 3.14 or newer' % sys.version_info[:2])
         u = whl[0]
-        data = fetch(u['url'], u['digests']['sha256'], os.path.join(HERE, 'tool', 'pylib', u['filename']))
-        pylib = os.path.join(HERE, 'tool', 'pylib')
+        data = fetch(u['url'], u['digests']['sha256'], os.path.join(HERE, 'deps', 'pylib', u['filename']))
+        pylib = os.path.join(HERE, 'deps', 'pylib')
         zipfile.ZipFile(io.BytesIO(data)).extractall(pylib)
         import importlib
         sys.path_importer_cache.pop(pylib, None); importlib.invalidate_caches()
