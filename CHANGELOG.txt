@@ -5,7 +5,8 @@ docs/JAMBOREE_PORT.md under the bug number.
 
 - OpenJamboree.exe start screen: Play, Settings, Game files and Tools (save backups, desktop shortcut, update check),
   with the mouse, the keyboard or a controller. Game files builds the game from your own .nsp or .xci and prod.keys
-  (or an unpacked folder); the game lives in recompdata\game\Jamboree.exe. The Recomp Launcher runs the same build
+  (or an unpacked folder); the game lives in recompdata\game\Jamboree.exe. The start screen is based on mkw-recomp's
+  launcher by adriadam10, credited on the screen and in the README. The Recomp Launcher runs the same build
   from recomplauncher.json. launcher/make_release.ps1 makes the Windows release zip.
 - Fix blocky Party Plaza paving by aligning the lighting texture's mip copies, and reduce harsh fountain reflections (bug 27).
 - FPS limit in the settings menu: 30, 60, 90, 120 or unlimited. The FPS counter now shows images on screen, so it reads

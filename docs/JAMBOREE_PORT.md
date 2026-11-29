@@ -894,7 +894,13 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
     (recomplauncher.com/submit). Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
     as a `.tar.xz` and an AppImage. Supporting the current game update (2.3.0, which the Fulixts fork targets) needs this
     port's version-specific fixes rechecked against its code.
-12. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
+12. Launcher updates from GitHub Releases. The start screen already reads the repo's latest release
+    (`api.github.com/repos/ZabianGaming/OpenJamboree/releases/latest`) at start and from Tools, and offers a newer one
+    with a link to its page. Still to do: download the release's Windows zip in the start screen, check it against
+    GitHub's SHA-256, replace the release files beside `OpenJamboree.exe` (keeping `recompdata/`), keep the previous
+    version for an undo, and restart; then run the game files' rebuild only if the build needs it. Test it against a
+    real first release and a pre-release. Skip it when `RECOMPLAUNCHER=1` (the launcher updates the game itself).
+13. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
     turn and in an active minigame. See `docs/handoff/fast-forward.md`.
 
 ## 9. Board coverage

@@ -22,6 +22,8 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // the copy launcher/build_launcher.ps1 renamed aside while it was running
+        try { var old = Path.Combine(AppContext.BaseDirectory, "OpenJamboree.old.exe"); if (File.Exists(old)) File.Delete(old); } catch { }
 #if SETUP_GUI
         // a window program: from a terminal, print to it (the Recomp Launcher reads our output through pipes anyway)
         if (args.Length > 0 && !Console.IsOutputRedirected && AttachConsole(-1)) {

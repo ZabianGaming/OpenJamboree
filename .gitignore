@@ -122,6 +122,7 @@ desktop.ini
 tools/launcher/bin/
 tools/launcher/obj/
 /OpenJamboree.exe
+/OpenJamboree.old.exe
 /VERSION.txt
 dist/
 recompdata/

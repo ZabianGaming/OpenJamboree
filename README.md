@@ -93,6 +93,10 @@ The `.gitignore` blocks these, but check `git status` before every push:
 
 - SwitchRecomp by MZ Labs: recompiler, runtime and tools, AGPL v3 with the additional terms in `NOTICE.txt`. The
   SwitchRECOMP startup screen and notice stay as they are.
+- The `OpenJamboree.exe` start screen is based on the launcher of [mkw-recomp](https://github.com/adriadam10/mkw-recomp)
+  by adriadam10 (MIT): its layout and pages are the model for ours, rewritten in C#. The start screen links to it too.
+- The `.nsp`/`.xci` setup and the Recomp Launcher manifest started from the
+  [Fulixts/OpenJamboree](https://github.com/Fulixts/OpenJamboree) fork.
 - Third-party components keep their own licences (listed in `README.txt` and next to each component).
 - Upstream SwitchRecomp readme: [`docs/SWITCH2RECOMP_README.md`](docs/SWITCH2RECOMP_README.md).
 

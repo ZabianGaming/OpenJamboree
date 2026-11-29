@@ -277,17 +277,17 @@ public sealed class LauncherForm : Form
         MenuItem(g, "quit", "Quit", y + 18, Close);
 
         if (built != null && state.GetValueOrDefault("shortcut_asked") != "1") {
-            var r = new RectangleF(x, 568, 300, 86);
+            var r = new RectangleF(x, 592, 300, 78);   // below Quit (which ends at 574) with a gap
             Ui.Fill(g, r, Color.FromArgb(230, Ui.Card), 8); Ui.Stroke(g, r, Ui.Edge, 8, 1);
-            Ui.Text_(g, "Start the game from your desktop", Ui.F(15, true), Ui.Text, r.X + 14, r.Y + 12);
-            Button(g, "shortcut", new RectangleF(r.X + 14, r.Y + 42, 140, 32), "Create shortcut", false, () => { CreateShortcut(); state["shortcut_asked"] = "1"; SaveState(); }, true, 14);
-            Button(g, "notnow", new RectangleF(r.X + 162, r.Y + 42, 90, 32), "Not now", false, () => { state["shortcut_asked"] = "1"; SaveState(); Invalidate(); }, true, 14);
+            Ui.Text_(g, "Start the game from your desktop", Ui.F(15, true), Ui.Text, r.X + 14, r.Y + 10);
+            Button(g, "shortcut", new RectangleF(r.X + 14, r.Y + 38, 140, 30), "Create shortcut", false, () => { CreateShortcut(); state["shortcut_asked"] = "1"; SaveState(); }, true, 14);
+            Button(g, "notnow", new RectangleF(r.X + 162, r.Y + 38, 90, 30), "Not now", false, () => { state["shortcut_asked"] = "1"; SaveState(); Invalidate(); }, true, 14);
         }
 
         // lower left: the game files
         string st = built != null ? $"Game files ready (game code {built.Value.version})  ›" : running != null ? $"Setting up: {progText ?? "starting"}  ›" : "Game files not set up yet  ›";
-        Ui.Dot(g, x + 5, H - 30, 4, built != null ? Ui.Good : running != null ? Ui.Accent : Ui.Warn);
-        Link(g, "status", x + 16, H - 41, st, () => Go(Page.Files), 14, Ui.Text2);
+        Ui.Dot(g, x + 5, H - 24, 4, built != null ? Ui.Good : running != null ? Ui.Accent : Ui.Warn);
+        Link(g, "status", x + 16, H - 35, st, () => Go(Page.Files), 14, Ui.Text2);
 
         // upper right: an update
         if (updTag != null && !updDismissed) {
@@ -299,11 +299,11 @@ public sealed class LauncherForm : Form
             Button(g, "whatsnew", new RectangleF(r.X + 112, r.Y + 62, 110, 30), "What's new", false, () => Open(updUrl), true, 14);
         }
 
-        // lower right: the project, the version and the keys
+        // lower right: the project, the credit for this screen's design, the version and the keys
         float rx = Wd - 34;
         Link(g, "github", rx, H - 92, "github.com/" + Paths.Repo, () => Open("https://github.com/" + Paths.Repo), 14, Ui.Text, true);
-        RightText(g, $"Your own copy of the game · No game data included · OpenJamboree {Paths.Version}", rx, H - 66);
-        RightText(g, "Enter or A: select · Esc or B: back · F11: fullscreen", rx, H - 44);
+        Link(g, "credit", rx, H - 68, "Start screen based on mkw-recomp's launcher by adriadam10", () => Open("https://github.com/adriadam10/mkw-recomp"), 13.5f, Ui.Text3, true);
+        RightText(g, $"OpenJamboree {Paths.Version} · Enter or A: select · Esc or B: back · F11: fullscreen", rx, H - 42);
     }
 
     void RightText(Graphics g, string t, float rx, float y)
