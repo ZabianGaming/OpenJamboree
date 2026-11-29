@@ -60,9 +60,17 @@ tool/build_tool_linux.sh SwitchRecomp.bin  # Linux tool
 ```
 
 A game folder holds `<Game>` (or `<Game>.exe`), which is a copy of the runtime, plus `<Game>_code.so` /
-`<Game>_code.dll` (the recompiled game), `<Game>_data/`, `<Game>.ini` and `<Game>.log`. **To test a runtime
-change on a game, copy the new runtime over the game's executable** and keep the same name. The tool's
-"Update all games" does that for every game. Windows Explorer sometimes renames the copy; check the name.
+`<Game>_code.dll` (the recompiled game), `<Game>_data/`, `<Game>.ini` and `<Game>.log`.
+
+For a local Windows playtest, run `_work/playtest-build.ps1` from the source checkout you want to test.
+A successful build updates `games/Recomp.exe` when the game is closed and keeps the previous executable
+at `games/.playtest/Recomp.rollback.exe`. If the game is running, close it and run
+`_work/playtest-build.ps1 -ApplyPending` to apply the staged build without recompiling. Use `-GameDir`
+for an isolated install. The script changes only the runtime and its update files.
+
+The launcher’s **Update all games** copies its packaged runtime from `bin/`. Use the playtest build command
+for source-branch builds, since the bundled runtime can be older. Use `_work/build.py <output>` to build an
+isolated runtime without updating a game.
 
 Packaging (what the release has):
 - Windows zip: the whole `SwitchRecomp` folder, without `gcc/`, `python/`, `games/*/*` and `__pycache__`.
@@ -90,6 +98,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `runtime/astc.c`, `bcn/` | Texture decoders |
 | `runtime/audio.c` | audren mixer, audout, output (waveOut / SDL2) |
 | `runtime/backend_win32.c`, `backend_x11.c`, `backend_headless.c` | Window, input, F-key menus |
+| `runtime/settings_ui.c` | F1 settings menu (Controls and Graphics tabs): options, input, and its image (Hind through `runtime/stb/stb_truetype.h`), which `gpu_gl.c` blends over the game |
 | `runtime/lsfg.c` | Lossless Scaling frame generation integration |
 | `tool/` | The GUI tool, `Install` scripts, `get_deps.py` |
 | `tool/dev/replay.c` | Offline replay of one captured draw (section 5.4) |
@@ -130,7 +139,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `captures/rt_*.ppm`, `screenshot_*.ppm` | after F5 | The render targets and the presented image |
 
 Press **F5** for a trace of the next frame, **F6** to record on Windows, **F7** for a full-resolution PNG, or
-**F8** to cycle fast-forward on OpenGL. **F1** opens settings and **F11** toggles fullscreen.
+**F8** to cycle fast-forward on OpenGL. **F1** opens the in-game settings menu (Controls and Graphics tabs), and **F11** toggles fullscreen.
 
 Useful `.ini` options (the game's `.ini` lists them all with comments): `shadows`, `resolution`, `loop_limit`,
 `driver_exclusive`, `shader_thread`, `shader_process`, `memory_gb`, `log=2` (verbose), `diag=1`.
@@ -174,7 +183,8 @@ $replay = _work/save-library/prepare.ps1 -Checkpoint raceway-turn-02 -RuntimeDir
 Once a dated replay is complete, keep the small set of evidence needed for review and record the
 result in the port notes. Move selected screenshots into the evidence folder to avoid storing them twice.
 Preview and clear generated artifacts by replay name. The script
-keeps logs and saves, including text traces within the capture directory. Pass `-Binaries` when
+keeps logs and saves, including text traces within the capture directory. It also clears an isolated
+NVIDIA driver cache in the replay's `nvcache` folder. Pass `-Binaries` when
 the replay's copied executable and code DLL can be removed too. A fresh replay can be prepared from
 the original checkpoint. For other isolated copies under `_work`, supply their directory with
 `-GameDir` instead of a dated replay name.

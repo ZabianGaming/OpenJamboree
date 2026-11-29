@@ -23,7 +23,7 @@ volatile int g_quit;
 int g_frames;
 int g_opt_diag=0;
 int g_opt_docked=0, g_opt_lang=1, g_opt_res=1, g_opt_fps=1, g_opt_vsync=0, g_opt_drs=0;
-float g_opt_resf=1.0f; int g_opt_shadows=1; int g_opt_cmp_low=1; int g_opt_shader_thread=1; int g_opt_drv_excl=-1; int g_opt_shader_proc=-1; u32 g_loop_limit=16384; int g_opt_resdyn=0; int g_opt_prof=0; float g_opt_resmin=0.6f;
+float g_opt_resf=1.0f; int g_opt_shadows=1; int g_opt_cmp_low=1; int g_opt_shader_thread=1; int g_opt_drv_excl=-1; int g_opt_shader_proc=-1; u32 g_loop_limit=16384; int g_opt_resdyn=0; int g_opt_prof=0; float g_opt_resmin=0.6f; int g_opt_aniso=0; int g_opt_show_fps=0;
 static char g_hints_path[1200];
 
 /* ============================================================ exports for the generated code */
@@ -243,6 +243,8 @@ static void ini_apply(const char* k, const char* v){
     else if(!strcmp(k,"fps_limit")){ g_opt_fps=atoi(v); if(g_opt_fps!=30 && g_opt_fps<60 && g_opt_fps!=0) g_opt_fps=60; }
     else if(!strcmp(k,"resolution")){ g_opt_resf=(float)atof(v); if(g_opt_resf<0.25f) g_opt_resf=0.25f; if(g_opt_resf>4) g_opt_resf=4; }
     else if(!strcmp(k,"shadows")) g_opt_shadows=atoi(v);
+    else if(!strcmp(k,"anisotropic_filtering")){ int a=atoi(v); g_opt_aniso= a>=16? 16 : a>=8? 8 : a>=4? 4 : a>=2? 2 : 0; }
+    else if(!strcmp(k,"show_fps")) g_opt_show_fps=atoi(v)!=0;
     else if(!strcmp(k,"fps_target")){ /* 30/20: draw every 2nd/3rd frame at normal game speed, 120: frame generation x2 */
       extern int g_opt_frame_skip; extern void lsfg_ini(const char*, const char*); int t=atoi(v);
       g_opt_frame_skip= t==30? 1 : t==20? 2 : 0;
@@ -289,23 +291,25 @@ static const IniOpt INI_DISPLAY[]={
   {NULL,NULL,NULL}};
 
 static const IniOpt INI_INPUT[]={
-  {"mouse_right_stick","0","Right stick: 0 = IJKL, 1 = mouse (change with F1)"},
+  {"mouse_right_stick","0","Right stick: 0 = IJKL, 1 = mouse (F1 in game)"},
   {"mouse_sensitivity","1.00","Mouse sensitivity: F1 10%..500% goes from 5x to 1250x speed, on a curve so 100% stays close to before"},
   {"mouse_invert","0","Mouse inversion: 0 = normal, 1 = horizontal, 2 = vertical, 3 = both"},
   {"pad_buttons","0","Face button layout: 0 = follow the active controller (Xbox A or Nintendo A confirms),\n;   1 = use Switch positions on any controller (the right button confirms)"},
   {NULL,NULL,NULL}};
 
 static const IniOpt INI_GRAPHICS[]={
-  {"resolution","1","Internal 3D resolution: 1 = native, 2 = double, 0.75 / 0.5 = faster (applies live)"},
+  {"resolution","1","Internal 3D resolution: 1 = native, 2 = double, 0.75 / 0.5 = faster (applies live, also in game with F1)"},
   {"dynamic_resolution","0","1 = lower the resolution automatically when the GPU can't keep up (down to dynamic_resolution_min)"},
   {"dynamic_resolution_min","0.6","Lowest internal resolution allowed by dynamic_resolution"},
   {"game_dynamic_resolution","0","1 = let the game lower its own resolution like on the console (0 = always full resolution)"},
   {"shadows","1","0 = disable shadow maps (more FPS)"},
+  {"anisotropic_filtering","0","Texture sharpness at an angle: 0 = the game's own setting, 2 / 4 / 8 / 16 = force that level (F1 in game)"},
+  {"show_fps","0","1 = FPS counter in the top-left corner (F1 in game)"},
   {NULL,NULL,NULL}};
 
 static const IniOpt INI_PERF[]={
   {"fps_target","60","Experimental: 30 or 20 = draw only every 2nd / 3rd frame, the game keeps its normal speed (less GPU work,\n;   effects updated on skipped frames can flicker). 120 = frame generation x2 (needs Lossless.dll, see lsfg). 60 = normal"},
-  {"fps_limit","1","1 = 60 FPS, 30 = cap displayed frames at 30 while the game keeps its 60 Hz update rate, 0 = unlimited. F4 toggles between 60 and unlimited"},
+  {"fps_limit","1","60 (or 1) = 60 FPS, 30 = cap displayed frames at 30 while the game keeps its 60 Hz update rate, 90 or 120 = higher caps, 0 = unlimited. F4 toggles between 60 and unlimited"},
   {"forced_vsync","0","1 = always wait for vsync (can lower FPS a lot on slow PCs)"},
   {"null_trap","0","1 = a write through a NULL pointer stops the game with a precise log (diagnostics; 0 = normal)"},
   {"memory_gb","0","Memory the game sees: 0 = automatic (3.2 GB like the console, more for games that need it,\n;   e.g. Tears of the Kingdom), 4 = console (3.2 GB), 6 or 8 = extended (like yuzu's extended memory layout)"},
@@ -359,7 +363,7 @@ void ini_write(void){
   fprintf(f,";  %s - SwitchRecomp settings\n",g_mod && g_mod->title? g_mod->title : g_exename);
   fprintf(f,";  Edit a value and save: most settings apply live while the game runs\n");
   fprintf(f,";  (docked, language, fullscreen and frame generation apply on restart).\n");
-  fprintf(f,";  Keys in game: F1 help, F3 screenshot, F4 FPS limit, F5 trace,\n");
+  fprintf(f,";  Keys in game: F1 settings, F3 screenshot, F4 FPS limit, F5 trace,\n");
   fprintf(f,";  F6 record video, F7 full-res screenshot, F8 fast-forward (OpenGL).\n");
   fprintf(f,";  F9 Pro Controller / one Joy-Con, F11 fullscreen.\n");
   fprintf(f,"; =====================================================================\n");

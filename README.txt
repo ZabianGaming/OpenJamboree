@@ -86,7 +86,9 @@ notice) that the recompiler and every recompiled game show when they start.
               X/Space = A, Z = B, C = X, V = Y, Q = L, E = R, 1 = ZL, 3 = ZR,
               Enter = +, Backspace = -, U / O = left / right stick click
               C opens Look Around and V opens Board.
-    F1 help   F3 screenshot   F4 FPS limit 60 / unlimited   F5 diagnostic trace
+    F1 settings menu in the game: Controls (mouse, audio, keys) and Graphics
+              (resolution, texture filtering, FPS counter...); Q/E or Tab switch
+    F3 screenshot   F4 FPS limit 60 / unlimited   F5 diagnostic trace
     F6 record .mp4 video (Windows)   F7 full-resolution PNG   F8 fast-forward (OpenGL)
     F9 player 1: Pro Controller / one Joy-Con (motion minigames: right stick
        tilts, O shakes; saved as single_joycon= in the .ini)
@@ -98,9 +100,13 @@ notice) that the recompiler and every recompiled game show when they start.
 
   Options (MyGame.ini, rewritten on every start with all the available keys):
     docked=1               TV mode (1080p) instead of handheld (720p)
-    resolution=1           internal resolution scale (0.25 .. 4)
-    fps_limit=1            1 = 60 FPS like the console, 0 = unlimited
+    resolution=1           internal resolution scale (0.25 .. 4), also F1 in game
+    fps_limit=1            1 or 60 = 60 FPS like the console, 30, 90 or 120 = other
+                           caps (also F1 in game), 0 = unlimited
     shadows=1              0 skips shadow maps (faster on weak GPUs)
+    anisotropic_filtering=0  0 = the game's setting, 2/4/8/16 = sharper textures
+                           at an angle (also F1 in game)
+    show_fps=0             1 = FPS counter in the top-left corner (also F1)
     lsfg=1                 frame generation with YOUR OWN copy of Lossless
                            Scaling (its Lossless.dll is read at run time, it is
                            never included or copied)
@@ -132,6 +138,7 @@ Third-party components
   OpenH264 (Cisco, BSD 2-clause)        game videos   runtime\oh264\LICENSE
   Opus (Xiph.Org, BSD 3-clause)         game audio    runtime\opus\LICENSE
   Hind, Barlow Semi Condensed (OFL)    tool text     tool\fonts\OFL-*.txt
+  stb_truetype (public domain / MIT)   F1 menu text  runtime\stb\stb_truetype.h
   SDL2, SDL2_ttf, SDL2_image (zlib)    tool          (linked into SwitchRecomp.exe,
     with FreeType, libpng, libjpeg-turbo and zlib under their own licenses)
   SPIRV-Cross (Khronos, Apache 2.0)     LSFG shaders  runtime\spvc\LICENSE-SPIRV-Cross.txt

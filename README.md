@@ -45,7 +45,7 @@ Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT
    `games/<Game>.exe` and `games/<Game>_code.dll` on your PC and writes `game_dump=` into `games/<Game>.ini`.
 3. Start `games/<Game>.exe`. If it can't find the dump it asks for the folder and checks that it's the right game.
 
-Saves go to `games/<Game>_data/save/`. Controls and options: [`README.txt`](README.txt) (F1 in game shows the keys).
+Saves go to `games/<Game>_data/save/`. Controls and options: [`README.txt`](README.txt) (F1 in game opens the settings menu: control options, the key list, and resolution and graphics settings that apply while playing).
 Keyboard: arrows = D-pad, WASD = left stick, IJKL = right stick, U/O = stick clicks, X/Space = A, Z = B, C = X, V = Y,
 Q = L, E = R, Enter = +, Backspace = -. F9 switches player 1 between a Pro Controller and one Joy-Con (motion games).
 A confirms the selected Dice Block or balloon destination, X opens Look Around, and Y opens Board.
@@ -55,7 +55,7 @@ F5 traces a frame, F6 records video, F7 captures a full-resolution PNG, and F8 c
 The window title shows the speed target. Starting a recording returns it to 1x.
 Hold Esc for 1.5 s to quit (a tap does nothing).
 
-If F1 lists F8 as a screenshot shortcut, the game is launching an older runtime. Update the game executable
+If the F1 Controls tab lists F8 as a screenshot shortcut, the game is launching an older runtime. Update the game executable
 with the rebuilt runtime as described in the [developer guide](DEVELOPER_GUIDE.md#2-building).
 
 ## Never commit or share
