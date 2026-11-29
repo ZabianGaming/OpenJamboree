@@ -453,6 +453,34 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   unexplained. The opt-in trace times each completed compressed 2D upload on the GL thread. It records the
   dimensions, mip level, format and byte count so the delay can be matched to the surrounding frame.
 
+### Bug 27: blocky paving and bright fountain reflections in the Party Plaza flyover
+
+- Reproduced the dark blocks across the paving in the first-visit overview and during the approach to
+  balloon departure, on Windows OpenGL with an RTX 4060 Ti. The user's console reference shows regular
+  paving and less intense fountain highlights.
+- Decode-to-RGBA mode, disabling anisotropic filtering, and forcing shadow comparison to pass all
+  left the paving pattern visible. The trace showed a 2048 × 2048 RGBA16F render target sampled through
+  a 12-level lighting atlas. Clamping that atlas alone to level 0 restored the paving and lawn shading.
+- Pixel readbacks matched the copied source render targets exactly at each checked level. The game builds
+  the lower levels with corner-origin, bilinear Fermi 2D blits. For the 2:1 copies it passes `(1,1)` as the
+  first sample. OpenGL expects source rectangle edges, so passing `(1,1)` directly shifted the sampling
+  footprint one texel on each axis. Each mip was used as the next source, so the
+  shift accumulated down the chain. [NVIDIA Fermi 2D sample-mode fields](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/common/sdk/nvidia/inc/class/cl902d.h).
+- The GPU blit now converts the corner-origin position to integer rectangle edges by subtracting the whole
+  texels in half a sampling step. The trial reduced the mean error against a 2 × 2 average of the parent
+  level to the scale of half-float rounding and restored the paving with lower levels enabled. Removed
+  the plaza-specific mip clamp.
+- A trial that clamped every cubemap to level 0 darkened the jets. The proper correction is in the Maxwell
+  shader translator. `TEX.B` has separate bit positions for the LOD and immediate-offset fields. Reading
+  the bound `TEX` positions made the bindless samples use implicit mip selection. The corrected decoder
+  restores the encoded levels for the water shaders while leaving ordinary filtering enabled. Translating
+  three traced plaza shaders restored 49 explicit LOD samples with zero unsupported instructions.
+  [Maxwell texture instruction encoding](https://github.com/envytools/envytools/blob/master/envydis/gm107.c).
+- The combined Windows OpenGL build displayed regular brick courses around the fountain in the first
+  overhead dialogue and in the departure shot. The basin retained its ripples with less white glare, and
+  the jets stayed visible through takeoff. A warm replay reached the island tour. The cold replay
+  still recorded multi-second gaps while loading the island scene.
+
 ### Bug 28: character preview is blank on first hover (improved, driver-limited)
 
 - On a fresh start, first hover over a character took about 700 ms to show the 3D model. The owner
@@ -565,34 +593,6 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - Fix: the counter counts images put on the screen (window swaps), the same figure as "window swaps/s" in the
   log's performance line. Frame generation's extra images count too, since they reach the screen.
 - Check (background test): the counter read 61, 30, 90, 64 and 96 FPS at the 60, 30, 90, 120 and unlimited limits.
-
-### Bug 27: blocky paving and bright fountain reflections in the Party Plaza flyover
-
-- Reproduced the dark blocks across the paving in the first-visit overview and during the approach to
-  balloon departure, on Windows OpenGL with an RTX 4060 Ti. The user's console reference shows regular
-  paving and less intense fountain highlights.
-- Decode-to-RGBA mode, disabling anisotropic filtering, and forcing shadow comparison to pass all
-  left the paving pattern visible. The trace showed a 2048 × 2048 RGBA16F render target sampled through
-  a 12-level lighting atlas. Clamping that atlas alone to level 0 restored the paving and lawn shading.
-- Pixel readbacks matched the copied source render targets exactly at each checked level. The game builds
-  the lower levels with corner-origin, bilinear Fermi 2D blits. For the 2:1 copies it passes `(1,1)` as the
-  first sample. OpenGL expects source rectangle edges, so passing `(1,1)` directly shifted the sampling
-  footprint one texel on each axis. Each mip was used as the next source, so the
-  shift accumulated down the chain. [NVIDIA Fermi 2D sample-mode fields](https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/src/common/sdk/nvidia/inc/class/cl902d.h).
-- The GPU blit now converts the corner-origin position to integer rectangle edges by subtracting the whole
-  texels in half a sampling step. The trial reduced the mean error against a 2 × 2 average of the parent
-  level to the scale of half-float rounding and restored the paving with lower levels enabled. Removed
-  the plaza-specific mip clamp.
-- A trial that clamped every cubemap to level 0 darkened the jets. The proper correction is in the Maxwell
-  shader translator. `TEX.B` has separate bit positions for the LOD and immediate-offset fields. Reading
-  the bound `TEX` positions made the bindless samples use implicit mip selection. The corrected decoder
-  restores the encoded levels for the water shaders while leaving ordinary filtering enabled. Translating
-  three traced plaza shaders restored 49 explicit LOD samples with zero unsupported instructions.
-  [Maxwell texture instruction encoding](https://github.com/envytools/envytools/blob/master/envydis/gm107.c).
-- The combined Windows OpenGL build displayed regular brick courses around the fountain in the first
-  overhead dialogue and in the departure shot. The basin retained its ripples with less white glare, and
-  the jets stayed visible through takeoff. A warm replay reached the island tour. The cold replay
-  still recorded multi-second gaps while loading the island scene.
 
 ## 3. Features added
 
