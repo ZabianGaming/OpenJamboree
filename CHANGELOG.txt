@@ -3,6 +3,8 @@ OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
+- New OpenJamboree logo: the start screen, the icon of OpenJamboree.exe and of the game (Jamboree.exe, its window and
+  taskbar button) and the README.
 - OpenJamboree.exe start screen: Play, Settings, Game files and Tools (save backups, desktop shortcut, update check),
   with the mouse, the keyboard or a controller. Game files builds the game from your own .nsp or .xci and prod.keys
   (or an unpacked folder); the game lives in recompdata\game\Jamboree.exe. The start screen is based on mkw-recomp's

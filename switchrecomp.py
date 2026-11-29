@@ -313,6 +313,16 @@ def build_runtime(cc, out, target_win, backend, say, opt='2'):
     if not opus: cmd += ['-DSWR_NO_OPUS']
     if vp9: cmd += ['-DSWR_HAVE_VP9', '-I', os.path.join(RT, 'vp9', 'include')]
     if spvc: cmd += [spvc]
+    # OpenJamboree: the window and file icon (runtime/icon/openjamboree.ico) as resource 1, which the win32 backend loads
+    ico = os.path.join(RT, 'icon', 'openjamboree.ico')
+    windres = os.path.join(os.path.dirname(cc), 'x86_64-w64-mingw32-windres.exe') if os.path.dirname(cc) else shutil.which('x86_64-w64-mingw32-windres')
+    if target_win and backend == 'win32' and os.path.isfile(ico) and windres and os.path.isfile(windres):
+        rc, res = out + '.icon.rc', out + '.icon.o'
+        with open(rc, 'w') as f: f.write('1 ICON "%s"\n' % ico.replace(os.sep, '/'))
+        r = subprocess.run([windres, rc, '-O', 'coff', '-o', res], capture_output=True, text=True)
+        os.remove(rc)
+        if r.returncode == 0: cmd += [res]
+        else: say('  (no icon: windres failed: %s)' % (r.stderr or r.stdout).strip()[-200:])
     # renderer=vulkan: the NVN layer (runtime/nvn, built by tools/build_nvn.py into build/nvn/libnvn.a), Windows only
     nvn_lib = os.path.join(HERE, 'build', 'nvn', 'libnvn.a')
     if target_win and backend == 'win32' and os.path.isfile(nvn_lib) and not os.environ.get('SWR_NO_NVN'): cmd += ['-DSWR_HAVE_NVN', nvn_lib, '-lbcrypt', '-luuid']
@@ -332,6 +342,7 @@ def build_runtime(cc, out, target_win, backend, say, opt='2'):
         cmd += ['-lpthread', '-ldl', '-lm', '-rdynamic']
         if backend == 'x11': cmd += ['-lX11', '-lGL']
     err = run_cc(cmd, cc)
+    if os.path.isfile(out + '.icon.o'): os.remove(out + '.icon.o')
     if err: raise SystemExit('Runtime build failed:\n' + err[-4000:])
 
 

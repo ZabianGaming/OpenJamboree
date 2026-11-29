@@ -79,4 +79,7 @@ fork (https://github.com/Fulixts/OpenJamboree, AGPL v3); this port's version is 
 version. The start screen's layout and pages follow mkw-recomp's launcher (https://github.com/adriadam10/mkw-recomp,
 MIT); it is written anew in C# and draws its own dice backdrop and mark, with no art of either game. The release package brings the embedded Python 3.14 from NuGet (PSF license, python/LICENSE.txt).
 
+The OpenJamboree logo (docs/art/logo-512.png, tools/launcher/logo.png and icon.ico, runtime/icon/openjamboree.ico) was
+provided by the project owner for this port.
+
 Thanks to all of these projects.

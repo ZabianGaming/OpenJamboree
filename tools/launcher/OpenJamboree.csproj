@@ -28,6 +28,11 @@
   <ItemGroup>
     <PackageReference Include="LibHac" Version="0.19.0" />
   </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <!-- the port's logo (docs/art/logo-512.png at 256 px) for the start screen, and the window's icon -->
+    <EmbeddedResource Include="logo.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="icon.ico" LogicalName="icon.ico" />
+  </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net10.0-windows'">
     <Compile Remove="LauncherForm.cs;Ui.cs;Pad.cs;Ini.cs;Paths.cs" />
   </ItemGroup>

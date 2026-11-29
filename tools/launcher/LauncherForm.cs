@@ -56,7 +56,7 @@ public sealed class LauncherForm : Form
     public LauncherForm(string[] args)
     {
         Text = "OpenJamboree";
-        try { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!); } catch { }
+        Icon = Ui.AppIcon() ?? Icon;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         BackColor = Ui.Bg;
         KeyPreview = true;

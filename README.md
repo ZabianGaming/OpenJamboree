@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/art/logo-512.png" alt="OpenJamboree logo" width="160"></p>
+
 # OpenJamboree
 
 An unofficial native PC port of **Super Mario Party Jamboree** (Nintendo Switch, v1.1.0) made by static

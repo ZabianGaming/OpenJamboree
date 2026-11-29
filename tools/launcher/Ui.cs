@@ -59,8 +59,34 @@ public static class Ui
 
     public static void Dot(Graphics g, float cx, float cy, float r, Color c) { using var b = new SolidBrush(c); g.FillEllipse(b, cx - r, cy - r, r * 2, r * 2); }
 
-    /// <summary>The port's mark: a party die with five pips on a violet tile.</summary>
+    static Image logo;
+    static bool logoTried;
+
+    /// <summary>The port's logo (tools/launcher/logo.png, embedded); the drawn die if it is missing.</summary>
     public static void Logo(Graphics g, RectangleF r)
+    {
+        if (!logoTried) {
+            logoTried = true;
+            try { using var st = typeof(Ui).Assembly.GetManifestResourceStream("logo.png"); if (st != null) logo = Image.FromStream(new MemoryStream(ReadAll(st))); } catch { }
+        }
+        if (logo != null) {
+            var mode = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(logo, r); g.InterpolationMode = mode;
+            return;
+        }
+        DrawnLogo(g, r);
+    }
+
+    static byte[] ReadAll(Stream s) { using var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); }
+
+    /// <summary>The window's icon, every size of tools/launcher/icon.ico.</summary>
+    public static Icon AppIcon()
+    {
+        try { using var st = typeof(Ui).Assembly.GetManifestResourceStream("icon.ico"); if (st != null) return new Icon(new MemoryStream(ReadAll(st))); } catch { }
+        return null;
+    }
+
+    static void DrawnLogo(Graphics g, RectangleF r)
     {
         using (var p = Round(r, r.Width * 0.22f))
         using (var b = new LinearGradientBrush(r, Color.FromArgb(0x8E, 0x6B, 0xF5), Color.FromArgb(0x3F, 0x5B, 0xD8), 55f))

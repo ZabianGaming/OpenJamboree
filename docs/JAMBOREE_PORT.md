@@ -597,6 +597,10 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 
 ## 3. Features added
 
+- The OpenJamboree logo (`docs/art/logo-512.png`) is the start screen's mark and the icon of `OpenJamboree.exe`
+  (`tools/launcher/icon.ico`) and of the game: `switchrecomp.py` compiles `runtime/icon/openjamboree.ico` into the
+  Windows runtime as icon resource 1 with `windres`, which the win32 backend already loads for its window, so
+  `Jamboree.exe` shows it in Explorer, on its window and on the taskbar.
 - `OpenJamboree.exe` start screen (`tools/launcher`, laid out like mkw-recomp's launcher): Play, the controller,
   Settings (the main `.ini` options in three tabs), Game files (pick the `.nsp`/`.xci` or folder and `prod.keys`, then
   Set up or Build again with progress and details), Tools (back up saves, open the saves, game folder and log, desktop

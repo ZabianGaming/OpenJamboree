@@ -3,13 +3,14 @@
 # Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen.
 [CmdletBinding()]
 param(
-    # the start screen's game (recompdata/game/Jamboree.exe); an older games/Recomp.exe install works with -GameDir
-    [string]$GameDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'recompdata\game'),
+    # default: the start screen's game (recompdata/game/Jamboree.exe); an older games/Recomp.exe install works too
+    [string]$GameDir = '',
     [switch]$ApplyPending
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+if (-not $GameDir) { $GameDir = Join-Path $root 'recompdata\game' }
 $game = (Resolve-Path -LiteralPath $GameDir).Path
 $exeName = if (Test-Path -LiteralPath (Join-Path $game 'Jamboree.exe')) { 'Jamboree' } else { 'Recomp' }
 $runtime = (Resolve-Path -LiteralPath (Join-Path $game "$exeName.exe")).Path
