@@ -291,7 +291,7 @@ static const IniOpt INI_DISPLAY[]={
   {NULL,NULL,NULL}};
 
 static const IniOpt INI_INPUT[]={
-  {"mouse_right_stick","0","Right stick: 0 = IJKL, 1 = mouse (change with F1)"},
+  {"mouse_right_stick","0","Right stick: 0 = IJKL, 1 = mouse (F1 in game)"},
   {"mouse_sensitivity","1.00","Mouse sensitivity: F1 10%..500% goes from 5x to 1250x speed, on a curve so 100% stays close to before"},
   {"mouse_invert","0","Mouse inversion: 0 = normal, 1 = horizontal, 2 = vertical, 3 = both"},
   {"pad_buttons","0","Face button layout: 0 = follow the active controller (Xbox A or Nintendo A confirms),\n;   1 = use Switch positions on any controller (the right button confirms)"},
@@ -363,7 +363,7 @@ void ini_write(void){
   fprintf(f,";  %s - SwitchRecomp settings\n",g_mod && g_mod->title? g_mod->title : g_exename);
   fprintf(f,";  Edit a value and save: most settings apply live while the game runs\n");
   fprintf(f,";  (docked, language, fullscreen and frame generation apply on restart).\n");
-  fprintf(f,";  Keys in game: F1 help, F2 settings, F3 screenshot, F4 FPS limit, F5 trace,\n");
+  fprintf(f,";  Keys in game: F1 controls, F2 graphics settings, F3 screenshot, F4 FPS limit, F5 trace,\n");
   fprintf(f,";  F6 record video, F7 full-res screenshot, F8 fast-forward (OpenGL).\n");
   fprintf(f,";  F9 Pro Controller / one Joy-Con, F11 fullscreen.\n");
   fprintf(f,"; =====================================================================\n");

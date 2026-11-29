@@ -98,7 +98,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `runtime/astc.c`, `bcn/` | Texture decoders |
 | `runtime/audio.c` | audren mixer, audout, output (waveOut / SDL2) |
 | `runtime/backend_win32.c`, `backend_x11.c`, `backend_headless.c` | Window, input, F-key menus |
-| `runtime/settings_ui.c` | F2 settings panel: options, input, and its image (Hind through `runtime/stb/stb_truetype.h`), which `gpu_gl.c` blends over the game |
+| `runtime/settings_ui.c` | F1/F2 settings panel (Controls and Graphics tabs): options, input, and its image (Hind through `runtime/stb/stb_truetype.h`), which `gpu_gl.c` blends over the game |
 | `runtime/lsfg.c` | Lossless Scaling frame generation integration |
 | `tool/` | The GUI tool, `Install` scripts, `get_deps.py` |
 | `tool/dev/replay.c` | Offline replay of one captured draw (section 5.4) |
@@ -139,7 +139,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `captures/rt_*.ppm`, `screenshot_*.ppm` | after F5 | The render targets and the presented image |
 
 Press **F5** for a trace of the next frame, **F6** to record on Windows, **F7** for a full-resolution PNG, or
-**F8** to cycle fast-forward on OpenGL. **F1** opens the controls page, **F2** the live graphics settings panel, and **F11** toggles fullscreen.
+**F8** to cycle fast-forward on OpenGL. **F1** and **F2** open the in-game settings panel on its Controls and Graphics tabs, and **F11** toggles fullscreen.
 
 Useful `.ini` options (the game's `.ini` lists them all with comments): `shadows`, `resolution`, `loop_limit`,
 `driver_exclusive`, `shader_thread`, `shader_process`, `memory_gb`, `log=2` (verbose), `diag=1`.

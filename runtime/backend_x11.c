@@ -220,9 +220,16 @@ static int ui_key_xk(KeySym k){
   switch(k){ case XK_Escape: case XK_BackSpace: case XK_z: return UI_KEY_BACK;
     case XK_Up: case XK_w: return UI_KEY_UP; case XK_Down: case XK_s: return UI_KEY_DOWN;
     case XK_Left: case XK_a: return UI_KEY_LEFT; case XK_Right: case XK_d: return UI_KEY_RIGHT;
-    case XK_Return: case XK_KP_Enter: case XK_space: case XK_x: return UI_KEY_OK; }
+    case XK_Return: case XK_KP_Enter: case XK_space: case XK_x: return UI_KEY_OK;
+    case XK_q: return UI_KEY_PREV_TAB; case XK_e: case XK_Tab: return UI_KEY_NEXT_TAB; }
   return 0; }
 void backend_ui_changed(int open){ (void)open; keys_held=0; }
+/* no platform options on the Controls tab here (the mouse only drives the right stick on Windows) */
+int backend_opt_count(void){ return 0; }
+const char* backend_opt_name(int i){ (void)i; return ""; }
+const char* backend_opt_help(int i){ (void)i; return ""; }
+void backend_opt_value(int i, char* o, size_t n){ (void)i; if(n) o[0]=0; }
+void backend_opt_change(int i, int dir){ (void)i; (void)dir; }
 
 static void key_down(XKeyEvent* e){
   KeySym k=XLookupKeysym(e,0);
@@ -232,8 +239,8 @@ static void key_down(XKeyEvent* e){
   switch(k){
     case XK_Escape: g_quit=1; return;
     case XK_F11: if(once) set_fullscreen(!g_fullscreen); return;
-    case XK_F1: if(once){ ui_settings_close(); LOG("%s\n",HELP); plat_message(HELP,0,0); } return;
-    case XK_F2: if(once) ui_settings_toggle(); return;
+    case XK_F1: if(once){ static int said; if(!said){ said=1; LOG("%s\n",HELP); } ui_settings_toggle(UI_TAB_CONTROLS); } return;
+    case XK_F2: if(once) ui_settings_toggle(UI_TAB_GRAPHICS); return;
     case XK_F3: if(once) g_shot_req=1; return;
     case XK_F6: if(once) LOG("F6 video recording is only available on Windows\n"); return;
     case XK_F7: if(once){ extern volatile int g_png_capture_req; g_png_capture_req=1; } return;

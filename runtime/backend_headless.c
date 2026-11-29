@@ -54,3 +54,8 @@ int backend_pick_folder(const char* title, char* out, int n){ (void)title; (void
 
 /* no window: the F2 settings panel never opens */
 void backend_ui_changed(int open){ (void)open; }
+int backend_opt_count(void){ return 0; }
+const char* backend_opt_name(int i){ (void)i; return ""; }
+const char* backend_opt_help(int i){ (void)i; return ""; }
+void backend_opt_value(int i, char* o, size_t n){ (void)i; if(n) o[0]=0; }
+void backend_opt_change(int i, int dir){ (void)i; (void)dir; }

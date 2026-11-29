@@ -86,8 +86,8 @@ notice) that the recompiler and every recompiled game show when they start.
               X/Space = A, Z = B, C = X, V = Y, Q = L, E = R, 1 = ZL, 3 = ZR,
               Enter = +, Backspace = -, U / O = left / right stick click
               C opens Look Around and V opens Board.
-    F1 help   F2 settings (resolution, texture filtering, FPS counter...; live,
-              in the game window on Windows and Linux)
+    F1 controls and keys   F2 graphics settings (resolution, texture filtering,
+              FPS counter...). One in-game panel; Q/E or Tab switch tabs
     F3 screenshot   F4 FPS limit 60 / unlimited   F5 diagnostic trace
     F6 record .mp4 video (Windows)   F7 full-resolution PNG   F8 fast-forward (OpenGL)
     F9 player 1: Pro Controller / one Joy-Con (motion minigames: right stick

@@ -39,9 +39,9 @@ Last updated 2026-11-28. Keep this table current with every change (see `AGENTS.
 | Esc | no longer quits on a tap: hold it 1.5 s (the title bar says so) |
 | Audio | audren mixer runs (DSP-ADPCM voices, BFSTM streams); a stalled output device no longer freezes the game (bug 20). Not checked by ear |
 | Background test evidence | Explicit milestone screenshots, bounded automatic captures, and cleanup for finished replays (bug 23) |
-| In-game settings (F2) | **F2** opens a settings panel over the running game: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The renderer draws the panel inside the game window on Windows and Linux. The owner confirmed resolution scaling and controller D-pad navigation (M14) on the earlier Windows-only panel. The in-game panel needs a recheck (M16), and Linux has only been compile-checked |
+| In-game settings (F1/F2) | One panel drawn by the renderer inside the game window on Windows and Linux, with two tabs. **F1** opens Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. **F2** opens Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
 | Local Windows playtest builds | `_work/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
-| Owner checks | M1-M10, M12, M15 and M16 pending. The owner confirmed M11 on the updated runtime (section 7) |
+| Owner checks | M1-M10, M12, M15 and M17 pending. The owner confirmed M11 on the updated runtime (section 7) |
 
 Fastest path to a board with a save (keys): + skips the intro, Q+E at the title, A through the plaza, then in the
 balloon pick Mario Party; ~2.5 min from launch. With `_work/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
@@ -453,7 +453,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   own, saved as `single_joycon=0/1` in the `.ini`. As one Joy-Con, the right stick (IJKL keys, or the mouse in mouse
   mode) tilts the controller up to about 60 degrees and the right stick button (**O** on the keyboard) shakes it.
   L/R press the Joy-Con's SL/SR, and the d-pad (arrow keys) moves its stick. When the game holds it sideways (menus,
-  most minigames) the face buttons are mapped to where they sit on a sideways Joy-Con, so A stays A. F1 lists F9 and
+  most minigames) the face buttons are mapped to where they sit on a sideways Joy-Con, so A stays A. F1 (the Controls tab) lists F9 and
   the new **U/O** stick-click keys.
 
 - **F2** opens a settings panel over the game while it keeps running, so a change shows right away behind the
@@ -469,8 +469,13 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   (or A/D) to change it. Enter, Space or X steps forward. F2, Esc, Backspace or Z closes the panel, and Esc
   never quits while it is open. On a controller, the D-pad or left stick moves, A changes and B closes. With the
   mouse, a click on the right half of a row raises its value and a click on the left half lowers it. A click
-  beside the panel or on its footer closes it. Other function keys keep working, and F1 closes the panel before
-  opening the Controls page. While the panel is open the game gets no input. With dynamic resolution on, the
+  beside the panel or on its footer closes it. Other function keys keep working. While the panel is open the game
+  gets no input.
+  - **F1** opens the same panel on its **Controls** tab, which replaced the separate Windows Controls dialog. That
+    dialog left fullscreen while open, ignored the controller and didn't exist on Linux. The tab has the right stick
+    source (mouse or IJKL), mouse direction and mouse sensitivity (Windows only; the backend supplies these rows),
+    smooth audio slowdown, and the keyboard and F-key list. The F-key that matches the open tab closes the panel,
+    and the other one switches tabs. Q/E, Tab, L/R on a controller and a click on a tab label also switch. With dynamic resolution on, the
   resolution scale is the ceiling, and lowering it now takes effect at once. Before, the scale stayed above a
   lowered ceiling until frame rate dropped. The resolution and texture filtering rows need the OpenGL renderer.
   - A resolution change is applied 0.3 s after the last change, so stepping through several values resizes the
@@ -607,6 +612,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-28 | Roll 'em Raceway, F1 Controls tab (background test) | F1 opened the panel on Controls with the mouse rows, audio slowdown and the key list. Smooth audio slowdown toggled. Tab switched to Graphics and Esc closed the panel. F2 opened Graphics, F1 switched to Controls and a second F1 closed the panel. Window dumps of both tabs were correct. Linux GCC compiled the backends and the panel without errors or warnings. | works on Windows. Linux has not been run |
+| 2026-11-28 | Owner playtest, in-game F2 panel | Everything works in the game. | confirmed (M16) |
 | 2026-11-28 | Roll 'em Raceway, F2 panel drawn in the game window (background test) | The window dump showed the panel centered over the dimmed board with antialiased Hind text, the selected row framed in cyan and the real render size (1920 x 1080). Arrow keys changed texture filtering and the FPS counter. Esc closed the panel, and after reopening, a click beside it closed it, with the game still running. Linux GCC compiled `backend_x11.c`, `settings_ui.c` and `backend_headless.c` without errors or warnings. | works on Windows. Linux has not been run |
 | 2026-11-28 | Roll 'em Raceway, F2 panel additions (background test) | Four quick Right presses (90 ms apart) were logged as 125, 150, 200 and 250%, followed by one resize, 100% -> 250%. The panel showed 250% as 4800 x 2700. Texture filtering stepped 2x-16x, and all samplers were updated each time. The FPS counter read "60 FPS 16.6 ms" in green over the game. All settings were reloaded from the `.ini` on the next launch. With `SWR_TEST_VRAM_FREE_MB=3000`, the guard allowed up to 394% and refused 400%. | works. The out-of-memory fallback could not be triggered on this GPU |
 | 2026-11-28 | Owner playtest, F2 settings panel | Resolution scaling works. Controller D-pad navigation in the panel is correct. | confirmed (M14) |
@@ -657,13 +664,14 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M10 | Motion minigames | with F9 (one Joy-Con) the right stick tilts and O shakes; do the 25 motion games feel playable? | pending |
 | M11 | Fast-forward audio | Check pitch and continuity at 1x, 2x and 4x during play and when switching back to 1x. | Owner confirmed fast-forward worked after launching the updated executable (bug 21) |
 | M14 | F2 settings panel | In fullscreen, press F2 on a board. Change the resolution scale with the keyboard, then the controller (D-pad, A, B) and the mouse. Is the panel readable and does the board look sharper above 100%? Does the cursor show only while the panel is open? | Owner confirmed resolution scaling and controller D-pad navigation. Mouse not reported |
-| M16 | F2 panel drawn in the game | In fullscreen and in a window, press F2. Is the text sharp at your resolution? Do the keyboard, controller and mouse still work? Does the cursor appear over the panel in fullscreen and hide again after closing? | pending |
+| M16 | F2 panel drawn in the game | In fullscreen and in a window, press F2. Is the text sharp at your resolution? Do the keyboard, controller and mouse still work? Does the cursor appear over the panel in fullscreen and hide again after closing? | Owner confirmed: everything works |
+| M17 | F1 Controls tab | In fullscreen, press F1. Does it stay in fullscreen? Change mouse sensitivity and the right stick source and check them in the game. Switch tabs with Q/E, Tab, L/R and a click. | pending |
 | M15 | F2 texture filtering and FPS counter | Set Texture filtering to 16x and compare floors and roads at an angle with Game default. Turn on the FPS counter: is it readable in the top-left corner, and do the values match how smooth the game feels? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
 Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
-1. Record the results of owner checks M1-M10, M12, M15 and M16 in the playtest log (section 7).
+1. Record the results of owner checks M1-M10, M12, M15 and M17 in the playtest log (section 7).
    Run the F2 panel on Linux (X11) once, since it has only been compile-checked there.
 2. First-entry board stalls (2.7-7.2 s, section 9) and small lag spikes during play: use `SWR_SLOW_FRAME_MS=50` and
    match frame timestamps to asset loads. For the reproducible board load hitch, investigate the time outside the
