@@ -13,6 +13,15 @@ docs/JAMBOREE_PORT.md under the bug number.
   the last keypress, show the game's real render size, and stop at what fits in free video memory.
 - In-game settings menu: resolution scale (25-400%), dynamic resolution, shadows and the FPS limit change while
   the game runs and are saved to the game's .ini.
+- NVIDIA OpenGL: first loads with empty shader caches no longer freeze for seconds. On Roll 'em Raceway the longest
+  pause fell from 4.2 s to under 0.6 s, and first-hover character previews no longer wait behind each other (bugs 28, 29).
+- NVIDIA OpenGL: rebuilding shaders after a driver update runs in the background without dropping the frame rate.
+- Shaders already seen are retranslated and precompiled at startup after a runtime update, so boards no longer
+  load with black or missing assets the first time after an update.
+- Reproduced the Raceway first-load blackout and slow first-hover previews with cold shader caches (bugs 28, 29).
+- Replay cleanup also clears an isolated NVIDIA shader cache used for cold-load tests.
+- Prioritized the Raceway first-load blackout and lag, followed by slow first-hover character previews.
+- Added an opt-in log for slow OpenGL texture uploads during board loads.
 - The Windows playtest build now installs the runtime for a closed game or stages it while the game is running.
 - OpenGL uses less CPU work to unpack block-linear textures and skips a staging copy for tightly packed levels (bug 26).
 - Background tests capture screenshots only on request, cap automated bursts, and support cleaning up completed replays.

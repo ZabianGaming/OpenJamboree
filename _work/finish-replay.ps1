@@ -17,22 +17,23 @@ if ($Replay) {
     $GameDir = @($Replay | ForEach-Object { Join-Path $runs $_ })
 }
 
-function Get-ReplayArtifactFiles($Item, [bool]$IncludeBinaries) {
+function Get-ReplayArtifactFiles($Item, [bool]$IncludeAll) {
     if ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw "Replay artifact contains a link at $($Item.FullName)"
     }
     if ($Item.PSIsContainer) {
         foreach ($child in Get-ChildItem -LiteralPath $Item.FullName -Force) {
-            Get-ReplayArtifactFiles $child $false
+            Get-ReplayArtifactFiles $child $IncludeAll
         }
     }
-    elseif ($IncludeBinaries -or $Item.Extension -in '.png', '.ppm', '.bmp', '.bin', '.glsl', '.f32', '.mp4', '.wav') {
+    elseif ($IncludeAll -or $Item.Extension -in '.png', '.ppm', '.bmp', '.bin', '.glsl', '.f32', '.mp4', '.wav') {
         $Item
     }
 }
 
 $running = @(Get-Process Recomp -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })
-$names = @('captures', 'shader_cache')
+# nvcache: an isolated NVIDIA driver shader cache (__GL_SHADER_DISK_CACHE_PATH) for cold-load tests
+$names = @('captures', 'shader_cache', 'nvcache')
 if ($Binaries) { $names += 'Recomp.exe', 'Recomp_code.dll' }
 $artifacts = @(foreach ($path in $GameDir | Select-Object -Unique) {
     $run = Get-Item -LiteralPath $path
@@ -53,10 +54,10 @@ $artifacts = @(foreach ($path in $GameDir | Select-Object -Unique) {
         $path = Join-Path $run.FullName $leaf
         if (-not (Test-Path -LiteralPath $path)) { continue }
         $item = Get-Item -LiteralPath $path -Force
-        if ($item.PSIsContainer -ne ($leaf -in 'captures', 'shader_cache')) {
+        if ($item.PSIsContainer -ne ($leaf -in 'captures', 'shader_cache', 'nvcache')) {
             throw "Unexpected artifact type at $path"
         }
-        $files = @(Get-ReplayArtifactFiles $item ($leaf -in 'Recomp.exe', 'Recomp_code.dll'))
+        $files = @(Get-ReplayArtifactFiles $item ($leaf -in 'Recomp.exe', 'Recomp_code.dll', 'nvcache'))
         [pscustomobject]@{ Path = $item.FullName; Files = $files; Bytes = ($files | Measure-Object -Property Length -Sum).Sum }
     }
 })

@@ -183,7 +183,8 @@ $replay = _work/save-library/prepare.ps1 -Checkpoint raceway-turn-02 -RuntimeDir
 Once a dated replay is complete, keep the small set of evidence needed for review and record the
 result in the port notes. Move selected screenshots into the evidence folder to avoid storing them twice.
 Preview and clear generated artifacts by replay name. The script
-keeps logs and saves, including text traces within the capture directory. Pass `-Binaries` when
+keeps logs and saves, including text traces within the capture directory. It also clears an isolated
+NVIDIA driver cache in the replay's `nvcache` folder. Pass `-Binaries` when
 the replay's copied executable and code DLL can be removed too. A fresh replay can be prepared from
 the original checkpoint. For other isolated copies under `_work`, supply their directory with
 `-GameDir` instead of a dated replay name.
