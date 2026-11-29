@@ -2,7 +2,7 @@
    Licensed under the GNU Affero General Public License v3.0, see LICENSE.txt and NOTICE.txt.
    Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen. */
 /* win32 backend: window, WGL, keyboard, XInput.
-   F1 help  F3 screenshot  F4 fps limit  F11 fullscreen  hold Esc quit */
+   F1 help  F2 settings  F3 screenshot  F4 fps limit  F11 fullscreen  hold Esc quit */
 #include "rt.h"
 #include "audio.h"
 #include <windows.h>
@@ -161,7 +161,7 @@ void backend_rec_state(int on){ if(g_hwnd) PostMessageA(g_hwnd,WM_APP+8,(WPARAM)
    gray page, rows with the value in cyan, cyan frame on the selected row, button hints at the bottom). the options
    get saved in the game's ini */
 #define CW_W 760
-#define CW_H 668
+#define CW_H 696
 #define CW_ROW 46
 #define CW_LIST_Y 84
 #define CW_NOPT 4
@@ -170,7 +170,7 @@ static const char* const cw_keys[][2]={
   {"D-Pad","Arrows"}, {"Left stick","W A S D"}, {"Right stick","I J K L (or the mouse)"}, {"A  B  X  Y","X/Space  Z  C  V"},
   {"L  R  ZL  ZR","Q  E  1  3"}, {"+  -","Enter  Backspace"}, {"Stick clicks","U  O"}, {"Controller","Xbox / Nintendo Switch Pro"}};
 static const char* const cw_fkeys[][2]={
-  {"F1","This page"}, {"F3","Screenshot"}, {"F4","FPS limit on/off"}, {"F5","Diagnostic trace"},
+  {"F1","This page"}, {"F2","Settings (resolution...)"}, {"F3","Screenshot"}, {"F4","FPS limit on/off"}, {"F5","Diagnostic trace"},
   {"F6","Record video"}, {"F7","Full resolution capture"}, {"F8","Fast-forward (OpenGL)"}, {"F9","Pro Controller / one Joy-Con"}, {"F11","Fullscreen"}, {"Esc","Hold 1.5 s to quit"}};
 static int cw_sel;
 static HFONT cw_font(int px, int weight){ return CreateFontA(-px,0,0,0,weight,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,"Segoe UI"); }
@@ -250,7 +250,9 @@ static LRESULT CALLBACK controls_proc(HWND h,UINT m,WPARAM w,LPARAM l){
       return 0; }
     case WM_CLOSE: DestroyWindow(h); return 0; }
   return DefWindowProcA(h,m,w,l); }
+static void st_close(void);
 static void show_controls(void){
+  st_close();
   int fs=g_fullscreen; g_controls_open=1; keys_held=0; mouse_capture(); if(fs) set_fullscreen(0);
   HINSTANCE hi=GetModuleHandle(NULL); WNDCLASSA wc={0}; wc.lpfnWndProc=controls_proc; wc.hInstance=hi;
   wc.hCursor=LoadCursor(NULL,IDC_ARROW); wc.hbrBackground=NULL; wc.lpszClassName="SwitchRecompControls"; RegisterClassA(&wc);
@@ -261,6 +263,163 @@ static void show_controls(void){
   MSG msg; while(IsWindow(h) && GetMessageA(&msg,NULL,0,0)>0){ TranslateMessage(&msg); DispatchMessageA(&msg); }
   EnableWindow(g_hwnd,TRUE); SetForegroundWindow(g_hwnd); if(fs) set_fullscreen(1); g_controls_open=0; keys_held=0; mouse_capture();
 }
+/* F2: settings that apply while the game runs (resolution scale and other graphics options), drawn over the game
+   like the on-screen keyboard: a dark panel on a lightly dimmed window, so a change shows behind it right away. The
+   game window keeps the keyboard focus and passes keys here. The panel takes the mouse and polls the controller.
+   Changes go to the game's ini */
+extern float g_opt_resf, g_opt_resmin; extern int g_opt_resdyn, g_opt_shadows, g_opt_docked;
+extern float gpu_gl_render_scale(void);
+static HWND g_st_win, g_st_dim; static int g_st_sel, g_st_tick, g_st_cursor; static float g_st_s;
+static HFONT g_st_fh, g_st_fb, g_st_fs; static u64 g_st_prev, g_st_rep_t;
+static const float st_res[]={0.25f,0.5f,0.75f,1.0f,1.25f,1.5f,2.0f,2.5f,3.0f,4.0f};
+#define ST_NRES ((int)(sizeof st_res/sizeof st_res[0]))
+#define ST_NOPT 5
+#define ST_W 660
+#define ST_TOP 78
+#define ST_ROW 50
+#define ST_H (ST_TOP+ST_NOPT*ST_ROW+156)
+static const char* const st_names[ST_NOPT]={"Resolution scale","Dynamic resolution","Lowest dynamic scale","Shadows","FPS limit"};
+static const char* const st_help[ST_NOPT]={
+  "Renders the 3D scene at this size. Above 100% gives sharper edges and less shimmer, at a higher GPU and video memory cost.",
+  "Lowers the scale automatically while the GPU can't keep up, then raises it back up to the resolution scale.",
+  "The lowest scale dynamic resolution may use.",
+  "Off skips shadow maps, which is faster on weak GPUs.",
+  "60 matches the console. 30 draws every other frame while the game keeps its normal speed."};
+static int st_gl(void){ return gpu_gl_render_scale()>0; }
+static int st_enabled(int i){ return i==2? st_gl() && g_opt_resdyn : i<2? st_gl() : 1; }
+static void st_res_text(float f, char* o, size_t n){
+  int bw=g_opt_docked? 1920 : 1280, bh=g_opt_docked? 1080 : 720;
+  snprintf(o,n,"%d%%  (%d x %d)",(int)(f*100+0.5f),(int)(bw*f+0.5f),(int)(bh*f+0.5f)); }
+static void st_value(int i, char* o, size_t n){
+  char v[64];
+  switch(i){
+    case 0: if(!st_gl()){ snprintf(o,n,"OpenGL only"); return; } st_res_text(g_opt_resf,v,sizeof v); break;
+    case 1: snprintf(v,sizeof v,"%s",g_opt_resdyn? "On" : "Off"); break;
+    case 2: snprintf(v,sizeof v,"%d%%",(int)(g_opt_resmin*100+0.5f)); break;
+    case 3: snprintf(v,sizeof v,"%s",g_opt_shadows? "On" : "Off"); break;
+    default: snprintf(v,sizeof v,"%s",g_opt_fps==0? "Unlimited" : g_opt_fps==30? "30" : "60"); }
+  if(st_enabled(i)) snprintf(o,n,"<   %s   >",v); else snprintf(o,n,"%s",v); }
+static void st_change(int i, int dir){
+  extern void ini_set(const char*,const char*); char v[16];
+  if(!st_enabled(i)) return;
+  if(i==0){ int k=0; for(int j=0;j<ST_NRES;j++) if(fabsf(st_res[j]-g_opt_resf)<fabsf(st_res[k]-g_opt_resf)) k=j;
+    if(fabsf(st_res[k]-g_opt_resf)<0.01f || (dir>0)==(st_res[k]<g_opt_resf)) k+=dir;   /* a custom ini value steps to its neighbor */
+    if(k<0) k=0; if(k>=ST_NRES) k=ST_NRES-1; g_opt_resf=st_res[k];
+    snprintf(v,sizeof v,"%g",g_opt_resf); ini_set("resolution",v); }
+  else if(i==1){ g_opt_resdyn=!g_opt_resdyn; snprintf(v,sizeof v,"%d",g_opt_resdyn); ini_set("dynamic_resolution",v); }
+  else if(i==2){ float m=g_opt_resmin+dir*0.05f; if(m<0.25f) m=0.25f; if(m>1) m=1; g_opt_resmin=m;
+    snprintf(v,sizeof v,"%.2f",m); ini_set("dynamic_resolution_min",v); }
+  else if(i==3){ g_opt_shadows=!g_opt_shadows; snprintf(v,sizeof v,"%d",g_opt_shadows); ini_set("shadows",v); }
+  else { static const int seq[3]={1,30,0}; int k= g_opt_fps==30? 1 : g_opt_fps==0? 2 : 0; k=(k+(dir<0? 2 : 1))%3;
+    g_opt_fps=seq[k]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); }
+  LOG("settings: %s set to %s (F2)\n",st_names[i],v); }
+static void st_rrect(HDC d, int x, int y, int w, int h, int r, COLORREF c){
+  HBRUSH b=CreateSolidBrush(c); HPEN p=CreatePen(PS_SOLID,1,c); HGDIOBJ ob=SelectObject(d,b), op=SelectObject(d,p);
+  RoundRect(d,x,y,x+w,y+h,r*2,r*2); SelectObject(d,ob); SelectObject(d,op); DeleteObject(b); DeleteObject(p); }
+static void st_paint(HWND h){
+  PAINTSTRUCT ps; HDC wd=BeginPaint(h,&ps); RECT rc; GetClientRect(h,&rc); int W=rc.right, H=rc.bottom; float s=g_st_s;
+  #define S(v) ((int)((v)*s+0.5f))
+  HDC d=CreateCompatibleDC(wd); HBITMAP bm=CreateCompatibleBitmap(wd,W,H); HGDIOBJ obm=SelectObject(d,bm); SetBkMode(d,TRANSPARENT);
+  const COLORREF white=RGB(255,255,255), dim=RGB(165,165,165), off=RGB(115,115,115), cyan=RGB(0,200,225), line=RGB(90,90,90);
+  st_rrect(d,0,0,W,H,S(6),RGB(62,62,62));
+  cw_text(d,g_st_fh,"Settings",S(32),S(14),S(300),S(48),DT_LEFT,white);
+  cw_text(d,g_st_fs,"Changes apply right away",W-S(332),S(14),S(300),S(48),DT_RIGHT,dim);
+  cw_rect(d,S(24),S(66),W-S(48),1,line);
+  for(int i=0;i<ST_NOPT;i++){ int y=S(ST_TOP+i*ST_ROW), en=st_enabled(i); char v[64]; st_value(i,v,sizeof v);
+    cw_text(d,g_st_fb,st_names[i],S(44),y,S(300),S(ST_ROW),DT_LEFT,en? white : off);
+    cw_text(d,g_st_fb,v,W-S(364),y,S(320),S(ST_ROW),DT_RIGHT,en? cyan : off); }
+  { /* selection: the tool's cyan frame that breathes */
+    float t=(sinf(g_st_tick*0.12f)+1)*0.5f; COLORREF c=RGB((int)(t*90),(int)(200+t*40),(int)(225+t*25));
+    int y=S(ST_TOP+g_st_sel*ST_ROW); HPEN pn=CreatePen(PS_INSIDEFRAME,S(3)<2? 2 : S(3),c); HGDIOBJ op=SelectObject(d,pn), ob=SelectObject(d,GetStockObject(NULL_BRUSH));
+    RoundRect(d,S(26),y,W-S(26),y+S(ST_ROW),S(10),S(10)); SelectObject(d,op); SelectObject(d,ob); DeleteObject(pn); }
+  int y0=S(ST_TOP+ST_NOPT*ST_ROW+14);
+  { RECT r={S(44),y0,W-S(44),y0+S(48)}; SelectObject(d,g_st_fs); SetTextColor(d,dim); DrawTextA(d,st_help[g_st_sel],-1,&r,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX); }
+  { float cur=gpu_gl_render_scale(); char t[96], r[48];
+    if(cur>0){ st_res_text(cur,r,sizeof r); snprintf(t,sizeof t,"Rendering now at %s",r); }
+    else snprintf(t,sizeof t,"Resolution scale needs the OpenGL renderer (renderer=opengl)");
+    cw_text(d,g_st_fs,t,S(44),y0+S(52),W-S(88),S(28),DT_LEFT,cur>0? white : dim); }
+  cw_rect(d,S(24),H-S(52),W-S(48),1,line);
+  cw_text(d,g_st_fs,"Up / Down select     Left / Right or A change     F2, Esc or B close",S(32),H-S(50),W-S(64),S(48),DT_CENTER,dim);
+  #undef S
+  BitBlt(wd,0,0,W,H,d,0,0,SRCCOPY); SelectObject(d,obm); DeleteObject(bm); DeleteDC(d); EndPaint(h,&ps); }
+static void st_fonts(float s){
+  if(g_st_fh && s==g_st_s) return;
+  if(g_st_fh){ DeleteObject(g_st_fh); DeleteObject(g_st_fb); DeleteObject(g_st_fs); }
+  g_st_s=s; g_st_fh=cw_font((int)(28*s),FW_SEMIBOLD); g_st_fb=cw_font((int)(21*s),FW_NORMAL); g_st_fs=cw_font((int)(17*s),FW_NORMAL); }
+/* over the game's client area, sized like the tool's 1280x720 layout */
+static void st_place(void){
+  if(!g_st_win) return;
+  RECT r; GetClientRect(g_hwnd,&r); MapWindowPoints(g_hwnd,NULL,(POINT*)&r,2); int cw=r.right-r.left, ch=r.bottom-r.top;
+  float s=ch/720.0f; if(s<0.75f) s=0.75f; if(s>3) s=3; st_fonts(s);
+  int w=(int)(ST_W*s), h=(int)(ST_H*s);
+  SetWindowPos(g_st_dim,NULL,r.left,r.top,cw,ch,SWP_NOACTIVATE|SWP_NOZORDER);
+  SetWindowPos(g_st_win,HWND_TOP,r.left+(cw-w)/2,r.top+(ch-h)/2,w,h,SWP_NOACTIVATE);
+  SetWindowRgn(g_st_win,CreateRoundRectRgn(0,0,w+1,h+1,(int)(12*s),(int)(12*s)),TRUE);
+  InvalidateRect(g_st_win,NULL,FALSE); }
+static void st_close(void){
+  if(!g_st_win) return;
+  HWND w=g_st_win, d=g_st_dim; g_st_win=g_st_dim=NULL; KillTimer(w,1); DestroyWindow(w); DestroyWindow(d);
+  if(g_st_cursor){ ShowCursor(FALSE); g_st_cursor=0; }
+  g_controls_open=0; keys_held=0; mouse_capture(); }
+static void st_input(int dir_y, int dir_x, int change){
+  if(dir_y){ g_st_sel=(g_st_sel+dir_y+ST_NOPT)%ST_NOPT; }
+  if(dir_x) st_change(g_st_sel,dir_x); else if(change) st_change(g_st_sel,+1);
+  if(g_st_win) InvalidateRect(g_st_win,NULL,FALSE); }
+/* a key the game window got while the panel is open. 0: not for the panel (F1 and F3-F12 keep working) */
+static int st_key(WPARAM k, int repeat){
+  if((k>=VK_F3 && k<=VK_F12) || k==VK_F1) return 0;
+  if(k==VK_ESCAPE || k==VK_F2 || k==VK_BACK || k=='Z'){ if(!repeat) st_close(); return 1; }
+  if(k==VK_UP || k=='W') st_input(-1,0,0);
+  else if(k==VK_DOWN || k=='S') st_input(+1,0,0);
+  else if(k==VK_LEFT || k=='A') st_input(0,-1,0);
+  else if(k==VK_RIGHT || k=='D') st_input(0,+1,0);
+  else if((k==VK_RETURN || k==VK_SPACE || k=='X') && !repeat) st_input(0,0,1);
+  return 1; }
+/* the controller: A changes, B closes, D-pad or left stick moves (held: repeats after 0.4 s) */
+static void st_pad(void){
+  PadState p; int xl=1; u64 b=0; memset(&p,0,sizeof p);
+  if(!g_background && win_gamepads_poll(g_pad_by_position,&p,&xl)){ b=p.buttons;
+    if(p.ly>16000) b|=1ull<<13; if(p.ly<-16000) b|=1ull<<15; if(p.lx<-16000) b|=1ull<<12; if(p.lx>16000) b|=1ull<<14; }
+  u64 dirs=b&(0xFull<<12), now=plat_ns(), pressed=b&~g_st_prev;
+  if(dirs && !(pressed&dirs) && now>=g_st_rep_t){ pressed|=dirs; g_st_rep_t=now+120000000ull; }
+  if(pressed&dirs&~g_st_prev) g_st_rep_t=now+400000000ull;
+  g_st_prev=b;
+  if(pressed&(1ull<<1)){ st_close(); return; }
+  st_input((pressed>>13&1)? -1 : (pressed>>15&1)? 1 : 0, (pressed>>12&1)? -1 : (pressed>>14&1)? 1 : 0, (int)(pressed&1)); }
+static LRESULT CALLBACK st_proc(HWND h, UINT m, WPARAM w, LPARAM l){
+  switch(m){
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: st_paint(h); return 0;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_TIMER: g_st_tick++; st_pad(); if(g_st_win) InvalidateRect(h,NULL,FALSE); return 0;
+    case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: {
+      int x=(short)LOWORD(l), y=(short)HIWORD(l); RECT rc; GetClientRect(h,&rc); float s=g_st_s;
+      int i=(int)((y/s-ST_TOP)/ST_ROW); int in= y>=(int)(ST_TOP*s) && i>=0 && i<ST_NOPT;
+      if(in && i!=g_st_sel){ g_st_sel=i; InvalidateRect(h,NULL,FALSE); }
+      if(m!=WM_MOUSEMOVE){
+        if(in) st_input(0, m==WM_RBUTTONDOWN || x<rc.right/2? -1 : +1, 0);   /* left half lowers, right half raises */
+        else if(y>rc.bottom-(int)(52*s)) st_close(); }
+      return 0; } }
+  return DefWindowProcA(h,m,w,l); }
+static LRESULT CALLBACK st_dim_proc(HWND h, UINT m, WPARAM w, LPARAM l){
+  if(m==WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+  if(m==WM_LBUTTONDOWN){ st_close(); return 0; }   /* a click beside the panel closes it */
+  return DefWindowProcA(h,m,w,l); }
+static void st_open(void){
+  if(g_st_win) return;
+  HINSTANCE hi=GetModuleHandle(NULL); static int reg;
+  if(!reg){ WNDCLASSA wc={0}; wc.lpfnWndProc=st_proc; wc.hInstance=hi; wc.hCursor=LoadCursor(NULL,IDC_ARROW); wc.lpszClassName="SwitchRecompSettings"; RegisterClassA(&wc);
+    WNDCLASSA wd={0}; wd.lpfnWndProc=st_dim_proc; wd.hInstance=hi; wd.hCursor=LoadCursor(NULL,IDC_ARROW); wd.hbrBackground=(HBRUSH)GetStockObject(BLACK_BRUSH); wd.lpszClassName="SwitchRecompSettingsDim"; RegisterClassA(&wd); reg=1; }
+  /* owned by the game window: stays above it, not above other programs, and follows it when minimized */
+  g_st_dim=CreateWindowExA(WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,"SwitchRecompSettingsDim","",WS_POPUP,0,0,1,1,g_hwnd,NULL,hi,NULL);
+  g_st_win=CreateWindowExA(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,"SwitchRecompSettings","Settings",WS_POPUP,0,0,1,1,g_hwnd,NULL,hi,NULL);
+  if(!g_st_dim || !g_st_win){ if(g_st_dim) DestroyWindow(g_st_dim); if(g_st_win) DestroyWindow(g_st_win); g_st_win=g_st_dim=NULL; return; }
+  SetLayeredWindowAttributes(g_st_dim,0,90,LWA_ALPHA);   /* lighter than the keyboard's dim, so changes stay visible */
+  g_controls_open=1; keys_held=0; mouse_capture(); g_st_prev=~0ull; g_st_tick=0;   /* buttons held at open don't count */
+  if(g_fullscreen && !g_st_cursor){ ShowCursor(TRUE); g_st_cursor=1; }
+  st_place(); ShowWindow(g_st_dim,SW_SHOWNOACTIVATE); ShowWindow(g_st_win,SW_SHOWNOACTIVATE);
+  SetTimer(g_st_win,1,33,NULL); LOG("settings: F2 panel opened\n"); }
+
 static u64 keymap(WPARAM k){
   switch(k){ case 'X': case VK_SPACE: return 1ull<<0; case 'Z': return 1ull<<1; case 'C': return 1ull<<2; case 'V': return 1ull<<3;
     case 'Q': return 1ull<<6; case 'E': return 1ull<<7; case '1': return 1ull<<8; case '3': return 1ull<<9;
@@ -278,22 +437,24 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
   case WM_CLOSE: LOG("window: closed by the user or the system\n"); g_quit=1; return 0;
   case WM_QUERYENDSESSION: LOG("window: Windows is logging off / shutting down\n"); break;
   case WM_POWERBROADCAST: if(w==PBT_APMSUSPEND) LOG("window: the PC is going to sleep\n"); else if(w==PBT_APMRESUMEAUTOMATIC) LOG("window: the PC resumed from sleep\n"); break;
-  case WM_MOVE: mouse_capture(); break;
+  case WM_MOVE: mouse_capture(); st_place(); break;
   case WM_SETFOCUS: mouse_capture(); return 0;
-  case WM_SIZE: mouse_capture(); g_ww=LOWORD(l); g_wh=HIWORD(l); if(g_ww<1) g_ww=1; if(g_wh<1) g_wh=1; { extern void nvn_window_resized(int,int); nvn_window_resized(g_ww,g_wh); } return 0;
+  case WM_SIZE: mouse_capture(); st_place(); g_ww=LOWORD(l); g_wh=HIWORD(l); if(g_ww<1) g_ww=1; if(g_wh<1) g_wh=1; { extern void nvn_window_resized(int,int); nvn_window_resized(g_ww,g_wh); } return 0;
   case WM_SYSKEYDOWN: if(w==VK_RETURN){ if(!(l&(1<<30))) set_fullscreen(!g_fullscreen); return 0; } if(w==VK_F4) break; /* let Alt+F4 through */
   /* fallthrough */
   case WM_KEYDOWN:
     /* a held key auto repeats (bit 30), the one shot actions below only fire on the first press or holding F6
        would start and stop the recording every frame */
+    if(g_st_win && st_key(w,(l&(1<<30))!=0)) return 0;   /* F2 panel open: the keys are for it */
     /* Esc quits only when held (1.5 s): a stray press used to close the game. the title shows the countdown */
     if(w==VK_ESCAPE){
       if(!(l&(1<<30)) || !g_esc_t0){ g_esc_t0=plat_ns(); set_game_title(h,"Hold Esc to quit"); return 0; }
       if(plat_ns()-g_esc_t0>=1500000000ull){ LOG("window: Esc held, quitting\n"); g_quit=1; }
       return 0; }
-    if((l&(1<<30)) && (w==VK_F1||w==VK_F3||w==VK_F4||w==VK_F5||w==VK_F6||w==VK_F7||w==VK_F8||w==VK_F9||w==VK_F11)) return 0;
+    if((l&(1<<30)) && (w==VK_F1||w==VK_F2||w==VK_F3||w==VK_F4||w==VK_F5||w==VK_F6||w==VK_F7||w==VK_F8||w==VK_F9||w==VK_F11)) return 0;
     if(w==VK_F11){ set_fullscreen(!g_fullscreen); return 0; }
     if(w==VK_F1){ show_controls(); return 0; }
+    if(w==VK_F2){ st_open(); return 0; }
     if(w==VK_F3){ g_shot_req=1; return 0; }
     if(w==VK_F6){ g_rec_toggle=1; return 0; }
     if(w==VK_F8){ if(swr_speed_cycle()) set_game_title(h,NULL); return 0; }
@@ -357,7 +518,7 @@ static void win_thread(void* arg){ (void)arg;
 }
 
 void video_init(const char* title){
-  snprintf(g_title,sizeof g_title,"%s - SwitchRecomp  (F1 help)",title);
+  snprintf(g_title,sizeof g_title,"%s - SwitchRecomp  (F1 help, F2 settings)",title);
   { const char* e=getenv("SWR_BACKGROUND"); g_background= e && *e=='1'; }
   xinput_load();
   if(!g_background) win_gamepads_init();

@@ -3,6 +3,8 @@ OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
+- F2 opens an in-game settings panel: resolution scale (25-400%), dynamic resolution, shadows and the FPS limit change while
+  the game runs and are saved to the game's .ini.
 - The Windows playtest build now installs the runtime for a closed game or stages it while the game is running.
 - OpenGL uses less CPU work to unpack block-linear textures and skips a staging copy for tightly packed levels (bug 26).
 - Background tests capture screenshots only on request, cap automated bursts, and support cleaning up completed replays.

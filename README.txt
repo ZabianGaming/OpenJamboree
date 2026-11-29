@@ -86,7 +86,8 @@ notice) that the recompiler and every recompiled game show when they start.
               X/Space = A, Z = B, C = X, V = Y, Q = L, E = R, 1 = ZL, 3 = ZR,
               Enter = +, Backspace = -, U / O = left / right stick click
               C opens Look Around and V opens Board.
-    F1 help   F3 screenshot   F4 FPS limit 60 / unlimited   F5 diagnostic trace
+    F1 help   F2 settings (resolution scale, shadows, FPS limit; applies live)
+    F3 screenshot   F4 FPS limit 60 / unlimited   F5 diagnostic trace
     F6 record .mp4 video (Windows)   F7 full-resolution PNG   F8 fast-forward (OpenGL)
     F9 player 1: Pro Controller / one Joy-Con (motion minigames: right stick
        tilts, O shakes; saved as single_joycon= in the .ini)
@@ -98,7 +99,7 @@ notice) that the recompiler and every recompiled game show when they start.
 
   Options (MyGame.ini, rewritten on every start with all the available keys):
     docked=1               TV mode (1080p) instead of handheld (720p)
-    resolution=1           internal resolution scale (0.25 .. 4)
+    resolution=1           internal resolution scale (0.25 .. 4), also F2 in game
     fps_limit=1            1 = 60 FPS like the console, 0 = unlimited
     shadows=1              0 skips shadow maps (faster on weak GPUs)
     lsfg=1                 frame generation with YOUR OWN copy of Lossless

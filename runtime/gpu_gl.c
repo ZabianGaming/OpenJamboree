@@ -4033,6 +4033,7 @@ static u64 rd_t0, rd_f0, rd_busy0, rd_cpu0, rd_swap; static int rd_hold, rd_up; 
 static void res_dyn_step(void){
   extern int g_opt_resdyn; extern float g_opt_resmin, g_opt_resf;
   if(!g_opt_resdyn || !p_cis) return;
+  if(g_scale>g_opt_resf+0.01f){ rt_rescale(g_opt_resf); return; }   /* the resolution scale (the ceiling) was lowered */
   u64 now=plat_ns(); extern u64 plat_thread_cpu_ns(void);
   if(!rd_t0){ rd_t0=now; rd_f0=g_frame; rd_busy0=g_gpu_busy; rd_cpu0=plat_thread_cpu_ns(); rd_swap=0; return; }
   u64 dt=now-rd_t0; if(dt<1000000000ull) return;
@@ -4314,6 +4315,9 @@ u64 gpu_gl_screenshot(const char* path){
   Work k; memset(&k,0,sizeof k); k.kind=WK_SHOT; k.n=my; if(path) strncpy(k.path,path,255); q_push(&k);
   u64 t0=plat_ns(); while((i32)(__atomic_load_n(&g_shot_done,__ATOMIC_SEQ_CST)-my)<0 && plat_ns()-t0<30000000000ull) plat_sleep_ns(2000000);
   return g_last_shot_hash; }
+
+/* internal resolution scale now (F2 panel), 0 when the OpenGL renderer isn't drawing */
+float gpu_gl_render_scale(void){ extern int g_edenvk_on; return g_gl && !g_edenvk_on? g_scale : 0; }
 
 void gpu_gl_dump_rts(void){ if(!g_gl) return; Work k; memset(&k,0,sizeof k); k.kind=WK_DUMP; q_push(&k); }
 

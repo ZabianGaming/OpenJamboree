@@ -117,7 +117,8 @@ own menu, not a save state. For each game: does it reach the scene, does it look
 | GBA (Nintendo Switch Online) | any | boot | the Game Boy Advance menu shows, not black, not 2 s per frame |
 | Celeste, Brawlhalla | any | boot and first level | sound plays (audout) |
 | A Xenoblade title | any | boot | no out-of-memory crash (automatic extra memory) |
-| Any game | any | F5, F6, F7, F1 | F5 writes a trace, F6 records with sound on Windows, F7 saves a PNG, F1 opens the settings |
+| Any game | any | F5, F6, F7, F1 | F5 writes a trace, F6 records with sound on Windows, F7 saves a PNG, F1 opens the controls page |
+| Any game (OpenGL) | any | F2, then Right and Left on Resolution scale | the log shows `settings: Resolution scale set to` and `gpu: internal resolution` for each step, the image stays correct, F7 still works with the panel open, Esc closes the panel without quitting, and the next launch keeps the value |
 
 Compare against the previous runtime when something looks different: same scene, both screenshots side by side.
 
