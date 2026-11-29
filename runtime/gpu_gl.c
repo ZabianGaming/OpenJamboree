@@ -35,6 +35,7 @@ extern u32 g_submit_epoch;
 static u64 st_compiling, st_cb_skip, st_cb_bytes, st_vb_hashed, st_vb_up, st_tex_up; static u64 st_noshader, st_shfail, st_noprog, st_nort, st_drawn, st_clears, st_pres_rt, st_pres_cpu, st_shaders;
 extern int g_opt_res;
 #include "render_scale.h"
+#include "settings_ui.h"
 static float g_draw_scale=1.0f;
 static void rs_update(void);
 static float g_scale=1.0f;       /* internal res scale, 0.25..4 */
@@ -3730,7 +3731,39 @@ static void fps_draw(void){
         if(f){ fprintf(f,"P6\n%d %d\n255\n",W,H); for(int y=H-1;y>=0;y--) for(int x=0;x<W;x++) fwrite(px+((size_t)y*W+x)*4,1,3,f); fclose(f); }
         free(px); } dump=0; } }
   glBindFramebuffer(GL_FRAMEBUFFER,0); }
-static void screen_swap(void){ { extern int g_opt_show_fps; if(g_opt_show_fps) fps_draw(); } TM(TM_SWAP,backend_gl_swap()); g_window_swaps++; state_dirty(); g_pipe_on=0; mb_reset(); }
+/* F2 settings panel (settings_ui.c): its image over the game on a light dim, blended with premultiplied alpha */
+static GLuint g_ui_prog, g_ui_tex, g_ui_dim_tex;
+static const char* UI_FS="#version 430 core\nin vec2 uv; out vec4 o; layout(binding=0) uniform sampler2D t; void main(){ o=texture(t,uv); }";
+static void ui_overlay_draw(void){
+  int ww,wh; backend_window_size(&ww,&wh); const u8* px; int x,y,w,h,ch;
+  static u64 open_t;
+  if(!ui_settings_frame(ww,wh,&px,&x,&y,&w,&h,&ch)){ open_t=0; return; }
+  if(!g_ui_prog){ GLuint a=compile(GL_VERTEX_SHADER,BLIT_VS,NULL,0), b=compile(GL_FRAGMENT_SHADER,UI_FS,NULL,0); g_ui_prog=link2(a,b,0);
+    glGenTextures(1,&g_ui_tex); glGenTextures(1,&g_ui_dim_tex);
+    static const u8 d[4]={0,0,0,90}; glBindTexture(GL_TEXTURE_2D,g_ui_dim_tex); glPixelStorei(GL_UNPACK_ALIGNMENT,1); glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_RGBA,GL_UNSIGNED_BYTE,d);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST); ch=1; }
+  glBindTexture(GL_TEXTURE_2D,g_ui_tex);
+  if(ch){ glPixelStorei(GL_UNPACK_ALIGNMENT,1); glPixelStorei(GL_UNPACK_ROW_LENGTH,0); glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE); }
+  glBindFramebuffer(GL_FRAMEBUFFER,0); glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE);
+  glDisable(GL_FRAMEBUFFER_SRGB); glColorMaski(0,1,1,1,1);
+  glEnablei(GL_BLEND,0); glBlendEquationSeparatei(0,GL_FUNC_ADD,GL_FUNC_ADD); glBlendFuncSeparatei(0,GL_ONE,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+  glUseProgram(g_ui_prog); g_pipe_on=0; GLint xl=glGetUniformLocation(g_ui_prog,"xf");
+  glActiveTexture(GL_TEXTURE0); glBindSampler(0,0); glBindVertexArray(g_scratch_vao);
+  glViewport(0,0,ww,wh); { static const float f[4]={0,0,1,1}; glUniform4fv(xl,1,f); } glBindTexture(GL_TEXTURE_2D,g_ui_dim_tex); glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+  glViewport(x,wh-y-h,w,h); { static const float f[4]={0,1,1,-1}; glUniform4fv(xl,1,f); } glBindTexture(GL_TEXTURE_2D,g_ui_tex); glDrawArrays(GL_TRIANGLE_STRIP,0,4);   /* rows are top down */
+  glDisablei(GL_BLEND,0); state_dirty();
+  { /* SWR_TEST_UI_DUMP=1 (tests): 1.5 s after the panel opens, the whole window as drawn, to captures/settings_window.ppm */
+    static int dump=-1; if(dump<0) dump=getenv("SWR_TEST_UI_DUMP")!=NULL;
+    u64 now=plat_ns(); if(!open_t) open_t=now;
+    if(dump && open_t!=1 && now-open_t>1500000000ull){ open_t=1; u8* rb=malloc((size_t)ww*wh*4);
+      if(rb){ glBindFramebuffer(GL_READ_FRAMEBUFFER,0); glReadBuffer(GL_BACK); glPixelStorei(GL_PACK_ALIGNMENT,1); glReadPixels(0,0,ww,wh,GL_RGBA,GL_UNSIGNED_BYTE,rb);
+        plat_mkdir("captures"); FILE* f=fopen("captures/settings_window.ppm","wb");
+        if(f){ fprintf(f,"P6\n%d %d\n255\n",ww,wh); for(int yy=wh-1;yy>=0;yy--) for(int xx=0;xx<ww;xx++) fwrite(rb+((size_t)yy*ww+xx)*4,1,3,f); fclose(f); }
+        free(rb); } } } }
+static void screen_swap(void){ ui_overlay_draw(); { extern int g_opt_show_fps; if(g_opt_show_fps) fps_draw(); } TM(TM_SWAP,backend_gl_swap()); g_window_swaps++; state_dirty(); g_pipe_on=0; mb_reset(); }
 
 /* ============================================================ LSFG frame gen (user's own Lossless.dll) */
 extern int lsfg_init(void); extern int lsfg_ready(void); extern int lsfg_context(u32,u32); extern GLuint lsfg_in_tex(void); extern void lsfg_reset(void); extern int lsfg_process(int, GLuint*);

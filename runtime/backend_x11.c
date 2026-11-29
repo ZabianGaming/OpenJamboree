@@ -6,6 +6,7 @@
    trace F7 full res screenshot F8 fast-forward F11/Alt+Enter fullscreen Esc quit. the Xvfb tests run on this too (screenshots,
    scripted input) */
 #include "rt.h"
+#include "settings_ui.h"
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -134,7 +135,7 @@ void video_init(const char* title){
   XVisualInfo* vi=glXGetVisualFromFBConfig(dpy,fc[0]);
   XSetWindowAttributes swa; memset(&swa,0,sizeof swa); swa.colormap=XCreateColormap(dpy,RootWindow(dpy,vi->screen),vi->visual,AllocNone);
   swa.background_pixel=BlackPixel(dpy,scr);
-  swa.event_mask=KeyPressMask|KeyReleaseMask|StructureNotifyMask|FocusChangeMask;
+  swa.event_mask=KeyPressMask|KeyReleaseMask|StructureNotifyMask|FocusChangeMask|ButtonPressMask|PointerMotionMask;
   win=XCreateWindow(dpy,RootWindow(dpy,vi->screen),0,0,g_ww,g_wh,0,vi->depth,InputOutput,vi->visual,CWColormap|CWEventMask|CWBackPixel,&swa);
   set_title(NULL);
   { XClassHint ch={(char*)"switchrecomp",(char*)"SwitchRecomp"}; XSetClassHint(dpy,win,&ch); }
@@ -214,14 +215,25 @@ static int key_once(KeySym k, int down){
   for(i=0;i<8;i++) if(!held[i]){ held[i]=k; break; }
   return 1; }
 
+/* F2 settings panel (settings_ui.c, drawn by the renderer): its keys while it is open */
+static int ui_key_xk(KeySym k){
+  switch(k){ case XK_Escape: case XK_BackSpace: case XK_z: return UI_KEY_BACK;
+    case XK_Up: case XK_w: return UI_KEY_UP; case XK_Down: case XK_s: return UI_KEY_DOWN;
+    case XK_Left: case XK_a: return UI_KEY_LEFT; case XK_Right: case XK_d: return UI_KEY_RIGHT;
+    case XK_Return: case XK_KP_Enter: case XK_space: case XK_x: return UI_KEY_OK; }
+  return 0; }
+void backend_ui_changed(int open){ (void)open; keys_held=0; }
+
 static void key_down(XKeyEvent* e){
   KeySym k=XLookupKeysym(e,0);
   int once=key_once(k,1);
+  if(ui_settings_open()){ int u=ui_key_xk(k); if(u){ ui_settings_key(u,!once); return; } if(!(k>=XK_F1 && k<=XK_F12)) return; }
   if(k==XK_Return && (e->state&Mod1Mask)){ if(once) set_fullscreen(!g_fullscreen); return; }
   switch(k){
     case XK_Escape: g_quit=1; return;
     case XK_F11: if(once) set_fullscreen(!g_fullscreen); return;
-    case XK_F1: if(once){ LOG("%s\n",HELP); plat_message(HELP,0,0); } return;
+    case XK_F1: if(once){ ui_settings_close(); LOG("%s\n",HELP); plat_message(HELP,0,0); } return;
+    case XK_F2: if(once) ui_settings_toggle(); return;
     case XK_F3: if(once) g_shot_req=1; return;
     case XK_F6: if(once) LOG("F6 video recording is only available on Windows\n"); return;
     case XK_F7: if(once){ extern volatile int g_png_capture_req; g_png_capture_req=1; } return;
@@ -250,11 +262,14 @@ void video_poll(void){
       key_once(k,0); keys_held&=~keymap(k);
     }
     else if(e.type==FocusOut) keys_held=0;
+    else if(e.type==MotionNotify) ui_settings_pointer(e.xmotion.x,e.xmotion.y,0);
+    else if(e.type==ButtonPress && (e.xbutton.button==1 || e.xbutton.button==3)) ui_settings_pointer(e.xbutton.x,e.xbutton.y,e.xbutton.button==1? 1 : 2);
     else if(e.type==ConfigureNotify){ g_ww=e.xconfigure.width>0? e.xconfigure.width : 1; g_wh=e.xconfigure.height>0? e.xconfigure.height : 1; { extern void nvn_window_resized(int,int); nvn_window_resized(g_ww,g_wh); } }
     else if(e.type==ClientMessage && (Atom)e.xclient.data.l[0]==wm_delete){ LOG("window: closed by the user\n"); g_quit=1; } }
   u64 k=keys_held, b=k&0xFFFFull;
   i32 lx=axis(k,40,42), ly=axis(k,43,41), rx=axis(k,44,46), ry=axis(k,47,45);
   pad_poll(&b,&lx,&ly,&rx,&ry);
+  if(ui_settings_open()){ ui_settings_pad(b,lx,ly); b=0; lx=ly=rx=ry=0; }   /* the F2 panel has the controller */
   /* stick-as-button bits 16..23 */
   if(lx<-16000) b|=1ull<<16; if(ly>16000) b|=1ull<<17; if(lx>16000) b|=1ull<<18; if(ly<-16000) b|=1ull<<19;
   if(rx<-16000) b|=1ull<<20; if(ry>16000) b|=1ull<<21; if(rx>16000) b|=1ull<<22; if(ry<-16000) b|=1ull<<23;

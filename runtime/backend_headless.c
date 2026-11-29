@@ -51,3 +51,6 @@ void win_fatal_box(const char* msg){ MessageBoxA(NULL,msg,"SwitchRecomp",MB_OK|M
 #endif
 
 int backend_pick_folder(const char* title, char* out, int n){ (void)title; (void)out; (void)n; return 0; }
+
+/* no window: the F2 settings panel never opens */
+void backend_ui_changed(int open){ (void)open; }

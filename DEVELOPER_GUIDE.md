@@ -98,6 +98,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `runtime/astc.c`, `bcn/` | Texture decoders |
 | `runtime/audio.c` | audren mixer, audout, output (waveOut / SDL2) |
 | `runtime/backend_win32.c`, `backend_x11.c`, `backend_headless.c` | Window, input, F-key menus |
+| `runtime/settings_ui.c` | F2 settings panel: options, input, and its image (Hind through `runtime/stb/stb_truetype.h`), which `gpu_gl.c` blends over the game |
 | `runtime/lsfg.c` | Lossless Scaling frame generation integration |
 | `tool/` | The GUI tool, `Install` scripts, `get_deps.py` |
 | `tool/dev/replay.c` | Offline replay of one captured draw (section 5.4) |

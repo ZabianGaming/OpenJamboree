@@ -86,7 +86,8 @@ notice) that the recompiler and every recompiled game show when they start.
               X/Space = A, Z = B, C = X, V = Y, Q = L, E = R, 1 = ZL, 3 = ZR,
               Enter = +, Backspace = -, U / O = left / right stick click
               C opens Look Around and V opens Board.
-    F1 help   F2 settings (resolution, texture filtering, FPS counter...; live)
+    F1 help   F2 settings (resolution, texture filtering, FPS counter...; live,
+              in the game window on Windows and Linux)
     F3 screenshot   F4 FPS limit 60 / unlimited   F5 diagnostic trace
     F6 record .mp4 video (Windows)   F7 full-resolution PNG   F8 fast-forward (OpenGL)
     F9 player 1: Pro Controller / one Joy-Con (motion minigames: right stick
@@ -136,6 +137,7 @@ Third-party components
   OpenH264 (Cisco, BSD 2-clause)        game videos   runtime\oh264\LICENSE
   Opus (Xiph.Org, BSD 3-clause)         game audio    runtime\opus\LICENSE
   Hind, Barlow Semi Condensed (OFL)    tool text     tool\fonts\OFL-*.txt
+  stb_truetype (public domain / MIT)   F2 panel text runtime\stb\stb_truetype.h
   SDL2, SDL2_ttf, SDL2_image (zlib)    tool          (linked into SwitchRecomp.exe,
     with FreeType, libpng, libjpeg-turbo and zlib under their own licenses)
   SPIRV-Cross (Khronos, Apache 2.0)     LSFG shaders  runtime\spvc\LICENSE-SPIRV-Cross.txt
