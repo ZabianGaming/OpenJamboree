@@ -3,6 +3,8 @@ OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
+- One readme: README.txt is merged into README.md (setup, controls, hotkeys, options, troubleshooting). The
+  changelog moved to docs\, and the third-party licence list to NOTICE.txt.
 - Hotkeys tab in the F1 menu: lists the function keys and changes them (Enter then the new key, or Left / Right),
   saved under [Hotkeys] in the .ini. New key: F10 returns to normal speed (1x) after fast-forward.
 - The game's icon is built in again with the GCC in deps\ (windres ran its preprocessor from a path with spaces).

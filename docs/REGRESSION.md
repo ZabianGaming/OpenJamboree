@@ -28,7 +28,7 @@ Pass when:
 - all four print `Done:` and nothing prints `error`;
 - the runtime inside the package is the one just built (`md5sum` the package's `recompiler/bin/` files against `recompiler/bin/`);
 - the Windows zip contains no game files, `recompdata/`, `_work/` or `__pycache__` (only `deps/python`);
-- every new source file starts with the MZ Labs header and `CHANGELOG.txt` has a line for the change.
+- every new source file starts with the MZ Labs header and `docs/CHANGELOG.txt` has a line for the change.
 
 For the Windows playtest updater, use `_work/playtest-build.ps1 -GameDir <isolated game folder>`.
 Verify that a successful build replaces a closed game’s executable and saves the previous one in `.playtest`.

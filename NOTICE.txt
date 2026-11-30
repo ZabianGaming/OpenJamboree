@@ -22,7 +22,7 @@ attributions:
 
 This license covers the SwitchRecomp code (the recompiler, the runtime, the GUI
 and the scripts). It does not cover the bundled third-party components, which
-keep their own licenses (listed in README.txt), and it does not cover any game.
+keep their own licenses (listed under THIRD-PARTY COMPONENTS below), and it does not cover any game.
 Games, keys and firmware are not included and remain the property of their
 owners.
 
@@ -73,9 +73,27 @@ through LibHac (https://github.com/Thealexbarney/LibHac, BSD-3-Clause, (c) Alex 
 and update RomFS through LibHac), the Recomp Launcher manifest and the release packaging follow the Fulixts/OpenJamboree
 fork (https://github.com/Fulixts/OpenJamboree, AGPL v3); this port's version is written for its own layout and game
 version. The start screen's layout and pages follow mkw-recomp's launcher (https://github.com/adriadam10/mkw-recomp,
-MIT); it is written anew in C# and draws its own dice backdrop and mark, with no art of either game. The release package brings the embedded Python 3.14 from NuGet (PSF license, python/LICENSE.txt).
+MIT); it is written anew in C# and draws its own dice backdrop and mark, with no art of either game. The release package brings the embedded Python 3.14 from NuGet (PSF license, deps/python/LICENSE.txt).
 
 The OpenJamboree logo (docs/art/logo-512.png, launcher/app/logo.png and icon.ico, runtime/icon/openjamboree.ico) was
 provided by the project owner for this port.
 
 Thanks to all of these projects.
+
+THIRD-PARTY COMPONENTS
+Each keeps its own license. The AGPL v3 in LICENSE.txt covers the SwitchRecomp code.
+
+  OpenH264 (Cisco, BSD 2-clause)       game videos    runtime/oh264/LICENSE
+  Opus (Xiph.Org, BSD 3-clause)        game audio     runtime/opus/LICENSE
+  Hind font (SIL OFL 1.1)              F1 menu text   runtime/OFL-Hind.txt
+  stb_truetype (public domain / MIT)   F1 menu text   runtime/stb/stb_truetype.h
+  SPIRV-Cross (Khronos, Apache 2.0)    LSFG shaders   runtime/spvc/LICENSE-SPIRV-Cross.txt
+  texture2ddecoder (MIT)               BCn textures   runtime/bcn/LICENSE_texture2ddecoder.txt
+  Shader translator (MIT)                              tools/nxshader/xlate_bin
+  TCC (LGPL)                           fast compiler  deps/tcc/COPYING.txt
+  Python (PSF license)                 setup step     deps/python/LICENSE.txt (downloaded, or in the release)
+  SDL3 (zlib)                          controllers    deps/lib/SDL3-LICENSE.txt (downloaded by setup)
+  LibHac (BSD-3-Clause)                reads your .nsp/.xci, inside OpenJamboree.exe
+  .NET 10 runtime (MIT)                inside OpenJamboree.exe
+  GCC / MinGW-w64 (GPL with the GCC runtime library exception), downloaded from conda-forge by setup or
+    recompiler/Install.bat (tools/get_deps.py)

@@ -6,7 +6,7 @@ that C into a native module, and a C runtime emulates Horizon OS (kernel, IPC, s
 and the bugs that are still open.
 
 Rules of the project:
-- The version is **0.4.1** (major.fix.sub: fix 40 is 0.4.0, 0.4.1 a sub-release) (`SWR_RUNTIME_VERSION` in `runtime/main.c`). Changes go in `CHANGELOG.txt`,
+- The version is **0.4.1** (major.fix.sub: fix 40 is 0.4.0, 0.4.1 a sub-release) (`SWR_RUNTIME_VERSION` in `runtime/main.c`). Changes go in `docs/CHANGELOG.txt`,
   in English.
 - No code from GPL-2.0-only or other incompatible projects. yuzu, Eden and similar emulators may be read to understand
   hardware behavior, but their code is not copied.
@@ -358,7 +358,7 @@ next to the old code, so match what is already there.
   "Note:", "IMPORTANT:", "TODO: consider", no emoji, no banners other than the existing
   `/* ============================================================ name */` ones.
 - **Don't describe history in the code** ("this was changed to...", "previously..."). Comments describe the code as
-  it is. History goes in `CHANGELOG.txt`.
+  it is. History goes in `docs/CHANGELOG.txt`.
 - **No bug IDs or chat references** ("as discussed", "per the user's request", "fix #3").
 
 ### 7.3 Changelog, release notes and messages (the humanizer rules)
@@ -398,5 +398,5 @@ rules.
 1. Reproduce from the user's files: log first, then `threads.txt` / `performance.txt`, then the F5 trace.
 2. Find the first wrong thing (first wrong draw, first stalled thread, first slow pass) and its inputs.
 3. Prove the cause: an `SWR_*` switch, a replay, or a trace comparison. Say what is proven and what is a guess.
-4. Fix it in `runtime/`, build all four runtimes (section 2), add a line to `CHANGELOG.txt`.
+4. Fix it in `runtime/`, build all four runtimes (section 2), add a line to `docs/CHANGELOG.txt`.
 5. Send the user the runtime to copy over the game's executable, with exactly what to test and what to send back.

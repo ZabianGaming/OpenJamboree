@@ -43,8 +43,9 @@ every commit, check each of these and update what the change affects:
   - section 7 **Playtest log** and **Owner manual checks**: everything seen in play, fixed or not, and the owner's
     verdicts when they come back;
   - section 8 **Next steps**: remove what is done, add what was found; sections 9/10 when coverage changes.
-- `CHANGELOG.txt`, OpenJamboree section at the top: one user-facing line per change.
-- `README.md` status table and controls, and `README.txt` controls/options, when what a player sees or presses changes.
+- `docs/CHANGELOG.txt`, OpenJamboree section at the top: one user-facing line per change.
+- `README.md` (status table, setup, controls, hotkeys, options) when what a player sees or presses changes. It is
+  the only readme; third-party licences go in `NOTICE.txt`.
 - `docs/DEVELOPER_GUIDE.md` / `docs/REGRESSION.md` when a workflow, tool or regression check changes.
 - This file when a rule changes.
 

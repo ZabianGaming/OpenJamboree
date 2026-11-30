@@ -560,7 +560,7 @@ static void resolve_dump(void){
       win_fatal_box(m);
 #endif
     } }
-  fatal("No game dump found.\n\nThis program has no game data of its own. Extract YOUR copy of the game (exefs and romfs, see README.txt) and "
+  fatal("No game dump found.\n\nThis program has no game data of its own. Extract YOUR copy of the game (exefs and romfs, see README.md) and "
         "pick that folder when asked, or set game_dump= in %s.ini.",g_exename); }
 
 int swr_main(int argc, char** argv){
