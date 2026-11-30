@@ -71,9 +71,8 @@ system/
 gh_hosts.yml
 
 # ---- local tools and build output (downloaded or built on the user's PC) ----
-gcc/
-python/
-tcc/
+# deps/: GCC, Python, TCC, SDL3 and Python helpers, downloaded by recompiler/Install.bat and the setup step
+/deps/
 __pycache__/
 *.pyc
 *.exe
@@ -82,25 +81,14 @@ __pycache__/
 *.obj
 *.lib
 *.pdb
-tool/pylib/
 Lossless.dll
-lib/SDL3-LICENSE.txt
-lib/_downloads/
 
-# ---- per-user settings (the tracked SwitchRecomp.ini is the template) ----
+# ---- per-user settings ----
 *.ini
-!SwitchRecomp.ini
 
 # ---- dev scratch: logs, dumps, screenshots, symbol caches made from the game ----
-_work/*
-!_work/*.py
-!_work/*.ps1
-!_work/*.sh
-!_work/*.c
-_work/*.orig
-!_work/save-library/
-_work/save-library/*
-!_work/save-library/prepare.ps1
+# _work/: local scratch (test output, logs, the save library); nothing in it is committed. Scripts go in tools/dev
+/_work/
 
 # ---- images and media (screenshots of the game) ----
 *.png
@@ -108,7 +96,9 @@ _work/save-library/*
 *.jpeg
 *.bmp
 *.webp
-!tool/**/*.png
+# the OpenJamboree logo (not from the game)
+!docs/art/logo-512.png
+!launcher/app/logo.png
 
 # ---- editors / OS ----
 .vscode/
@@ -117,3 +107,12 @@ _work/save-library/*
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# OpenJamboree release builds: the setup program's build output, staged releases, and a player's built game
+launcher/app/bin/
+launcher/app/obj/
+/OpenJamboree.exe
+/OpenJamboree.old.exe
+/VERSION.txt
+dist/
+recompdata/

@@ -43,9 +43,10 @@ every commit, check each of these and update what the change affects:
   - section 7 **Playtest log** and **Owner manual checks**: everything seen in play, fixed or not, and the owner's
     verdicts when they come back;
   - section 8 **Next steps**: remove what is done, add what was found; sections 9/10 when coverage changes.
-- `CHANGELOG.txt`, OpenJamboree section at the top: one user-facing line per change.
-- `README.md` status table and controls, and `README.txt` controls/options, when what a player sees or presses changes.
-- `DEVELOPER_GUIDE.md` / `REGRESSION.md` when a workflow, tool or regression check changes.
+- `docs/CHANGELOG.txt`, OpenJamboree section at the top: one user-facing line per change.
+- `README.md` (status table, setup, controls, hotkeys, options) when what a player sees or presses changes. It is
+  the only readme; third-party licences go in `NOTICE.txt`.
+- `docs/DEVELOPER_GUIDE.md` / `docs/REGRESSION.md` when a workflow, tool or regression check changes.
 - This file when a rule changes.
 
 A PR description lists which docs it updated. At the end of each request, report what the docs now say has
@@ -57,17 +58,22 @@ changed, so the owner can see they're current.
 - The owner's dump next to the repo (`../exefs`, `../romfs`, `../control`): never copy, commit or upload it.
 - Nintendo data: the dump (`exefs/`, `romfs/`, control files), any Switch container/asset format, keys, firmware.
 - Anything made from the game: `games/` (built exe/dll, `*_build/` C code, `*_data/` with dump copy and saves),
-  shader caches, captures, screenshots, logs, `threads.txt`, `.hints`, `_work/` symbol caches and dumps.
+  shader caches, captures, screenshots, logs, `threads.txt`, `.hints`, and anything in `_work/`, which is local scratch and ignored as a whole.
 - Secrets: API tokens, credentials, `.env`, keys/certificates.
 - Personal data: the owner's email, Windows user name, local absolute paths. Scripts use paths relative to themselves.
 - Game code quoted in docs (function names/addresses as facts are fine; generated C or disassembly is not).
 
 ## Build and test
 
-- For an owner playtest update, run `_work/playtest-build.ps1` on the source checkout they want to test. It applies a
+- For an owner playtest update, run `tools/dev/playtest-build.ps1` on the source checkout they want to test. It applies a
   successful build when the game is closed and stages it when it is running. Use `-ApplyPending` after exit.
-  To build for an isolated test, use `python/python.exe _work/build.py <output>`.
-- Run with `_work/run.ps1 -Seconds N -Keys "t:vk,t:vk+vk@ms"`. Add `-ShotList "a,b" -Tag t` for specific F7
+  To build for an isolated test, use `deps/python/python.exe tools/dev/build.py <output>`.
+- Layout: `OpenJamboree.exe` and the docs at the top; `recompiler/` (switchrecomp.py, bin/ runtimes),
+  `runtime/`, `launcher/` (start screen source in `app/`, setup and release scripts), `tools/` (developer build and test
+  scripts in `tools/dev/`), `docs/`. Downloaded tools go in `deps/`, everything made for the player in `recompdata/`, and
+  test output, logs and the save library in `_work/`; none of the three is committed. Keep new files in
+  these folders rather than the top level.
+- Run with `tools/dev/run.ps1 -Seconds N -Keys "t:vk,t:vk+vk@ms"`. Add `-ShotList "a,b" -Tag t` for specific F7
   captures. Usually one to three screenshots cover a visual check. Path to a board with a save: see `docs/JAMBOREE_PORT.md`.
 - Test runs use background mode (the default in `run.ps1`, `SWR_BACKGROUND=1`): off-screen, never focused, muted,
   the owner's pad and keyboard ignored, so tests don't interrupt someone using the PC. Don't launch the game in the
@@ -77,6 +83,6 @@ changed, so the owner can see they're current.
   its own working saves and logs. Use a fresh shader cache for cold-load comparisons. See the developer guide.
 - Before finishing, record the result and retain only the screenshots or trace files needed for review or an open
   bug. Clear the generated artifacts from test replays created for the task once the needed evidence is saved.
-  Preview a completed replay with `_work/finish-replay.ps1 -Replay <name>`, then use `-Apply` to remove its captures
+  Preview a completed replay with `tools/dev/finish-replay.ps1 -Replay <name>`, then use `-Apply` to remove its captures
   and shader cache. Add `-Binaries` when the replay's executable and DLL copies can be discarded. Keep checkpoints,
   saves and logs. See the developer guide for the capture limits.

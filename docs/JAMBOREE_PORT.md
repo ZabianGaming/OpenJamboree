@@ -30,6 +30,7 @@ Last updated 2026-11-29. Keep this table current with every change (see `AGENTS.
 | Save dates | **fixed** (bug 6): parties were dated 12/31/1969 |
 | Mode list backdrop | not reproduced: the gray panel seen there is the game's own Offline Data dialog |
 | Reading the user's dump in place | works (`game_dump=`), nothing copied |
+| Start screen, setup from a `.nsp`/`.xci`, Recomp Launcher | `OpenJamboree.exe` (start screen: Play, Settings, Game files, Tools) and `recomplauncher.json` build the game from the player's own `.nsp`/`.xci` and `prod.keys`, or an unpacked folder (section 5). Windows release package only so far; Linux packaging and a real Recomp Launcher install are still to do |
 | Dialog boxes, text bubbles, dice counters | **fixed** (bug 7): they were clipped away. Coin change popups ("-5" when buying at the shop) show too |
 | Characters missing (Mario in character select and on the board) | **fixed** with bug 7: all previews render |
 | Title movie / attract cutscene choppy | **fixed** (bug 8): the video texture now updates every decoded picture |
@@ -43,11 +44,11 @@ Last updated 2026-11-29. Keep this table current with every change (see `AGENTS.
 | Audio | audren mixer runs (DSP-ADPCM voices, BFSTM streams); a stalled output device no longer freezes the game (bug 20). Not checked by ear |
 | Background test evidence | Explicit milestone screenshots, bounded automatic captures, and cleanup for finished replays (bug 23) |
 | In-game settings (F1) | **F1** opens one settings menu, drawn by the renderer inside the game window on Windows and Linux. It reopens on the tab used last, and Q/E, Tab, L/R or a click switch tabs. Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit (30, 60, 90, 120 or unlimited) and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
-| Local Windows playtest builds | `_work/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
-| Owner checks | M1-M10, M12, M15 and M17 pending. The owner confirmed M11 on the updated runtime (section 7) |
+| Local Windows playtest builds | `tools/dev/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
+| Owner checks | M1-M10, M12, M13, M15, M17 and M18 pending. The owner confirmed M11 on the updated runtime (section 7) |
 
 Fastest path to a board with a save (keys): + skips the intro, Q+E at the title, A through the plaza, then in the
-balloon pick Mario Party; ~2.5 min from launch. With `_work/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
+balloon pick Mario Party; ~2.5 min from launch. With `tools/dev/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
 26:0x51+0x45@500`, then `0x20` (A) every 3 s from 34 to 100 s, `104:0x28,108:0x5A,114:0x5A`, then A every 4 s.
 With a party in progress the menus are shorter: A every 3 s from 34 s resumes it (board at ~70 s) and keeps playing
 turns and minigames. Don't send + (Enter) on the board: it opens the pause menu. The path depends on the save, so
@@ -374,8 +375,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - `plat.c`: missing `#include <math.h>`; `svc_core.c`: `ipc_warn_once` used before its declaration.
 - `plat.c`: prebuilt `vp9/win/libvpx.a` calls `_setjmp`, which the UCRT import library no longer exports; a jump shim
   to `__intrinsic_setjmp`.
-- The GCC from `Install.bat` has no C++ compiler (the runtime needs it for `bcn/*.cpp`): `_work/get_gxx.py` adds
-  conda-forge `gxx_impl_win-64 16.2.0` (sha256-checked) to `gcc/`. This belongs in `tool/get_deps.py`.
+- The GCC from `Install.bat` had no C++ compiler (the runtime needs it for `bcn/*.cpp`): `tools/get_deps.py gxx` now adds
+  conda-forge `gxx_impl_win-64 16.2.0` (sha256-checked) to `deps/gcc/`. This belongs in `tools/get_deps.py`.
 - The rebuilt runtime is ~5 MB; the shipped one was ~20 MB because it also had the optional `renderer=vulkan/eden`
   libraries, whose prebuilt archives aren't in this package. `renderer=opengl` (default) is what's used.
 
@@ -404,7 +405,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   also kept shader caches and full copies of the locally built code DLL.
 - The runner takes screenshots only at requested milestones. Automatic screenshot schedules share a
   per-launch budget. Background frame traces keep draw data and omit images by default.
-- Use `_work/finish-replay.ps1` to review and clear captures, caches and optional binary copies from
+- Use `tools/dev/finish-replay.ps1` to review and clear captures, caches and optional binary copies from
   a completed replay. The original checkpoints, run saves and logs stay available.
 - The save-library replay helper supports sharing binaries from one immutable build snapshot. Each
   replay still gets its own working save, configuration and hints.
@@ -596,7 +597,25 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 
 ## 3. Features added
 
-- `_work/playtest-build.ps1` builds the current Windows OpenGL checkout and updates `games/Recomp.exe` only
+- Hotkeys tab in the F1 menu (`settings_ui.c`): the function key actions (screenshot, FPS limit, trace, record,
+  full resolution capture, fast-forward, normal speed, Pro Controller / one Joy-Con, fullscreen), each with its key.
+  Enter or A waits for a new key (Esc cancels, Backspace leaves it unbound), Left / Right step through the keys, and a
+  key already used by another action swaps with the old one. Bindable: F2 to F12, Insert, Delete, Home, End, Page
+  Up, Page Down, Pause, Scroll Lock (none of them game keys). F1 stays the menu's key. Saved as `key_*` under
+  `[Hotkeys]` in the ini. Both backends map their key codes to `HK_*` and run `hk_action()`; the X11 backend also
+  gained the one Joy-Con key. New action: normal speed (F10), `swr_speed_normal()` in `main.c`.
+- The OpenJamboree logo (`docs/art/logo-512.png`) is the start screen's mark and the icon of `OpenJamboree.exe`
+  (`launcher/app/icon.ico`) and of the game: `recompiler/switchrecomp.py` compiles `runtime/icon/openjamboree.ico` into the
+  Windows runtime as icon resource 1 with `windres`, which the win32 backend already loads for its window, so
+  `Jamboree.exe` shows it in Explorer, on its window and on the taskbar.
+- `OpenJamboree.exe` start screen (`launcher/app`, laid out like mkw-recomp's launcher): Play, the controller,
+  Settings (the main `.ini` options in three tabs), Game files (pick the `.nsp`/`.xci` or folder and `prod.keys`, then
+  Set up or Build again with progress and details), Tools (back up saves, open the saves, game folder and log, desktop
+  shortcut, update check, report a problem) and Quit. A newer GitHub release is offered at the upper right, the game
+  files' state at the lower left. Mouse, keyboard (arrows, Enter, Esc, Q/E, F11) and XInput controller (D-pad, A, B,
+  LB/RB). `--play` starts the game without it. A checkout is an install: `launcher/build_launcher.ps1` puts the exe in
+  the project folder and the game goes in `recompdata/`.
+- `tools/dev/playtest-build.ps1` builds the current Windows OpenGL checkout and updates `recompdata/game/Jamboree.exe` only
   after a successful compile. It stages the executable if the game is in use and keeps one rollback copy.
   Use `-ApplyPending` after closing the game. The developer guide describes the separate bundled launcher update.
 - Shader inputs file (`shader_cache/shader_inputs_v1.bin`, bug 29): every new Maxwell shader's translation
@@ -713,32 +732,40 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 Tools in `_work/`: `run.ps1` launches in the background unless `-Foreground` is given. It posts keys to the game
 window with `Q+E` chords and `vk@ms` holds, uses the runtime's F7 capture for screenshots, and requests a normal exit
 when time is up. It refuses to start while Recomp is running. Use `-GameDir` for a separate test install that links
-the dump in place and uses its own save directory. Other tools include `fn.sh` (print the generated C of one function), `dynsym.py`
-(symbolize `SWR_TRACE_DYN` output), `build.py`
-(rebuild the runtime, ~30 s), `stackdump.c` + `resolve.py` (every host thread's stack, symbolized), `glcompile.c`
-(compile one GLSL file on the real driver and time it), `syms.py` (search the dump's symbol tables), `thr.py`
-(symbolize `threads.txt`), `get_gxx.py`.
+the dump in place and uses its own save directory. Other tools in `tools/dev/`: `build.py` (rebuild the runtime, ~30 s), `tools_sym.py` (symbolize trace addresses) and
+`replay.c` (replay one captured draw). The one-off helpers used for earlier bugs (`fn.sh`, `dynsym.py`, `stackdump.c`,
+`resolve.py`, `glcompile.c`, `syms.py`, `thr.py`) are in the git history before the move to `tools/dev`.
 
 ## 5. What the finished product is
 
 A Windows build that plays Jamboree from the user's own dump, without shipping anything of Nintendo's.
 
 What the user does:
-1. Dumps their own copy of the game and the 1.1.0 update on their own Switch, extracts `exefs/` and `romfs/` with
-   their own keys (hactool), as in `README.txt`.
-2. Runs the package's tool once: it recompiles `exefs/` into `<Game>_code.dll` on their PC (GCC, a few minutes) and
-   links their dump folder (`--link`, nothing copied).
-3. Starts the game. Settings in `<Game>.ini`; saves in `<Game>_data/save/`.
+1. Dumps their own copy of the game (the base game; its code reads 1.1.0, title version 0) and `prod.keys` on their
+   own Switch.
+2. Unzips the release and runs `OpenJamboree.exe` (Game files on its start screen), or installs it from the Recomp
+   Launcher. Either one runs
+   `launcher/prepare.py`: it checks the `.nsp`/`.xci` with the keys in seconds, fetches GCC once, unpacks `exefs/` and
+   `romfs/` into `recompdata/dump`, checks `exefs/main` against the supported code, and recompiles into
+   `recompdata/game` (`--link`: the game reads the unpacked folder). An unpacked folder is used where it is.
+3. Presses Play. Settings on the start screen or in `recompdata/game/Jamboree.ini`; saves in
+   `recompdata/game/Jamboree_data/save/`.
+
+Game version: the player's base `.nsp` unpacked to the same 1,539 RomFS files and byte-identical `exefs` as the
+dump this port was made from (2026-11-29). Updates change `exefs/main`, so `prepare.py` refuses other code with a
+message to leave the update out. The Fulixts/OpenJamboree fork targets the 2.3.0 update instead; supporting a newer
+update means rechecking this port's version-specific fixes (bug 22's build-ID hooks among them) against its code.
 
 What the distributed package contains (no game data, no game code):
 
 | Ship | Why |
 | --- | --- |
-| `SwitchRecomp.exe` (tool), `switchrecomp.py`, `a64.py`, `codegen.py`, `nxloader.py`, `brt.py`, `tools_sym.py` | the recompiler that turns the user's own exefs into a DLL locally |
-| `bin/runtime_win64_win32.exe` | the runtime (OS services, GPU → OpenGL, audio, video) with the fixes above |
-| `runtime/` source, `LICENSE.txt`, `NOTICE.txt`, `README*`, `CHANGELOG.txt` | AGPL v3 requires the source; NOTICE requires the MZ Labs credit and startup screen |
-| `Install.bat`, `tool/get_deps.py` | downloads Python and GCC (+ g++) on the user's PC, hash-checked |
-| `tcc/` | small compiler fallback (LGPL) |
+| `recompiler/` (`switchrecomp.py`, `a64.py`, `codegen.py`, `nxloader.py`) | the recompiler that turns the user's own exefs into a DLL locally |
+| `recompiler/bin/runtime_win64_win32.exe` | the runtime (OS services, GPU → OpenGL, audio, video) with the fixes above |
+| `runtime/` source, `LICENSE.txt`, `NOTICE.txt`, `README.md`, `docs/CHANGELOG.txt` | AGPL v3 requires the source; NOTICE requires the MZ Labs credit and startup screen |
+| `recompiler/Install.bat`, `tools/get_deps.py` | downloads Python and GCC (+ g++) on the user's PC, hash-checked |
+| `OpenJamboree.exe`, `launcher/`, `recomplauncher.json`, `python/` (embedded) | the start screen and the Recomp Launcher's setup step; reads the player's `.nsp`/`.xci` with their keys (LibHac) |
+| `deps/tcc/` | small compiler fallback (LGPL) |
 | `docs/JAMBOREE_PORT.md` | this file |
 
 Never shipped (each one is Nintendo's work or derived from it):
@@ -746,19 +773,19 @@ Never shipped (each one is Nintendo's work or derived from it):
 | Do not ship | What it is |
 | --- | --- |
 | `Recomp/exefs/`, `Recomp/romfs/`, `Recomp/control*` | the dump itself (code, 5.4 GB of assets, icon) |
-| `games/Recomp_data/` | a copy of the dump, plus the user's saves |
-| `games/Recomp_code.dll`, `games/Recomp_build/` | the game's code translated to C and compiled: a derivative of the game's code |
+| `recompdata/` (`dump/`, `game/`), `games/` | the unpacked dump, the built game, the user's saves |
+| `*_code.dll`, `*_build/` | the game's code translated to C and compiled: a derivative of the game's code |
 | `games/shader_cache/`, `games/captures/`, `games/*.log`, `threads.txt`, dumped `shader_*.glsl` | the game's shaders, frame dumps, logs |
-| `games/Recomp.hints` | addresses inside the game's code (generated per user) |
+| `*.hints` | addresses inside the game's code (generated per user) |
 | Nintendo fonts, keys, firmware | never needed: the runtime has its own font fallback |
 
 Rule: everything the game needs is read from the user's own dump at build or run time. A release must pass a check
-that no file in it came out of the dump (`.gitignore` here already excludes `games/`, `gcc/`, `python/`).
+that no file in it came out of the dump (`.gitignore` here already excludes `recompdata/`, `games/`, `deps/`).
 
 ## 6. Files needed at run time (per user install)
 
 ```
-<Game>.exe                 runtime (copy of bin/runtime_win64_win32.exe)
+<Game>.exe                 runtime (copy of recompiler/bin/runtime_win64_win32.exe)
 <Game>_code.dll            built locally from the user's exefs
 <Game>.ini                 options; [Game] game_dump= points at the user's dump
 <dump>/exefs/main, main.npdm, rtld, sdk, subsdk0           user's dump (read in place)
@@ -776,6 +803,14 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-29 | Start screen Settings arrows (owner) | Clicking the left arrow of a value raised it: the click split was the middle of the value box, but the value is right-aligned, so the arrow sat right of the split. The split is now the middle of the drawn value. The Graphics tab rendered as before off-screen. | fixed, owner to confirm |
+| 2026-11-29 | Leftovers removed (background) | `tools/nxshader` (the Vulkan renderer's shader translator; that renderer is not in this repo), the old GUI's `SwitchRecomp.ini`, `brt.py` and the two handoff notes (their open points are in section 8) left the repo. `replay.c` and `tools_sym.py` moved to `tools/dev/`. `get_gxx.py` became `tools/get_deps.py gxx`, which `recompiler/Install.bat` runs, so building from source is Install.bat then `build_runtime.bat`. `get_deps.py gxx` found G++ already in `deps/gcc`, and `build_runtime.bat` built the runtime with its icon. | works |
+| 2026-11-29 | Developer scripts to tools/dev (background) | `run.ps1`, `playtest-build.ps1`, `build.py`, `get_gxx.py`, `finish-replay.ps1` and the save library's `prepare.ps1` (now `prepare-replay.ps1`) moved to `tools/dev/`, pointing at the project folder and at `_work/` for their output and the save library. Eight one-off debugging scripts left git. `_work/` is ignored as a whole. `tools/dev/build.py` built a runtime and `tools/dev/run.ps1` ran the game in background mode with its screenshot in `_work/shots`. | works |
+| 2026-11-29 | One readme (docs only) | `README.txt` merged into `README.md` (setup, controls, hotkeys, options, troubleshooting, recompiling by hand); its third-party licence list moved to `NOTICE.txt`; `CHANGELOG.txt` moved to `docs/`. The runtime's "no game dump" message now points to README.md. | done |
+| 2026-11-29 | Hotkeys tab and normal speed key (background) | In Party Plaza, F8 set 2x and F10 1x. In the F1 menu, E opened the Hotkeys tab; Down to Normal speed, Enter, then Insert set it to Insert (`key_normal_speed=Insert` in the ini). After closing the menu, F8 set 2x and Insert set 1x. Window dumps of the Hotkeys and Controls tabs showed every row, the help line and the pointer to the Hotkeys tab. The owner's ini was restored afterwards. The Windows runtime built with the icon again. Linux was not built. | works on Windows |
+| 2026-11-29 | Project folder reorganised (background) | Top level down to `OpenJamboree.exe`, the readmes, licence, notice, changelog, the Recomp Launcher manifest and the agent rules, plus `deps/`, `docs/`, `launcher/` (start screen source in `app/`), `recompdata/`, `recompiler/` (with `bin/`), `runtime/`, `tools/` (the old `tool/` folded in) and `_work/`. GCC was fetched again into `deps/gcc` (its install path is built into it), Python, TCC and SDL3 moved there. From the new layout the runtime and the start screen built, `OpenJamboree.exe prepare` rebuilt the game from the owner's dump in 15 minutes, the game held 58 FPS in background mode, and a staged release had the same folders with `deps/python` and `recompiler/bin`. | works |
+| 2026-11-29 | Start screen and the project folder as the install (background) | `OpenJamboree.exe` in the project folder built the game from the owner's dump folder into `recompdata/game` in 17 minutes, with the owner's `.ini`, saves and shader cache carried over from the old `games/` install. `OpenJamboree.exe --play` started `Jamboree.exe`, which compiled none of the 241 cached shaders again, held 46 to 48 FPS at the owner's 150% scale in background mode, and wrote to the carried-over save. Each page was drawn off-screen with `OPENJAMBOREE_SHOT` and checked. The old `games/` folder (11.5 GB, with a dump copy) and 15.4 GB of finished test snapshots in `_work` were removed; the original saves are in `recompdata/backups`. | works. The start screen by hand needs the owner (M18) |
+| 2026-11-29 | Setup from the owner's base `.nsp` (staged release, background) | `make_release.ps1 -Stage` staged a 105 MB package. `OpenJamboreeSetup.exe prepare` checked the copy (0100965017338000 v0 Application), fetched GCC, unpacked 5.3 GB in about 35 s and recompiled 554 files: `progress 1.000 Ready` after 14 minutes. The unpacked folder matched the existing dump file for file. The built game booted in background mode and held 60 FPS. A second run printed `Already built` in 1 s. Another game's `.nsp`, a bad key file, no game and a folder without `exefs/main` each stopped with a plain reason. The Linux command-line build compiles. | works. The setup window and a Recomp Launcher install still need the owner (M18) |
 | 2026-11-29 | Owner playtest, FPS limit | Dropping the limit from 60 to 30 halved the frame rate, but the FPS counter still read 60. Asked for 30, 60, 90, 120 and unlimited as the limit steps. | fixed (bug 30), menu steps added |
 | 2026-11-29 | Roll 'em Raceway, FPS limit steps (background test) | Right and Left on FPS limit logged 30, 60, 90, 120 and unlimited, and a second Right stayed on unlimited. The counter read 61, 30, 90, 64 and 96 FPS at those limits. In this background run 120 averaged 64 and uncapped about 96, so this PC didn't reach 120. Paired uncapped and 60 FPS replays advanced the intro at the same speed. | works. 120 didn't reach its cap in background mode |
 | 2026-11-28 | Roll 'em Raceway, F1 as the only menu key (background test) | F2 did nothing. F1 opened the menu on Controls, Tab switched to Graphics, F1 closed it, and F1 reopened it on Graphics (window dump checked). Esc closed it with the game running. | works |
@@ -846,11 +881,11 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M17 | F1 settings menu | In fullscreen, press F1. Does it stay in fullscreen? Change mouse sensitivity and the right stick source and check them in the game. Switch tabs with Q/E, Tab, L/R and a click. Close and reopen: does it come back on the same tab? | pending |
 | M15 | Texture filtering and FPS counter (F1, Graphics tab) | Set Texture filtering to 16x and compare floors and roads at an angle with Game default. Turn on the FPS counter: is it readable in the top-left corner, and do the values match how smooth the game feels? Step the FPS limit through 30, 60, 90, 120 and unlimited: does the counter follow each one (30 should read 30), and does the game keep its normal speed at 90 and above? | pending |
 | M13 | First load after a shader cache reset | After the next playtest update, start a new Roll 'em Raceway party and hover new characters. Is there a freeze, and how long do black areas last? | pending |
+| M19 | Hotkeys tab (F1) | Open F1, go to Hotkeys, change a key with Enter and with Left / Right, and with a controller (A, then a key). Does the new key work after closing the menu and after restarting the game? Is the swap clear when you pick a key another action uses? | pending |
+| M18 | Start screen and Recomp Launcher | Run `OpenJamboree.exe` in the project folder: does Play start the game with your saves? Try Settings (change a value, check it in game), Tools (back up saves, shortcut) and Game files (Build again shows progress), with the mouse, keys and a controller. F11 toggles fullscreen. Then add the release to the Recomp Launcher from a folder (Developer tools): does Easy Setup ask for the game and keys, build, and play? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
-
-Start with the [playtest triage handoff](handoff/playtest-triage.md).
 
 1. Owner check M13 on the cold-cache fix (bug 29). Then recheck the older first-entry gaps on the other boards
    (section 9) and the Galleria `bd05` stall with the fix. Compare Raceway with the volcano board in both launch orders.
@@ -859,7 +894,7 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
    NVIDIA's first in-process binary load (20-700 ms with a cold driver cache) is the remaining first-load stall.
    Shaders never seen on the machine would need precompiling from the dump's own shader archives (option B in bug 29).
 3. Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
-4. Record the results of owner checks M1-M10, M12, M13, M15 and M17 in the playtest log (section 7).
+4. Record the results of owner checks M1-M10, M12, M13, M15, M17 and M18 in the playtest log (section 7).
    Run the F1 settings menu on Linux (X11) once, since it has only been compile-checked there.
 5. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
 6. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
@@ -867,10 +902,24 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
    game's own fade or a rendering bug.
 8. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
 9. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
-10. Packaging: fold `get_gxx.py` into `tool/get_deps.py`, make `--link` the tool's default, and a release check that
-   no file in the package came from the dump. `CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-11. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
-    turn and in an active minigame. See `docs/handoff/fast-forward.md`.
+10. Packaging: make `--link` the tool's default, and a release check that no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
+11. Release: tag a first GitHub release with `launcher/make_release.ps1`, then submit it to the Recomp Launcher catalog
+    (recomplauncher.com/submit). Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
+    as a `.tar.xz` and an AppImage.
+14. Game updates (after 1.0, decided 2026-11-30): multi-version setup aimed at 2.4.0, the only update a Switch can
+    still download. Setup takes an optional update file (the unpacking is already in `launcher/app/Dump.cs`), knows
+    each version's `exefs/main` fingerprint, and keeps saves apart or backed up when the version changes. The board
+    button hook in `runtime/kernel.c` is pinned to 1.1.0's addresses and needs them found again per version. 2.3.0
+    (the Fulixts fork's target, setup-only support there, no runtime fixes of its own) can follow with its fingerprint
+    `c84556140322...` once someone with a 2.3.0 dump tests it.
+12. Launcher updates from GitHub Releases. The start screen already reads the repo's latest release
+    (`api.github.com/repos/ZabianGaming/OpenJamboree/releases/latest`) at start and from Tools, and offers a newer one
+    with a link to its page. Still to do: download the release's Windows zip in the start screen, check it against
+    GitHub's SHA-256, replace the release files beside `OpenJamboree.exe` (keeping `recompdata/`), keep the previous
+    version for an undo, and restart; then run the game files' rebuild only if the build needs it. Test it against a
+    real first release and a pre-release. Skip it when `RECOMPLAUNCHER=1` (the launcher updates the game itself).
+13. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
+    turn and in an active minigame (F8 cycles 1x, 2x, 4x; `SWR_SPEED` in section 4 starts at a speed).
 
 ## 9. Board coverage
 

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "OpenJamboree",
+  "repo": "ZabianGaming/OpenJamboree",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your Super Mario Party Jamboree (title 0100965017338000, the base game without its update): the .nsp or .xci dumped from your own Switch, or a folder with its exefs and romfs",
+      "formats": [
+        { "type": "folder" },
+        { "type": "file", "extensions": ["nsp", "xci"], "requires": ["keys"] }
+      ]
+    },
+    {
+      "id": "keys",
+      "role": "key",
+      "label": "Your prod.keys, dumped from your own Switch",
+      "shared": "switch.prod-keys"
+    }
+  ],
+  "prepare": {
+    "program": ["OpenJamboree.exe", "OpenJamboree"],
+    "args": ["prepare", "--game={input:game}", "--keys={input:keys}", "--data={data}"],
+    "label": "Building the game from your copy (10 to 30 minutes the first time)",
+    "done": ["{data}/game/openjamboree_build.json"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["recompdata/game/Jamboree.exe", "recompdata/game/Jamboree"]
+  },
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "logs": [{ "path": "{data}/game" }],
+    "saves": [{ "path": "{data}/game/Jamboree_data/save" }]
+  },
+  "saves": ["{data}/game/Jamboree_data/save", "{data}/game/Jamboree.ini"],
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Where your saves are kept.", "open": "saves" },
+    { "id": "game", "label": "Game folder", "help": "The built game, with its .ini and log.", "open": "game" }
+  ]
+}

@@ -1,14 +1,17 @@
+<p align="center"><img src="docs/art/logo-512.png" alt="OpenJamboree logo" width="160"></p>
+
 # OpenJamboree
 
 An unofficial native PC port of **Super Mario Party Jamboree** (Nintendo Switch, v1.1.0) made by static
 recompilation. The game's ARM64 code is translated to C and compiled into a Windows module on your own PC; a runtime
-provides the Switch OS services, the GPU (as OpenGL), audio and video.
+provides the Switch OS services, the GPU (as OpenGL), audio and video. The game's data (models, textures, music) is
+not compiled: the game reads it as it is from your dump.
 
 **You need your own dump of the game.** This repository contains no game code, assets, keys or firmware, and it never
 downloads any. Everything the game needs is read from your dump at build time and run time, and the dump is never
 copied into or merged with the project.
 
-Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [`NOTICE.txt`](NOTICE.txt).
+Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [Credits and licence](#credits-and-licence).
 
 ## Status
 
@@ -19,59 +22,192 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [`
 | Menus, Party Plaza hub, tutorial, balloon tour, mode list | works |
 | Boards | all seven load and play their first turn; Mega Wiggler's Tree Party plays further (minigame and back, autosave), 55-60 FPS. Full 10-turn parties not played through yet |
 | Minigames | 107 of 112 played to the results in Minigame Bay (the other 5 are locked on the test save) |
-| Fast-forward | F8 cycles 1x, 2x and 4x on OpenGL. Actual speed depends on the scene and hardware |
+| Fast-forward | F8 cycles 1x, 2x and 4x on OpenGL, F10 goes back to 1x. Actual speed depends on the scene and hardware |
+| Hotkeys | the F1 menu's Hotkeys tab lists the function keys and changes them (also `[Hotkeys]` in `Jamboree.ini`) |
 | Motion minigames | play as one Joy-Con: press F9, then the right stick (IJKL) tilts and O shakes |
 | Dialogs, text, dice counters, character previews | render (they were clipped away before) |
 | Party Plaza flyover | continuous paving and softer fountain highlights on Windows OpenGL |
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
 | Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows OpenGL, including the board turn menu and balloon destination selector |
-| Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; full parties and board events still to test (see the playtest log in the port notes) |
+| Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; full parties and board events still to test (see the playtest log in the port notes) |
 
-Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT.md`](docs/JAMBOREE_PORT.md).
+Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT.md`](docs/JAMBOREE_PORT.md). Changes
+by release: [`docs/CHANGELOG.txt`](docs/CHANGELOG.txt).
 
 ## What you need
 
-- Windows 10/11 x64, a GPU with OpenGL 4.6 (tested on an NVIDIA RTX 4060 Ti).
-- Your own Super Mario Party Jamboree with the 1.1.0 update, dumped from your own Switch, with `exefs/` and `romfs/`
-  extracted using your own keys.
+- Windows 10/11 x64 and a GPU with OpenGL 4.3 or newer, 4.6 recommended (tested on an NVIDIA RTX 4060 Ti). Keep the
+  graphics driver up to date. About 15 GB free.
+- Your own Super Mario Party Jamboree, dumped from your own Switch: the base game as a `.nsp` or `.xci` together with
+  your `prod.keys`, or an unpacked folder with `exefs/` and `romfs/`. The port is made for the game as sold (its code
+  reads 1.1.0, title version 0). Leave updates out: their code is different and isn't supported yet.
 
 ## Setup
 
-1. Run `Install.bat` once. It downloads Python and GCC (hash-checked) into this folder. Then run
-   `python\python.exe _work\get_gxx.py` to add the C++ compiler the runtime needs, and build the runtime with
-   `python\python.exe switchrecomp.py --build-runtime`.
-2. Recompile your dump without copying it: `python switchrecomp.py <path to your dump> --link`. This builds
-   `games/<Game>.exe` and `games/<Game>_code.dll` on your PC and writes `game_dump=` into `games/<Game>.ini`.
-3. Start `games/<Game>.exe`. If it can't find the dump it asks for the folder and checks that it's the right game.
+**Release package (recommended).** Unzip `OpenJamboree-v<version>-Windows-x64.zip` and run `OpenJamboree.exe`. Its
+start screen has **Play**, **Settings**, **Game files** and **Tools**, and works with the mouse, the keyboard or a
+controller. The first time, **Set up the game** opens Game files: pick your game file and `prod.keys` (it finds
+`prod.keys` where Ryujinx and the yuzu family keep it, and offers a Jamboree `.nsp`/`.xci` it finds in your usual
+folders), then press **Set up**. It checks the copy in seconds, fetches GCC once (hash-checked), unpacks the game with
+your keys and recompiles it (10 to 30 minutes the first time). After that, **Play** starts the game.
 
-Saves go to `games/<Game>_data/save/`. Controls and options: [`README.txt`](README.txt) (F1 in game opens the settings menu: control options, the key list, and resolution and graphics settings that apply while playing).
-Keyboard: arrows = D-pad, WASD = left stick, IJKL = right stick, U/O = stick clicks, X/Space = A, Z = B, C = X, V = Y,
-Q = L, E = R, Enter = +, Backspace = -. F9 switches player 1 between a Pro Controller and one Joy-Con (motion games).
-A confirms the selected Dice Block or balloon destination, X opens Look Around, and Y opens Board.
-The keyboard equivalents are X/Space, C, and V. Press a button or move a stick to switch the active controller.
-`pad_buttons=1` forces Switch positions on any controller. Install.bat supplies SDL3 for native controller detection.
-F5 traces a frame, F6 records video, F7 captures a full-resolution PNG, and F8 changes play speed on OpenGL.
-The window title shows the speed target. Starting a recording returns it to 1x.
-Hold Esc for 1.5 s to quit (a tap does nothing).
+- **Settings**: fullscreen, console mode, language, resolution scale, texture filtering, shadows, the FPS limit and
+  counter, the mouse and the button layout, saved to the game's `.ini` (most also change in game with F1).
+- **Tools**: back up your saves, open the saves, game and log, create a desktop shortcut, check for updates, report a
+  problem. A newer release is also offered at the top right of the start screen.
+- Everything goes into `recompdata/` next to `OpenJamboree.exe`: the unpacked game in `dump/`, and the built game
+  (`game/Jamboree.exe`) with its `.ini`, saves (`game/Jamboree_data/save/`), captures and caches in `game/`.
+  `OpenJamboree.exe --play` starts the game without the start screen.
+- **Keep your dump.** The game reads its data from it every time it runs. If you picked a folder, leave it where it
+  is; if you picked a `.nsp`/`.xci`, the game uses the copy unpacked into `recompdata/dump/` (keep the file as a
+  backup anyway).
 
-If the F1 Controls tab lists F8 as a screenshot shortcut, the game is launching an older runtime. Update the game executable
-with the rebuilt runtime as described in the [developer guide](DEVELOPER_GUIDE.md#2-building).
+**Recomp Launcher.** The release carries [`recomplauncher.json`](recomplauncher.json): the launcher asks for the game
+file (or folder) and your shared `prod.keys`, runs the same build as its setup step and plays the result. Keys and
+the game stay on your PC.
+
+## Controls
+
+**Controllers.** Xbox and Nintendo Switch Pro Controllers work; setup supplies SDL3 for native controller detection.
+Button prompts follow the active controller on OpenGL: press a button or move a stick to switch. A confirms the
+selected Dice Block or balloon destination, X opens Look Around and Y opens Board. `pad_buttons=1` in the `.ini`
+forces Switch positions on any controller.
+
+**Keyboard.**
+
+| Switch | Keys |
+| --- | --- |
+| D-pad | arrows |
+| Left stick / right stick | W A S D / I J K L (or the mouse, see F1) |
+| A, B, X, Y | X or Space, Z, C, V (C opens Look Around, V opens Board) |
+| L, R, ZL, ZR | Q, E, 1, 3 |
+| +, - | Enter, Backspace |
+| Stick clicks | U, O |
+
+**F1** opens the settings menu in game, with three tabs (Q / E or Tab switch them): **Controls** (mouse, audio, the
+key list), **Hotkeys** and **Graphics** (resolution, texture filtering, FPS limit and counter, shadows). It works with
+the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap does nothing).
+
+**Hotkeys.** The defaults:
+
+| Key | Action |
+| --- | --- |
+| F3 | screenshot |
+| F4 | FPS limit on / off (60 or unlimited) |
+| F5 | diagnostic trace (to `captures/`, for bug reports) |
+| F6 | record an `.mp4` video (Windows) |
+| F7 | full-resolution PNG |
+| F8 | fast-forward: 1x, 2x, 4x (OpenGL) |
+| F9 | player 1: Pro Controller / one Joy-Con (motion minigames: the right stick tilts, O shakes; saved as `single_joycon=`) |
+| F10 | back to normal speed (1x) |
+| F11 or Alt+Enter | fullscreen |
+
+To change one, open the **Hotkeys** tab, select the action and press Enter (or A) and then the new key, or step with
+Left / Right. Allowed keys: F2 to F12, Insert, Delete, Home, End, Page Up, Page Down, Pause and Scroll Lock. A key
+already in use swaps with the old one. They're saved as `key_*=` under `[Hotkeys]` in the `.ini`. F1 always opens the
+menu.
+
+Fast-forward: the window title shows the target speed; the actual speed depends on the scene and your hardware, and
+higher speeds raise the live audio pitch. The game starts at 1x. Starting a recording returns it to 1x and holds it
+there until the recording stops.
+
+## Options
+
+`recompdata/game/Jamboree.ini` is rewritten on every start with all the available keys and their help. Most options
+apply while the game runs; docked, language, fullscreen and frame generation apply on restart. The ones you're most
+likely to want:
+
+| Option | Meaning |
+| --- | --- |
+| `docked=0` | 1 = TV mode (1080p), 0 = handheld (720p) |
+| `language=1` | game language (the `.ini` lists the numbers) |
+| `resolution=1` | internal 3D resolution scale, 0.25 to 4 (also F1) |
+| `fps_limit=1` | 1 or 60 = 60 FPS like the console, 30, 90 or 120 = other caps, 0 = unlimited (also F1) |
+| `shadows=1` | 0 skips shadow maps (faster on weak GPUs) |
+| `anisotropic_filtering=0` | 0 = the game's setting, 2 / 4 / 8 / 16 = sharper textures at an angle (also F1) |
+| `show_fps=0` | 1 = FPS counter in the top-left corner (also F1) |
+| `pad_buttons=0` | 1 = Switch button positions on any controller |
+| `key_*` | the hotkeys (see above) |
+| `lsfg=1` | frame generation with your own copy of Lossless Scaling (its `Lossless.dll` is read at run time, never included or copied) |
+| `log=1` | 2 = log everything (for bug reports) |
+
+## If something goes wrong
+
+- Send `recompdata/game/Jamboree.log` (**Tools > Open the game's log** on the start screen). The F5 trace goes to
+  `recompdata/game/captures/`, and `performance.txt` summarizes slow frames.
+- If the F1 menu has no Hotkeys tab, the game is running an older runtime: build the game again from **Game files**.
+- The game can't find its data: the dump was moved or deleted. Pick it again in **Game files** and press **Build
+  again**.
+
+## Developers
+
+**From source.**
+
+1. Run `recompiler\Install.bat` once. It downloads Python, GCC with its C++ compiler and SDL3 (hash-checked) into
+   `deps\`. Then build the runtime with `recompiler\build_runtime.bat`.
+2. Build the start screen into this folder with `launcher\build_launcher.ps1` (needs the .NET 10 SDK).
+3. Run `OpenJamboree.exe` and set up the game from Game files, the same as a release. A checkout works as a release:
+   everything goes into `recompdata/`.
+
+The [developer guide](docs/DEVELOPER_GUIDE.md) covers building, the code layout, logs and traces, and
+[`docs/REGRESSION.md`](docs/REGRESSION.md) the checks before a release.
+
+**Recompiling by hand.** The recompiler (SwitchRecomp) works on any folder with `exefs/` and `romfs/`, for example
+one extracted with hactool and your own keys:
+
+```
+hactool -k prod.keys --exefsdir=exefs --romfsdir=romfs game.nca
+deps\python\python.exe recompiler\switchrecomp.py C:\path\to\game -o MyGame
+```
+
+Options: `--native` (optimize for your CPU), `-O 3`, `--jobs N`, `--cc tcc` (TCC compiles in seconds, the game runs
+slower; GCC is the default when `deps\gcc` exists). A big game takes several minutes with GCC the first time; later
+runs reuse what didn't change. The output is `MyGame.exe` (the runtime), `MyGame_code.dll` (the game code as
+x86-64), `MyGame_data\` (saves and the game's title and icon) and `MyGame.ini`. The exe and the dll have to come from
+the same game version.
 
 ## Never commit or share
 
 The `.gitignore` blocks these, but check `git status` before every push:
 
 - the dump (`exefs/`, `romfs/`, `control.nacp`, any `.nsp/.xci/.nca/.nso/.nro`), keys, firmware
-- anything under `games/`: the built game, `*_code.dll`, `*_build/` (the game's code as C), `*_data/`, saves
-- shader caches, captures, screenshots, logs, `threads.txt`, `.hints`, the `_work/` symbol caches
+- anything under `recompdata/` or `games/`: the built game, `*_code.dll`, `*_build/` (the game's code as C), `*_data/`, saves
+- shader caches, captures, screenshots, logs, `threads.txt`, `.hints`, anything in `_work/` (it is ignored as a whole)
 - tokens or credentials of any kind
+
+## What's in this folder
+
+| | |
+| --- | --- |
+| `OpenJamboree.exe` | the start screen: Play, Settings, Game files, Tools |
+| `recompdata/` | everything made for you: the unpacked game, the built game (`game/Jamboree.exe`), saves, settings, backups |
+| `docs/` | the changelog, port notes, the developer guide, regression checks, the logo |
+| `launcher/` | the start screen's source (`app/`) and the setup, build and release scripts |
+| `recompiler/` | the recompiler (SwitchRecomp) and the runtime it puts in each game (`bin/`) |
+| `runtime/` | the runtime's source |
+| `tools/` | `get_deps.py` (the pinned, hash-checked downloads) and `dev/`: the developer build and test scripts (`run.ps1`, `playtest-build.ps1`, `build.py`, replays, `replay.c`, `tools_sym.py`) |
+| `deps/` | downloaded tools: GCC, Python, SDL3 (not in git) |
+| `_work/` | local scratch for test output, logs and the save library (not in git) |
+| `LICENSE.txt`, `NOTICE.txt` | the AGPL v3, and its additional terms, credits and third-party licences |
+| `recomplauncher.json` | the Recomp Launcher manifest |
 
 ## Credits and licence
 
-- SwitchRecomp by MZ Labs: recompiler, runtime and tools, AGPL v3 with the additional terms in `NOTICE.txt`. The
-  SwitchRECOMP startup screen and notice stay as they are.
-- Third-party components keep their own licences (listed in `README.txt` and next to each component).
+- SwitchRecomp by MZ Labs: recompiler, runtime and tools, under the GNU AGPL v3 ([`LICENSE.txt`](LICENSE.txt)) with
+  the additional terms in [`NOTICE.txt`](NOTICE.txt). Free to use, modify and share; any copy, fork or derived work
+  has to stay under the same licence, publish its source, credit "SwitchRecomp by MZ Labs", keep `NOTICE.txt` and keep
+  the SwitchRECOMP startup screen (logo and copyright notice) that every recompiled game shows when it starts.
+- Fixes from the SwitchRecomp fork by Mythrax-ZS (Apache 2.0, those parts keep that notice): GPU memory mapping and
+  nvdrv limits, atomic loads and stores with real acquire/release ordering, IPC and file system bounds checks, save
+  data types and SIMD rounding.
+- The `OpenJamboree.exe` start screen is based on the launcher of [mkw-recomp](https://github.com/adriadam10/mkw-recomp)
+  by adriadam10 (MIT): its layout and pages are the model for ours, rewritten in C#. The start screen links to it too.
+- The `.nsp`/`.xci` setup and the Recomp Launcher manifest started from the
+  [Fulixts/OpenJamboree](https://github.com/Fulixts/OpenJamboree) fork.
+- Third-party components (OpenH264, Opus, the Hind font, stb_truetype, SPIRV-Cross, texture2ddecoder, TCC, Python,
+  LibHac, .NET, SDL3 and GCC) keep their own licences, listed in `NOTICE.txt` and next to
+  each component.
 - Upstream SwitchRecomp readme: [`docs/SWITCH2RECOMP_README.md`](docs/SWITCH2RECOMP_README.md).
 
 Not affiliated with or endorsed by Nintendo. Super Mario Party Jamboree and all related names are trademarks of

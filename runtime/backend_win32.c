@@ -200,6 +200,12 @@ static u64 keymap(WPARAM k){
   return 0; }
 
 static u64 g_esc_t0;   /* when Esc went down (0 = up): held 1.5 s quits */
+/* the keys the hotkeys can use (settings_ui.h HK_*), 0 for the rest */
+static int hk_from_vk(WPARAM w){
+  if(w>=VK_F1 && w<=VK_F12) return HK_F1+(int)(w-VK_F1);
+  switch(w){ case VK_INSERT: return HK_INSERT; case VK_DELETE: return HK_DELETE; case VK_HOME: return HK_HOME; case VK_END: return HK_END;
+    case VK_PRIOR: return HK_PGUP; case VK_NEXT: return HK_PGDN; case VK_PAUSE: return HK_PAUSE; case VK_SCROLL: return HK_SCROLL; }
+  return 0; }
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
   switch(m){
   case WM_CLOSE: LOG("window: closed by the user or the system\n"); g_quit=1; return 0;
@@ -210,35 +216,40 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
   case WM_SIZE: mouse_capture(); g_ww=LOWORD(l); g_wh=HIWORD(l); if(g_ww<1) g_ww=1; if(g_wh<1) g_wh=1; { extern void nvn_window_resized(int,int); nvn_window_resized(g_ww,g_wh); } return 0;
   case WM_SYSKEYDOWN: if(w==VK_RETURN){ if(!(l&(1<<30))) set_fullscreen(!g_fullscreen); return 0; } if(w==VK_F4) break; /* let Alt+F4 through */
   /* fallthrough */
-  case WM_KEYDOWN:
-    /* a held key auto repeats (bit 30), the one shot actions below only fire on the first press or holding F6
-       would start and stop the recording every frame */
-    if(ui_settings_open()){   /* settings panel open: the keys are for it, the function keys keep working */
-      int u=ui_key_vk(w); if(u){ ui_settings_key(u,(l&(1<<30))!=0); return 0; }
-      if(!(w>=VK_F1 && w<=VK_F12)) return 0; }
+  case WM_KEYDOWN: {
+    /* a held key auto repeats (bit 30), the one shot actions below only fire on the first press or holding the
+       record key would start and stop the recording every frame */
+    int hk=hk_from_vk(w), rep=(l&(1<<30))!=0;
+    if(ui_settings_binding()){ if(!rep) ui_settings_bind(w==VK_ESCAPE? -1 : w==VK_BACK? -2 : hk); return 0; }   /* Hotkeys tab: a new key */
+    if(ui_settings_open()){   /* settings panel open: the keys are for it, the hotkeys keep working */
+      int u=ui_key_vk(w); if(u){ ui_settings_key(u,rep); return 0; }
+      if(!hk) return 0; }
     /* Esc quits only when held (1.5 s): a stray press used to close the game. the title shows the countdown */
     if(w==VK_ESCAPE){
       if(!(l&(1<<30)) || !g_esc_t0){ g_esc_t0=plat_ns(); set_game_title(h,"Hold Esc to quit"); return 0; }
       if(plat_ns()-g_esc_t0>=1500000000ull){ LOG("window: Esc held, quitting\n"); g_quit=1; }
       return 0; }
-    if((l&(1<<30)) && (w==VK_F1||w==VK_F3||w==VK_F4||w==VK_F5||w==VK_F6||w==VK_F7||w==VK_F8||w==VK_F9||w==VK_F11)) return 0;
-    if(w==VK_F11){ set_fullscreen(!g_fullscreen); return 0; }
-    if(w==VK_F1){ ui_settings_toggle(); return 0; }
-    if(w==VK_F3){ g_shot_req=1; return 0; }
-    if(w==VK_F6){ g_rec_toggle=1; return 0; }
-    if(w==VK_F8){ if(swr_speed_cycle()) set_game_title(h,NULL); return 0; }
-    if(w==VK_F7){ extern volatile int g_png_capture_req; g_png_capture_req=1; return 0; }
-    if(w==VK_F5){ extern void gpu_gl_dump_rts(void); extern void kernel_dump_threads(void); extern __thread FILE* g_log_redirect;
+    if(hk && rep) return 0;
+    if(hk==HK_F1){ ui_settings_toggle(); return 0; }
+    int act=hk_action(hk);   /* F keys and the others, as set on the Hotkeys tab */
+    if(act==ACT_FULLSCREEN){ set_fullscreen(!g_fullscreen); return 0; }
+    if(act==ACT_SHOT){ g_shot_req=1; return 0; }
+    if(act==ACT_RECORD){ g_rec_toggle=1; return 0; }
+    if(act==ACT_FASTFWD){ if(swr_speed_cycle()) set_game_title(h,NULL); return 0; }
+    if(act==ACT_SPEED1){ if(swr_speed_normal()) set_game_title(h,NULL); return 0; }
+    if(act==ACT_CAPTURE){ extern volatile int g_png_capture_req; g_png_capture_req=1; return 0; }
+    if(act==ACT_TRACE){ extern void gpu_gl_dump_rts(void); extern void kernel_dump_threads(void); extern __thread FILE* g_log_redirect;
       CreateDirectoryA("captures",NULL); FILE* f=fopen("captures/threads.txt","w");   /* written next to the trace */
       if(f){ g_log_redirect=f; kernel_dump_threads(); g_log_redirect=NULL; fclose(f); }
       kernel_dump_threads(); gpu_gl_dump_rts(); return 0; }
-    if(w==VK_F9){ /* controller 1: Pro Controller or one Joy-Con held on its own. Motion minigames ask for one Joy-Con
+    if(act==ACT_PAD){ /* controller 1: Pro Controller or one Joy-Con held on its own. Motion minigames ask for one Joy-Con
                      ("Use one Joy-Con to play motion minigames"): switch here, then answer Yes */
       extern int hid_get_single(void); extern void hid_set_single(int); extern void ini_set(const char*, const char*);
       int on=!hid_get_single(); hid_set_single(on); ini_set("single_joycon",on? "1" : "0");
       set_game_title(h,on? "Controller: one Joy-Con (motion: right stick tilts, O shakes)" : "Controller: Pro Controller"); return 0; }
-    if(w==VK_F4){ g_opt_fps= g_opt_fps==0? 1 : 0; char t[64]; snprintf(t,sizeof t,"FPS limit: %s",g_opt_fps==0? "unlimited" : "60"); set_game_title(h,t); { extern void ini_set(const char*, const char*); char v[8]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); } return 0; }
-    keys_held|=keymap(w); return 0;
+    if(act==ACT_FPS){ g_opt_fps= g_opt_fps==0? 1 : 0; char t[64]; snprintf(t,sizeof t,"FPS limit: %s",g_opt_fps==0? "unlimited" : "60"); set_game_title(h,t); { extern void ini_set(const char*, const char*); char v[8]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); } return 0; }
+    if(hk) return 0;
+    keys_held|=keymap(w); return 0; }
   case WM_SYSKEYUP: case WM_KEYUP: if(w==VK_ESCAPE){ g_esc_t0=0; set_game_title(h,NULL); } keys_held&=~keymap(w); return 0;
   case WM_KILLFOCUS: keys_held=0; ClipCursor(NULL); InterlockedExchange(&g_mouse_dx,0); InterlockedExchange(&g_mouse_dy,0); return 0;
   case WM_INPUT: {
@@ -247,7 +258,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
       InterlockedExchangeAdd(&g_mouse_dx,raw.data.mouse.lLastX); InterlockedExchangeAdd(&g_mouse_dy,raw.data.mouse.lLastY);
     }break;
   }
-  case WM_APP+8: set_game_title(h,w? "RECORDING (F6 to stop)" : "Video saved in the recordings folder"); return 0;
+  case WM_APP+8: { char t[64]; snprintf(t,sizeof t,"RECORDING (%s to stop)",hk_name(hk_key(ACT_RECORD)));
+    set_game_title(h,w? t : "Video saved in the recordings folder"); return 0; }
   case WM_APP+7: { char t[64]; if(w) snprintf(t,sizeof t,"LSFG ON x%d (frame generation)",(int)l); else snprintf(t,sizeof t,"LSFG standby"); set_game_title(h,t); return 0; }
   case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
     if(ui_settings_open()){ ui_settings_pointer((short)LOWORD(l),(short)HIWORD(l),m==WM_LBUTTONDOWN? 1 : m==WM_RBUTTONDOWN? 2 : 0); return 0; }

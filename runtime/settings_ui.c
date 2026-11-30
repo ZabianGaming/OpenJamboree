@@ -1,13 +1,14 @@
 /* SwitchRecomp - Copyright 2026 MZ Labs
    Licensed under the GNU Affero General Public License v3.0, see LICENSE.txt and NOTICE.txt.
    Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen. */
-/* F1: the settings panel, one menu with tabs: Controls (mouse and audio options, the key list) and Graphics
-   (resolution scale and the other options that apply while the game runs). It opens on the tab used last. The panel is drawn into an image here,
+/* F1: the settings panel, one menu with tabs: Controls (mouse and audio options, the key list), Hotkeys (the function
+   keys, which can be changed) and Graphics (resolution scale and the other options that apply while the game runs). It opens on the tab used last. The panel is drawn into an image here,
    with the Hind font through stb_truetype, and the renderer puts it over the game image on a light dim, so it works
    the same in a window, in fullscreen and on every platform. The backends pass keys, the mouse and the controller
    while it is open, and supply their own options (the mouse on Windows). Changes go to the game's ini */
 #include "settings_ui.h"
 #include <math.h>
+#include <ctype.h>
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb/stb_truetype.h"
@@ -18,9 +19,9 @@ extern int g_opt_audio_slowdown;
 extern float gpu_gl_render_scale(void); extern void gpu_gl_res_info(float*, int*, int*);
 extern void ini_set(const char*, const char*);
 
-static volatile int g_ui_open, g_ui_dirty, g_ui_tab; static int g_ui_sel[2]; static u64 g_ui_prev, g_ui_rep_t, g_ui_drawn_t;
+static volatile int g_ui_open, g_ui_dirty, g_ui_tab, g_ui_bind; static int g_ui_sel[UI_NTABS]; static const char* g_ui_note; static u64 g_ui_prev, g_ui_rep_t, g_ui_drawn_t;
 static volatile int g_ui_px, g_ui_py, g_ui_pw, g_ui_ph; static volatile float g_ui_s=1;   /* where the panel is, for the mouse */
-static volatile int g_ui_tabx[3];   /* tab label edges in panel pixels, for the mouse */
+static volatile int g_ui_tabx[UI_NTABS+1];   /* tab label edges in panel pixels, for the mouse */
 
 #define UI_W 680
 #define UI_TOP 78
@@ -47,19 +48,73 @@ static void ui_res_text(float f, char* o, size_t n){
   if(bw<=0 || bh<=0){ bw=g_opt_docked? 1920 : 1280; bh=g_opt_docked? 1080 : 720; }
   snprintf(o,n,"%d%%  (%d x %d)",(int)(f*100+0.5f),(int)(bw*f+0.5f),(int)(bh*f+0.5f)); }
 
+/* ---------------------------------------------------------------- Hotkeys tab ([Hotkeys] key_* in the ini) */
+static const char* const hk_codes[HK_NCODES]={"none","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12",
+  "Insert","Delete","Home","End","Page Up","Page Down","Pause","Scroll Lock"};
+static const char* const hk_keys[ACT_N]={"key_screenshot","key_fps_limit","key_trace","key_record","key_capture",
+  "key_fast_forward","key_normal_speed","key_controller_mode","key_fullscreen"};
+static int g_hk[ACT_N]={HK_F3,HK_F4,HK_F5,HK_F6,HK_F7,HK_F8,HK_F10,HK_F9,HK_F11};   /* defaults, the ini's [Hotkeys] too */
+static const char* const hk_names[ACT_N]={"Screenshot","FPS limit on / off","Diagnostic trace","Record video",
+  "Full resolution capture","Fast-forward","Normal speed (1x)","Pro Controller / one Joy-Con","Fullscreen"};
+static const char* const hk_help[ACT_N]={
+  "Saves a screenshot of the game in the captures folder.",
+  "Switches between the 60 FPS limit and unlimited.",
+  "Writes a trace of the current frame and the game's threads to the captures folder, for bug reports.",
+#ifdef _WIN32
+  "Starts or stops a video recording (saved in the recordings folder). The game stays at 1x while recording.",
+#else
+  "Video recording is only available on Windows.",
+#endif
+  "Saves the game image at its full render resolution (PNG in the captures folder).",
+  "Steps the game speed 1x, 2x, 4x and back to 1x (OpenGL renderer). The title bar shows the speed.",
+  "Goes straight back to normal speed after fast-forward.",
+  "Player 1 as a Pro Controller or one Joy-Con held sideways, which motion minigames ask for.",
+  "Switches fullscreen on and off. Alt+Enter works too."};
+const char* hk_name(int code){ return code>HK_NONE && code<HK_NCODES? hk_codes[code] : "none"; }
+int hk_key(int act){ return act>=0 && act<ACT_N? g_hk[act] : HK_NONE; }
+int hk_action(int code){
+  if(code<=HK_NONE || code==HK_F1) return -1;
+  for(int a=0;a<ACT_N;a++) if(g_hk[a]==code) return a;
+  return -1; }
+static int hk_parse(const char* v){   /* case and spaces don't matter: "page up", "PageUp" */
+  for(int c=0;c<HK_NCODES;c++){ const char *a=v, *b=hk_codes[c];
+    for(;;){ while(*a==' ') a++; while(*b==' ') b++;
+      if(!*a || !*b) break;
+      if(tolower((unsigned char)*a)!=tolower((unsigned char)*b)) break; a++; b++; }
+    if(!*a && !*b) return c; }
+  return !*v? HK_NONE : -1; }
+void hk_ini(const char* k, const char* v){
+  for(int a=0;a<ACT_N;a++) if(!strcmp(k,hk_keys[a])){ int c=hk_parse(v);
+    if(c<0 || c==HK_F1) LOG("settings: %s=%s is not a key the hotkeys can use, keeping %s\n",k,v,hk_name(g_hk[a]));
+    else g_hk[a]=c; } }
+/* a key already used by another action moves over to this action's old key, so nothing is lost */
+static void hk_set(int a, int code){
+  if(code==HK_F1) return;
+  int old=g_hk[a];
+  if(code) for(int b=0;b<ACT_N;b++) if(b!=a && g_hk[b]==code){ g_hk[b]=old; ini_set(hk_keys[b],hk_name(old));
+    LOG("settings: %s moved to %s\n",hk_names[b],hk_name(old)); }
+  g_hk[a]=code; ini_set(hk_keys[a],hk_name(code));
+  LOG("settings: %s set to %s\n",hk_names[a],hk_name(code)); }
+
 /* ---------------------------------------------------------------- the rows of each tab */
-static int rows(int tab){ return tab==UI_TAB_GRAPHICS? UI_NG : backend_opt_count()+1; }
+static int rows(int tab){ return tab==UI_TAB_GRAPHICS? UI_NG : tab==UI_TAB_HOTKEYS? ACT_N : backend_opt_count()+1; }
 static const char* row_name(int tab, int i){
   if(tab==UI_TAB_GRAPHICS) return g_names[i];
+  if(tab==UI_TAB_HOTKEYS) return hk_names[i];
   return i<backend_opt_count()? backend_opt_name(i) : "Smooth audio slowdown"; }
 static const char* row_help(int tab, int i){
   if(tab==UI_TAB_GRAPHICS) return g_help[i];
+  if(tab==UI_TAB_HOTKEYS) return hk_help[i];
   return i<backend_opt_count()? backend_opt_help(i) : "When the PC can't keep up, live audio slows down smoothly instead of crackling. Every queued sample still plays."; }
 static int row_enabled(int tab, int i){
   if(tab!=UI_TAB_GRAPHICS) return 1;
   return i==2? ui_gl() && g_opt_resdyn : i<4? ui_gl() : 1; }
 static void row_value(int tab, int i, char* o, size_t n){
   char v[64];
+  if(tab==UI_TAB_HOTKEYS){
+    if(g_ui_bind==i+1) snprintf(o,n,"Press a key...");
+    else snprintf(o,n,"<   %s   >",g_hk[i]? hk_name(g_hk[i]) : "No key");
+    return; }
   if(tab!=UI_TAB_GRAPHICS){ if(i<backend_opt_count()) backend_opt_value(i,v,sizeof v); else snprintf(v,sizeof v,"%s",g_opt_audio_slowdown? "On" : "Off"); }
   else switch(i){
     case 0: if(!ui_gl()){ snprintf(o,n,"OpenGL only"); return; } ui_res_text(g_opt_resf,v,sizeof v); break;
@@ -73,6 +128,9 @@ static void row_value(int tab, int i, char* o, size_t n){
 static void row_change(int tab, int i, int dir){
   char v[64];
   if(!row_enabled(tab,i)) return;
+  if(tab==UI_TAB_HOTKEYS){ int c=g_hk[i];   /* Left / Right step through the keys (F1 stays the menu's) */
+    do c=(c+dir+HK_NCODES)%HK_NCODES; while(c==HK_F1);
+    hk_set(i,c); return; }
   if(tab!=UI_TAB_GRAPHICS){
     if(i<backend_opt_count()) backend_opt_change(i,dir);
     else { g_opt_audio_slowdown=!g_opt_audio_slowdown; ini_set("audio_slowdown",g_opt_audio_slowdown? "1" : "0"); }
@@ -100,34 +158,36 @@ static void row_change(int tab, int i, int dir){
 static const char* const ui_keys[][2]={
   {"D-Pad","Arrows"}, {"Left stick","W A S D"}, {"Right stick","I J K L (or the mouse)"}, {"A  B  X  Y","X/Space  Z  C  V"},
   {"L  R  ZL  ZR","Q  E  1  3"}, {"+  -","Enter  Backspace"}, {"Stick clicks","U  O"}, {"Controller","Xbox / Switch Pro"}};
-static const char* const ui_fkeys[][2]={
-  {"F1","Settings (this menu)"}, {"F3","Screenshot"}, {"F4","FPS limit on/off"}, {"F5","Diagnostic trace"},
 #ifdef _WIN32
-  {"F6","Record video"},
+#define UI_ESC "Hold Esc 1.5 s to quit"
 #else
-  {"F6","Record video (Windows)"},
-#endif
-  {"F7","Full resolution capture"}, {"F8","Fast-forward (OpenGL)"}, {"F9","Pro Controller / one Joy-Con"}, {"F11","Fullscreen"},
-#ifdef _WIN32
-  {"Esc","Hold 1.5 s to quit"}};
-#else
-  {"Esc","Quit"}};
+#define UI_ESC "Esc quits"
 #endif
 
 /* ---------------------------------------------------------------- input */
 int ui_settings_open(void){ return g_ui_open; }
-void ui_settings_close(void){ if(!g_ui_open) return; g_ui_open=0; backend_ui_changed(0); LOG("settings: panel closed\n"); }
+void ui_settings_close(void){ if(!g_ui_open) return; g_ui_open=0; g_ui_bind=0; g_ui_note=NULL; backend_ui_changed(0); LOG("settings: panel closed\n"); }
 void ui_settings_toggle(void){
   if(g_ui_open){ ui_settings_close(); return; }
   g_ui_prev=~0ull; g_ui_dirty=1; g_ui_open=1; backend_ui_changed(1);   /* buttons held at open don't count */
-  LOG("settings: panel opened on %s\n",g_ui_tab==UI_TAB_GRAPHICS? "Graphics" : "Controls"); }
+  static const char* const tn[UI_NTABS]={"Controls","Hotkeys","Graphics"};
+  LOG("settings: panel opened on %s\n",tn[g_ui_tab]); }
+int ui_settings_binding(void){ return g_ui_open && g_ui_bind; }
+void ui_settings_bind(int code){
+  int a=g_ui_bind-1; if(a<0) return;
+  if(code==0){ g_ui_note="That key can't be used. Pick F2 to F12, Insert, Delete, Home, End, Page Up, Page Down, Pause or Scroll Lock."; g_ui_dirty=1; return; }
+  if(code==HK_F1){ g_ui_note="F1 always opens this menu. Pick another key."; g_ui_dirty=1; return; }
+  if(code>0) hk_set(a,code); else if(code==-2) hk_set(a,HK_NONE);
+  g_ui_bind=0; g_ui_note=NULL; g_ui_dirty=1; }
 static void ui_input(int dy, int dx, int ok){
   int t=g_ui_tab, n=rows(t);
   if(g_ui_sel[t]>=n) g_ui_sel[t]=n-1;
   if(dy) g_ui_sel[t]=(g_ui_sel[t]+dy+n)%n;
-  if(dx) row_change(t,g_ui_sel[t],dx); else if(ok) row_change(t,g_ui_sel[t],+1);
+  if(dx) row_change(t,g_ui_sel[t],dx);
+  else if(ok && t==UI_TAB_HOTKEYS){ g_ui_bind=g_ui_sel[t]+1; g_ui_note=NULL; }   /* the next key pressed becomes its key */
+  else if(ok) row_change(t,g_ui_sel[t],+1);
   g_ui_dirty=1; }
-static void ui_tab(int d){ g_ui_tab=(g_ui_tab+d+2)%2; g_ui_dirty=1; }
+static void ui_tab(int d){ g_ui_bind=0; g_ui_note=NULL; g_ui_tab=(g_ui_tab+d+UI_NTABS)%UI_NTABS; g_ui_dirty=1; }
 void ui_settings_key(int k, int repeat){
   if(!g_ui_open) return;
   switch(k){
@@ -143,9 +203,11 @@ void ui_settings_pointer(int x, int y, int button){
   if(!g_ui_open) return;
   float s=g_ui_s; int px=g_ui_px, py=g_ui_py, pw=g_ui_pw, ph=g_ui_ph;
   if(x<px || y<py || x>=px+pw || y>=py+ph){ if(button) ui_settings_close(); return; }   /* a click beside the panel closes it */
+  if(g_ui_bind){ if(button){ g_ui_bind=0; g_ui_note=NULL; g_ui_dirty=1; } return; }   /* a click stops waiting for a key */
   int lx=x-px, ly=y-py, t=g_ui_tab, n=rows(t);
   if(ly<(int)(66*s)){   /* the tab labels */
-    if(button==1){ int nt= lx<g_ui_tabx[1]? 0 : lx<g_ui_tabx[2]? 1 : -1; if(nt>=0 && nt!=t){ g_ui_tab=nt; g_ui_dirty=1; } }
+    if(button==1){ int nt=-1; for(int k=0;k<UI_NTABS;k++) if(lx>=g_ui_tabx[k] && lx<g_ui_tabx[k+1]) nt=k;
+      if(nt>=0 && nt!=t){ ui_tab(nt-t); } }
     return; }
   int i=(int)((ly/s-UI_TOP)/UI_ROW), in= ly>=(int)(UI_TOP*s) && i>=0 && i<n;
   if(in && i!=g_ui_sel[t]){ g_ui_sel[t]=i; g_ui_dirty=1; }
@@ -160,6 +222,7 @@ void ui_settings_pad(u64 b, i32 lx, i32 ly){
   if(dirs && !(pressed&dirs) && now>=g_ui_rep_t){ pressed|=dirs; g_ui_rep_t=now+120000000ull; }
   if(pressed&dirs&~g_ui_prev) g_ui_rep_t=now+400000000ull;
   g_ui_prev=b;
+  if(g_ui_bind){ if(pressed&(1ull<<1)){ g_ui_bind=0; g_ui_note=NULL; g_ui_dirty=1; } return; }   /* B stops waiting for a key */
   if(pressed&(1ull<<1)){ ui_settings_close(); return; }
   if(pressed&(1ull<<6)) ui_tab(-1); if(pressed&(1ull<<7)) ui_tab(+1);
   int dy=(pressed>>13&1)? -1 : (pressed>>15&1)? 1 : 0, dx=(pressed>>12&1)? -1 : (pressed>>14&1)? 1 : 0;
@@ -228,12 +291,12 @@ static void ui_draw(float s){
   int t=g_ui_tab, n=rows(t); if(g_ui_sel[t]>=n) g_ui_sel[t]=n-1; int sel=g_ui_sel[t];
   fill_rr(m,0,0,W,H,S(6),0x3E3E3E);
   { /* tabs: the active one white with a cyan bar under it */
-    static const char* const tn[2]={"Controls","Graphics"}; float x=S(32);
-    for(int i=0;i<2;i++){ float tw= fh? text_w(fh,tn[i],(int)strlen(tn[i])) : S(100);
+    static const char* const tn[UI_NTABS]={"Controls","Hotkeys","Graphics"}; float x=S(32);
+    for(int i=0;i<UI_NTABS;i++){ float tw= fh? text_w(fh,tn[i],(int)strlen(tn[i])) : S(100);
       text_box(m,fh,tn[i],x,S(10),tw+S(4),S(48),0,i==t? white : off);
       if(i==t) fill_rr(m,x,S(56),tw,fmaxf(2,S(3)),S(1.5f),cyan);
       g_ui_tabx[i]=(int)(x-S(12)); x+=tw+S(36); }
-    g_ui_tabx[2]=(int)(x-S(12)); }
+    g_ui_tabx[UI_NTABS]=(int)(x-S(12)); }
   text_box(m,fs,"Q / E or Tab: switch tab",W-S(332),S(14),S(300),S(48),2,dim);
   fill_rr(m,S(24),S(66),W-S(48),fmaxf(1,S(1)),0,line);
   for(int i=0;i<n;i++){ float y=S(UI_TOP+i*UI_ROW); int en=row_enabled(t,i); char v[64]; row_value(t,i,v,sizeof v);
@@ -241,7 +304,10 @@ static void ui_draw(float s){
     text_box(m,fb,v,W-S(384),y,S(340),S(UI_ROW),2,en? cyan : off); }
   frame_rr(m,S(26),S(UI_TOP+sel*UI_ROW),W-S(52),S(UI_ROW),S(5),fmaxf(2,S(3)),cyan);   /* the selected row */
   float y0=S(UI_TOP+n*UI_ROW+14);
-  text_wrap(m,fs,row_help(t,sel),S(44),y0,W-S(88),S(24),dim);
+  if(t==UI_TAB_HOTKEYS && g_ui_bind){ char tx[200];
+    snprintf(tx,sizeof tx,"%s",g_ui_note? g_ui_note : "Press the new key. Esc cancels, Backspace leaves it with no key.");
+    text_wrap(m,fs,tx,S(44),y0,W-S(88),S(24),g_ui_note? 0xFFC864 : white); }
+  else text_wrap(m,fs,row_help(t,sel),S(44),y0,W-S(88),S(24),dim);
   if(t==UI_TAB_GRAPHICS){ float cur=gpu_gl_render_scale(), cap=ui_vram_cap(); char tx[128], r[48];
     if(cur>0){ ui_res_text(cur,r,sizeof r);
       if(g_opt_resf>cur+0.01f && !g_opt_resdyn) snprintf(tx,sizeof tx,"Rendering now at %s, limited by free video memory",r);
@@ -249,15 +315,24 @@ static void ui_draw(float s){
       else snprintf(tx,sizeof tx,"Rendering now at %s",r); }
     else snprintf(tx,sizeof tx,"Resolution scale needs the OpenGL renderer (renderer=opengl)");
     text_box(m,fs,tx,S(44),y0+S(52),W-S(88),S(28),0,cur>0? white : dim); }
+  else if(t==UI_TAB_HOTKEYS)
+    text_box(m,fs,"F1 always opens this menu.   " UI_ESC ".",S(44),y0+S(52),W-S(88),S(22),0,dim);
   else { /* the key list */
     float ky=y0+S(52), lh=S(22);
-    text_box(m,fs,"KEYBOARD",S(44),ky,S(300),lh,0,dim); text_box(m,fs,"KEYS",S(380),ky,S(260),lh,0,dim);
+    text_box(m,fs,"KEYBOARD",S(44),ky,S(300),lh,0,dim); text_box(m,fs,"OTHER KEYS",S(380),ky,S(260),lh,0,dim);
+    text_box(m,fs,"F1  this menu",S(380),ky+lh,S(260),lh,0,white);
+    text_box(m,fs,"The function keys (screenshot,",S(380),ky+lh*2,S(260),lh,0,white);
+    text_box(m,fs,"fast-forward...) are on the",S(380),ky+lh*3,S(260),lh,0,white);
+    text_box(m,fs,"Hotkeys tab, where you can",S(380),ky+lh*4,S(260),lh,0,white);
+    text_box(m,fs,"change them.",S(380),ky+lh*5,S(260),lh,0,white);
+    text_box(m,fs,UI_ESC,S(380),ky+lh*7,S(260),lh,0,white);
     for(int i=0;i<(int)(sizeof ui_keys/sizeof ui_keys[0]);i++){ float y=ky+lh*(i+1);
       text_box(m,fs,ui_keys[i][0],S(44),y,S(110),lh,0,white); text_box(m,fs,ui_keys[i][1],S(156),y,S(210),lh,0,cyan); }
-    for(int i=0;i<(int)(sizeof ui_fkeys/sizeof ui_fkeys[0]);i++){ float y=ky+lh*(i+1);
-      text_box(m,fs,ui_fkeys[i][0],S(380),y,S(44),lh,0,cyan); text_box(m,fs,ui_fkeys[i][1],S(428),y,S(220),lh,0,white); } }
+  }
   fill_rr(m,S(24),H-S(52),W-S(48),fmaxf(1,S(1)),0,line);
-  text_box(m,fs,"Up / Down select     Left / Right or A change     L / R switch tab     F1, Esc or B close",S(32),H-S(50),W-S(64),S(48),1,dim);
+  text_box(m,fs,t==UI_TAB_HOTKEYS? "Up / Down select     Enter or A: press a new key     Left / Right step     F1, Esc or B close"
+                                 : "Up / Down select     Left / Right or A change     L / R switch tab     F1, Esc or B close",
+           S(32),H-S(50),W-S(64),S(48),1,dim);
   #undef S
 }
 int ui_settings_frame(int ww, int wh, const u8** px, int* x, int* y, int* w, int* h, int* changed){
