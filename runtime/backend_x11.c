@@ -119,9 +119,9 @@ static const char* HELP=
   "  Arrows = D-Pad     W A S D = Left stick    I J K L = Right stick\n"
   "  X / Space = A    Z = B    C = X    V = Y\n"
   "  Q = L   E = R   1 = ZL   3 = ZR   Enter = +   Backspace = -\n\n"
-  "F1 = this help   F3 = screenshot   F4 = FPS limit 60 / unlimited   F5 = diagnostic dump (trace)\n"
-  "F7 = instant full-resolution screenshot (PNG in the captures folder)\n"
-  "F8 = fast-forward (OpenGL)   F11 / Alt+Enter = fullscreen   Esc = quit";
+  "F1 = settings (the Hotkeys tab changes the keys below)   F3 = screenshot   F4 = FPS limit 60 / unlimited\n"
+  "F5 = diagnostic dump (trace)   F7 = instant full-resolution screenshot (PNG in the captures folder)\n"
+  "F8 = fast-forward (OpenGL)   F10 = normal speed   F9 = one Joy-Con   F11 / Alt+Enter = fullscreen   Esc = quit";
 
 void video_init(const char* title){
   snprintf(g_title,sizeof g_title,"%s - SwitchRecomp  (F1 help)",title);
@@ -231,26 +231,39 @@ const char* backend_opt_help(int i){ (void)i; return ""; }
 void backend_opt_value(int i, char* o, size_t n){ (void)i; if(n) o[0]=0; }
 void backend_opt_change(int i, int dir){ (void)i; (void)dir; }
 
+/* the keys the hotkeys can use (settings_ui.h HK_*), 0 for the rest */
+static int hk_from_xk(KeySym k){
+  if(k>=XK_F1 && k<=XK_F12) return HK_F1+(int)(k-XK_F1);
+  switch(k){ case XK_Insert: return HK_INSERT; case XK_Delete: return HK_DELETE; case XK_Home: return HK_HOME; case XK_End: return HK_END;
+    case XK_Prior: return HK_PGUP; case XK_Next: return HK_PGDN; case XK_Pause: return HK_PAUSE; case XK_Scroll_Lock: return HK_SCROLL; }
+  return 0; }
+
 static void key_down(XKeyEvent* e){
   KeySym k=XLookupKeysym(e,0);
-  int once=key_once(k,1);
-  if(ui_settings_open()){ int u=ui_key_xk(k); if(u){ ui_settings_key(u,!once); return; } if(!(k>=XK_F1 && k<=XK_F12)) return; }
+  int once=key_once(k,1), hk=hk_from_xk(k);
+  if(ui_settings_binding()){ if(once) ui_settings_bind(k==XK_Escape? -1 : k==XK_BackSpace? -2 : hk); return; }   /* Hotkeys tab: a new key */
+  if(ui_settings_open()){ int u=ui_key_xk(k); if(u){ ui_settings_key(u,!once); return; } if(!hk) return; }
   if(k==XK_Return && (e->state&Mod1Mask)){ if(once) set_fullscreen(!g_fullscreen); return; }
-  switch(k){
-    case XK_Escape: g_quit=1; return;
-    case XK_F11: if(once) set_fullscreen(!g_fullscreen); return;
-    case XK_F1: if(once){ static int said; if(!said){ said=1; LOG("%s\n",HELP); } ui_settings_toggle(); } return;
-    case XK_F3: if(once) g_shot_req=1; return;
-    case XK_F6: if(once) LOG("F6 video recording is only available on Windows\n"); return;
-    case XK_F7: if(once){ extern volatile int g_png_capture_req; g_png_capture_req=1; } return;
-    case XK_F8: if(once && swr_speed_cycle()) set_title(NULL); return;
-    case XK_F5: if(once){ extern void gpu_gl_dump_rts(void); extern void kernel_dump_threads(void); extern __thread FILE* g_log_redirect;
+  if(k==XK_Escape){ g_quit=1; return; }
+  if(hk==HK_F1){ if(once){ static int said; if(!said){ said=1; LOG("%s\n",HELP); } ui_settings_toggle(); } return; }
+  switch(hk_action(hk)){   /* as set on the Hotkeys tab */
+    case ACT_FULLSCREEN: if(once) set_fullscreen(!g_fullscreen); return;
+    case ACT_SHOT: if(once) g_shot_req=1; return;
+    case ACT_RECORD: if(once) LOG("video recording is only available on Windows\n"); return;
+    case ACT_CAPTURE: if(once){ extern volatile int g_png_capture_req; g_png_capture_req=1; } return;
+    case ACT_FASTFWD: if(once && swr_speed_cycle()) set_title(NULL); return;
+    case ACT_SPEED1: if(once && swr_speed_normal()) set_title(NULL); return;
+    case ACT_PAD: if(once){ extern int hid_get_single(void); extern void hid_set_single(int); extern void ini_set(const char*, const char*);
+        int on=!hid_get_single(); hid_set_single(on); ini_set("single_joycon",on? "1" : "0");
+        set_title(on? "Controller: one Joy-Con (motion: right stick tilts, O shakes)" : "Controller: Pro Controller"); } return;
+    case ACT_TRACE: if(once){ extern void gpu_gl_dump_rts(void); extern void kernel_dump_threads(void); extern __thread FILE* g_log_redirect;
         plat_mkdir("captures"); FILE* f=fopen("captures/threads.txt","w");   /* written next to the trace */
         if(f){ g_log_redirect=f; kernel_dump_threads(); g_log_redirect=NULL; fclose(f); }
         kernel_dump_threads(); gpu_gl_dump_rts(); } return;
-    case XK_F4: if(once){ g_opt_fps= g_opt_fps==0? 1 : 0; char t[300]; snprintf(t,sizeof t,"FPS limit: %s",g_opt_fps==0? "unlimited" : "60"); set_title(t);
+    case ACT_FPS: if(once){ g_opt_fps= g_opt_fps==0? 1 : 0; char t[300]; snprintf(t,sizeof t,"FPS limit: %s",g_opt_fps==0? "unlimited" : "60"); set_title(t);
         extern void ini_set(const char*, const char*); char v[8]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); } return;
   }
+  if(hk) return;
   keys_held|=keymap(k); }
 
 static i32 axis(u64 b, int neg, int pos){ return ((b>>pos)&1? 32767:0) - ((b>>neg)&1? 32767:0); }
@@ -260,7 +273,7 @@ void video_poll(void){
     if(e.type==KeyPress) key_down(&e.xkey);
     else if(e.type==KeyRelease){
       KeySym k=XLookupKeysym(&e.xkey,0);
-      if(k==XK_F8 && XEventsQueued(dpy,QueuedAfterReading)){
+      if(hk_from_xk(k) && XEventsQueued(dpy,QueuedAfterReading)){
         /* Legacy X11 autorepeat synthesizes a release/press pair with the same timestamp. */
         XEvent next; XPeekEvent(dpy,&next);
         if(next.type==KeyPress && next.xkey.keycode==e.xkey.keycode && next.xkey.time==e.xkey.time) continue;

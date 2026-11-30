@@ -21,7 +21,8 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [`
 | Menus, Party Plaza hub, tutorial, balloon tour, mode list | works |
 | Boards | all seven load and play their first turn; Mega Wiggler's Tree Party plays further (minigame and back, autosave), 55-60 FPS. Full 10-turn parties not played through yet |
 | Minigames | 107 of 112 played to the results in Minigame Bay (the other 5 are locked on the test save) |
-| Fast-forward | F8 cycles 1x, 2x and 4x on OpenGL. Actual speed depends on the scene and hardware |
+| Fast-forward | F8 cycles 1x, 2x and 4x on OpenGL, F10 goes back to 1x. Actual speed depends on the scene and hardware |
+| Hotkeys | the F1 menu's Hotkeys tab lists the function keys and changes them (also `[Hotkeys]` in `Jamboree.ini`) |
 | Motion minigames | play as one Joy-Con: press F9, then the right stick (IJKL) tilts and O shakes |
 | Dialogs, text, dice counters, character previews | render (they were clipped away before) |
 | Party Plaza flyover | continuous paving and softer fountain highlights on Windows OpenGL |
@@ -75,11 +76,12 @@ Q = L, E = R, Enter = +, Backspace = -. F9 switches player 1 between a Pro Contr
 A confirms the selected Dice Block or balloon destination, X opens Look Around, and Y opens Board.
 The keyboard equivalents are X/Space, C, and V. Press a button or move a stick to switch the active controller.
 `pad_buttons=1` forces Switch positions on any controller. Setup supplies SDL3 for native controller detection.
-F5 traces a frame, F6 records video, F7 captures a full-resolution PNG, and F8 changes play speed on OpenGL.
-The window title shows the speed target. Starting a recording returns it to 1x.
+F5 traces a frame, F6 records video, F7 captures a full-resolution PNG, F8 changes play speed on OpenGL and F10
+returns to 1x. The window title shows the speed target. Starting a recording returns it to 1x. These are the defaults:
+the F1 menu's Hotkeys tab changes them (F2 to F12, Insert, Delete, Home, End, Page Up/Down, Pause, Scroll Lock).
 Hold Esc for 1.5 s to quit (a tap does nothing).
 
-If the F1 Controls tab lists F8 as a screenshot shortcut, the game is launching an older runtime. Update the game executable
+If the F1 menu has no Hotkeys tab, the game is launching an older runtime. Update the game executable
 with the rebuilt runtime as described in the [developer guide](docs/DEVELOPER_GUIDE.md#2-building).
 
 ## Never commit or share

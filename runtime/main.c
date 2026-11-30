@@ -117,6 +117,19 @@ int swr_speed_cycle(void){
   return speed;
 }
 
+/* the normal speed hotkey (F10): back to 1x from fast-forward. 0 when nothing changed */
+int swr_speed_normal(void){
+  if(!swr_speed_available()) return 0;
+  pm_lock(&g_vt_m);
+  if(g_rec_active || swr_speed()==1){ pm_unlock(&g_vt_m); return 0; }
+  __atomic_store_n(&g_vt_on,0,__ATOMIC_RELAXED);
+  speed_set_locked(1);
+  pm_unlock(&g_vt_m);
+  kernel_speed_changed();
+  LOG("fast-forward: 1x\n");
+  return 1;
+}
+
 static void vt_frame(void);
 void swr_vt_frame(void){ vt_frame(); }
 static void vt_frame(void){
@@ -266,6 +279,7 @@ static void ini_apply(const char* k, const char* v){
     else if(!strcmp(k,"null_trap")){ g_opt_null_trap=atoi(v)==1; if(g_opt_null_trap && g_mem) plat_vm_readonly(g_mem,0x10000); }
     else if(!strcmp(k,"memory_gb")){ extern int g_opt_mem_gb; g_opt_mem_gb=atoi(v); }
     else if(!strcmp(k,"heap_max_mb")){ extern u64 g_heap_max; g_heap_max=(u64)atoi(v)<<20; }
+    else if(!strncmp(k,"key_",4)){ extern void hk_ini(const char*, const char*); hk_ini(k,v); }   /* [Hotkeys] */
     { extern void lsfg_ini(const char*, const char*); lsfg_ini(k,v); }
     backend_ini(k,v); }
 
@@ -297,6 +311,18 @@ static const IniOpt INI_INPUT[]={
   {"pad_buttons","0","Face button layout: 0 = follow the active controller (Xbox A or Nintendo A confirms),\n;   1 = use Switch positions on any controller (the right button confirms)"},
   {NULL,NULL,NULL}};
 
+static const IniOpt INI_HOTKEYS[]={   /* the defaults match g_hk in settings_ui.c */
+  {"key_screenshot","F3","Hotkeys, also on the Hotkeys tab of F1 in game. Keys: F2 to F12, Insert, Delete, Home, End,\n;   Page Up, Page Down, Pause, Scroll Lock, or none. F1 always opens the settings menu.\n; Screenshot"},
+  {"key_fps_limit","F4","FPS limit on / off (60 or unlimited)"},
+  {"key_trace","F5","Diagnostic trace"},
+  {"key_record","F6","Record video (Windows)"},
+  {"key_capture","F7","Full resolution capture"},
+  {"key_fast_forward","F8","Fast-forward: 1x, 2x, 4x (OpenGL)"},
+  {"key_normal_speed","F10","Back to normal speed (1x)"},
+  {"key_controller_mode","F9","Player 1: Pro Controller / one Joy-Con (motion minigames)"},
+  {"key_fullscreen","F11","Fullscreen (Alt+Enter works too)"},
+  {NULL,NULL,NULL}};
+
 static const IniOpt INI_GRAPHICS[]={
   {"resolution","1","Internal 3D resolution: 1 = native, 2 = double, 0.75 / 0.5 = faster (applies live, also in game with F1)"},
   {"dynamic_resolution","0","1 = lower the resolution automatically when the GPU can't keep up (down to dynamic_resolution_min)"},
@@ -309,7 +335,7 @@ static const IniOpt INI_GRAPHICS[]={
 
 static const IniOpt INI_PERF[]={
   {"fps_target","60","Experimental: 30 or 20 = draw only every 2nd / 3rd frame, the game keeps its normal speed (less GPU work,\n;   effects updated on skipped frames can flicker). 120 = frame generation x2 (needs Lossless.dll, see lsfg). 60 = normal"},
-  {"fps_limit","1","60 (or 1) = 60 FPS, 30 = cap displayed frames at 30 while the game keeps its 60 Hz update rate, 90 or 120 = higher caps, 0 = unlimited. F4 toggles between 60 and unlimited"},
+  {"fps_limit","1","60 (or 1) = 60 FPS, 30 = cap displayed frames at 30 while the game keeps its 60 Hz update rate, 90 or 120 = higher caps, 0 = unlimited. the FPS limit hotkey (F4) toggles between 60 and unlimited"},
   {"forced_vsync","0","1 = always wait for vsync (can lower FPS a lot on slow PCs)"},
   {"null_trap","0","1 = a write through a NULL pointer stops the game with a precise log (diagnostics; 0 = normal)"},
   {"memory_gb","0","Memory the game sees: 0 = automatic (3.2 GB like the console, more for games that need it,\n;   e.g. Tears of the Kingdom), 4 = console (3.2 GB), 6 or 8 = extended (like yuzu's extended memory layout)"},
@@ -348,7 +374,7 @@ static const IniOpt INI_GAME[]={
   {"game_dump","","Folder with YOUR OWN dump of the game: the one with exefs and romfs inside (nothing is copied).\n;   Empty = the <name>_data folder next to this program. If neither has the game, you are asked for the folder"},
   {NULL,NULL,NULL}};
 
-static const IniSec INI_SECS[]={{"Game",INI_GAME},{"Display",INI_DISPLAY},{"Controls",INI_INPUT},{"Graphics",INI_GRAPHICS},{"Performance",INI_PERF},{"Frame generation",INI_FG},{"Audio",INI_AUDIO},{"Recording",INI_REC},{"Debug",INI_DBG},{NULL,NULL}};
+static const IniSec INI_SECS[]={{"Game",INI_GAME},{"Display",INI_DISPLAY},{"Controls",INI_INPUT},{"Hotkeys",INI_HOTKEYS},{"Graphics",INI_GRAPHICS},{"Performance",INI_PERF},{"Frame generation",INI_FG},{"Audio",INI_AUDIO},{"Recording",INI_REC},{"Debug",INI_DBG},{NULL,NULL}};
 
 static char g_ini_path[1400]; static u64 g_ini_mtime;
 
@@ -363,9 +389,10 @@ void ini_write(void){
   fprintf(f,";  %s - SwitchRecomp settings\n",g_mod && g_mod->title? g_mod->title : g_exename);
   fprintf(f,";  Edit a value and save: most settings apply live while the game runs\n");
   fprintf(f,";  (docked, language, fullscreen and frame generation apply on restart).\n");
-  fprintf(f,";  Keys in game: F1 settings, F3 screenshot, F4 FPS limit, F5 trace,\n");
-  fprintf(f,";  F6 record video, F7 full-res screenshot, F8 fast-forward (OpenGL).\n");
-  fprintf(f,";  F9 Pro Controller / one Joy-Con, F11 fullscreen.\n");
+  fprintf(f,";  Keys in game: F1 settings. The other keys are in [Hotkeys] and on the\n");
+  fprintf(f,";  Hotkeys tab of F1. Defaults: F3 screenshot, F4 FPS limit, F5 trace,\n");
+  fprintf(f,";  F6 record video, F7 full-res screenshot, F8 fast-forward, F9 one Joy-Con,\n");
+  fprintf(f,";  F10 normal speed, F11 fullscreen.\n");
   fprintf(f,"; =====================================================================\n");
   for(int s=0;INI_SECS[s].title;s++){
     fprintf(f,"\n[%s]\n",INI_SECS[s].title);

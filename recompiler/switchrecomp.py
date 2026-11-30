@@ -316,11 +316,14 @@ def build_runtime(cc, out, target_win, backend, say, opt='2'):
     if spvc: cmd += [spvc]
     # OpenJamboree: the window and file icon (runtime/icon/openjamboree.ico) as resource 1, which the win32 backend loads
     ico = os.path.join(RT, 'icon', 'openjamboree.ico')
-    windres = os.path.join(os.path.dirname(cc), 'x86_64-w64-mingw32-windres.exe') if os.path.dirname(cc) else shutil.which('x86_64-w64-mingw32-windres')
+    windres = os.path.abspath(os.path.join(os.path.dirname(cc), 'x86_64-w64-mingw32-windres.exe')) if os.path.dirname(cc) else shutil.which('x86_64-w64-mingw32-windres')
     if target_win and backend == 'win32' and os.path.isfile(ico) and windres and os.path.isfile(windres):
         rc, res = out + '.icon.rc', out + '.icon.o'
         with open(rc, 'w') as f: f.write('1 ICON "%s"\n' % ico.replace(os.sep, '/'))
-        r = subprocess.run([windres, rc, '-O', 'coff', '-o', res], capture_output=True, text=True)
+        env = dict(os.environ, PATH=os.path.dirname(windres) + os.pathsep + os.environ.get('PATH', ''))   # windres runs gcc -E from PATH
+        # names relative to the output folder: windres hands them to gcc -E through cmd, which breaks on quoted paths with spaces
+        r = subprocess.run([windres, os.path.basename(rc), '-O', 'coff', '-o', os.path.basename(res)], capture_output=True, text=True,
+                           env=env, cwd=os.path.dirname(os.path.abspath(rc)))
         os.remove(rc)
         if r.returncode == 0: cmd += [res]
         else: say('  (no icon: windres failed: %s)' % (r.stderr or r.stdout).strip()[-200:])

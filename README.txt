@@ -81,15 +81,22 @@ notice) that the recompiler and every recompiled game show when they start.
               X/Space = A, Z = B, C = X, V = Y, Q = L, E = R, 1 = ZL, 3 = ZR,
               Enter = +, Backspace = -, U / O = left / right stick click
               C opens Look Around and V opens Board.
-    F1 settings menu in the game: Controls (mouse, audio, keys) and Graphics
-              (resolution, texture filtering, FPS counter...); Q/E or Tab switch
+    F1 settings menu in the game: Controls (mouse, audio, keys), Hotkeys (the
+              keys below, which you can change) and Graphics (resolution,
+              texture filtering, FPS counter...); Q/E or Tab switch tabs
     F3 screenshot   F4 FPS limit 60 / unlimited   F5 diagnostic trace
     F6 record .mp4 video (Windows)   F7 full-resolution PNG   F8 fast-forward (OpenGL)
     F9 player 1: Pro Controller / one Joy-Con (motion minigames: right stick
        tilts, O shakes; saved as single_joycon= in the .ini)
-    F11 or Alt+Enter fullscreen   Hold Esc (1.5 s) to quit
+    F10 back to normal speed (1x)   F11 or Alt+Enter fullscreen
+    Hold Esc (1.5 s) to quit
+    Those are the defaults. On the Hotkeys tab, select an action and press
+    Enter (or A) and then the new key, or step with Left / Right. Keys: F2 to
+    F12, Insert, Delete, Home, End, Page Up, Page Down, Pause, Scroll Lock.
+    A key already in use swaps with the old one. Saved as key_*= under
+    [Hotkeys] in the .ini. F1 always opens the menu.
 
-  F8 cycles 1x, 2x and 4x. The title shows the target speed. Actual speed
+  F8 cycles 1x, 2x and 4x, F10 goes straight back to 1x. The title shows the target speed. Actual speed
   depends on the scene and hardware. Higher speeds raise the live audio pitch.
   The game starts at 1x by default. F6 returns to 1x and locks the speed during recording.
 

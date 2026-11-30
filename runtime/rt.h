@@ -346,6 +346,7 @@ void vi_vsync_tick(void);
 int swr_speed(void);
 int swr_speed_available(void);
 int swr_speed_cycle(void);
+int swr_speed_normal(void);   /* back to 1x; 0 when nothing changed */
 void swr_record_clock(int on);
 int swr_smooth_clock(void);
 u64 swr_wait_clock(void);
