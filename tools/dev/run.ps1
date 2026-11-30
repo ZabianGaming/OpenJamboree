@@ -4,12 +4,12 @@ param([int]$Seconds=40, [string]$ShotList="", [string]$Tag="run", [string]$Keys=
 # and keyboard ignored, so a test does not disturb someone using the PC. -Foreground shows the window as usual.
 $ErrorActionPreference = "Stop"
 $Shots = @(if ($ShotList.Trim()) { $ShotList.Split(",") | ForEach-Object { [int]$_ } })
-$root = Split-Path -Parent $PSScriptRoot   # the Switch2Recomp folder
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)   # tools/dev -> the Switch2Recomp folder
 $game = if ($GameDir) { (Resolve-Path -LiteralPath $GameDir).Path } else { Join-Path $root "recompdata\game" }
 # the start screen's build is Jamboree.exe; replays and older installs use Recomp.exe
 $exe = if (Test-Path -LiteralPath (Join-Path $game "Jamboree.exe")) { Join-Path $game "Jamboree.exe" } else { Join-Path $game "Recomp.exe" }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Test executable not found at $exe" }
-$out  = Join-Path $PSScriptRoot "shots"
+$out  = Join-Path $root "_work\shots"   # local test output, not in git
 if ($Shots.Count) { New-Item -ItemType Directory -Force $out | Out-Null }
 Add-Type -AssemblyName System.Drawing
 Add-Type @"

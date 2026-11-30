@@ -1,5 +1,5 @@
 import os as _os
-ROOT=_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))   # the Switch2Recomp folder
+ROOT=_os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))   # the Switch2Recomp folder (tools/dev/..)
 import sys, os, time
 sys.path.insert(0, ROOT + r"\recompiler")
 import switchrecomp as s

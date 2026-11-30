@@ -44,11 +44,11 @@ Last updated 2026-11-29. Keep this table current with every change (see `AGENTS.
 | Audio | audren mixer runs (DSP-ADPCM voices, BFSTM streams); a stalled output device no longer freezes the game (bug 20). Not checked by ear |
 | Background test evidence | Explicit milestone screenshots, bounded automatic captures, and cleanup for finished replays (bug 23) |
 | In-game settings (F1) | **F1** opens one settings menu, drawn by the renderer inside the game window on Windows and Linux. It reopens on the tab used last, and Q/E, Tab, L/R or a click switch tabs. Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit (30, 60, 90, 120 or unlimited) and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
-| Local Windows playtest builds | `_work/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
+| Local Windows playtest builds | `tools/dev/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
 | Owner checks | M1-M10, M12, M13, M15, M17 and M18 pending. The owner confirmed M11 on the updated runtime (section 7) |
 
 Fastest path to a board with a save (keys): + skips the intro, Q+E at the title, A through the plaza, then in the
-balloon pick Mario Party; ~2.5 min from launch. With `_work/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
+balloon pick Mario Party; ~2.5 min from launch. With `tools/dev/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
 26:0x51+0x45@500`, then `0x20` (A) every 3 s from 34 to 100 s, `104:0x28,108:0x5A,114:0x5A`, then A every 4 s.
 With a party in progress the menus are shorter: A every 3 s from 34 s resumes it (board at ~70 s) and keeps playing
 turns and minigames. Don't send + (Enter) on the board: it opens the pause menu. The path depends on the save, so
@@ -375,7 +375,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - `plat.c`: missing `#include <math.h>`; `svc_core.c`: `ipc_warn_once` used before its declaration.
 - `plat.c`: prebuilt `vp9/win/libvpx.a` calls `_setjmp`, which the UCRT import library no longer exports; a jump shim
   to `__intrinsic_setjmp`.
-- The GCC from `Install.bat` has no C++ compiler (the runtime needs it for `bcn/*.cpp`): `_work/get_gxx.py` adds
+- The GCC from `Install.bat` has no C++ compiler (the runtime needs it for `bcn/*.cpp`): `tools/dev/get_gxx.py` adds
   conda-forge `gxx_impl_win-64 16.2.0` (sha256-checked) to `deps/gcc/`. This belongs in `tools/get_deps.py`.
 - The rebuilt runtime is ~5 MB; the shipped one was ~20 MB because it also had the optional `renderer=vulkan/eden`
   libraries, whose prebuilt archives aren't in this package. `renderer=opengl` (default) is what's used.
@@ -405,7 +405,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   also kept shader caches and full copies of the locally built code DLL.
 - The runner takes screenshots only at requested milestones. Automatic screenshot schedules share a
   per-launch budget. Background frame traces keep draw data and omit images by default.
-- Use `_work/finish-replay.ps1` to review and clear captures, caches and optional binary copies from
+- Use `tools/dev/finish-replay.ps1` to review and clear captures, caches and optional binary copies from
   a completed replay. The original checkpoints, run saves and logs stay available.
 - The save-library replay helper supports sharing binaries from one immutable build snapshot. Each
   replay still gets its own working save, configuration and hints.
@@ -615,7 +615,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   files' state at the lower left. Mouse, keyboard (arrows, Enter, Esc, Q/E, F11) and XInput controller (D-pad, A, B,
   LB/RB). `--play` starts the game without it. A checkout is an install: `launcher/build_launcher.ps1` puts the exe in
   the project folder and the game goes in `recompdata/`.
-- `_work/playtest-build.ps1` builds the current Windows OpenGL checkout and updates `recompdata/game/Jamboree.exe` only
+- `tools/dev/playtest-build.ps1` builds the current Windows OpenGL checkout and updates `recompdata/game/Jamboree.exe` only
   after a successful compile. It stages the executable if the game is in use and keeps one rollback copy.
   Use `-ApplyPending` after closing the game. The developer guide describes the separate bundled launcher update.
 - Shader inputs file (`shader_cache/shader_inputs_v1.bin`, bug 29): every new Maxwell shader's translation
@@ -805,6 +805,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-29 | Developer scripts to tools/dev (background) | `run.ps1`, `playtest-build.ps1`, `build.py`, `get_gxx.py`, `finish-replay.ps1` and the save library's `prepare.ps1` (now `prepare-replay.ps1`) moved to `tools/dev/`, pointing at the project folder and at `_work/` for their output and the save library. Eight one-off debugging scripts left git. `_work/` is ignored as a whole. `tools/dev/build.py` built a runtime and `tools/dev/run.ps1` ran the game in background mode with its screenshot in `_work/shots`. | works |
 | 2026-11-29 | One readme (docs only) | `README.txt` merged into `README.md` (setup, controls, hotkeys, options, troubleshooting, recompiling by hand); its third-party licence list moved to `NOTICE.txt`; `CHANGELOG.txt` moved to `docs/`. The runtime's "no game dump" message now points to README.md. | done |
 | 2026-11-29 | Hotkeys tab and normal speed key (background) | In Party Plaza, F8 set 2x and F10 1x. In the F1 menu, E opened the Hotkeys tab; Down to Normal speed, Enter, then Insert set it to Insert (`key_normal_speed=Insert` in the ini). After closing the menu, F8 set 2x and Insert set 1x. Window dumps of the Hotkeys and Controls tabs showed every row, the help line and the pointer to the Hotkeys tab. The owner's ini was restored afterwards. The Windows runtime built with the icon again. Linux was not built. | works on Windows |
 | 2026-11-29 | Project folder reorganised (background) | Top level down to `OpenJamboree.exe`, the readmes, licence, notice, changelog, the Recomp Launcher manifest and the agent rules, plus `deps/`, `docs/`, `launcher/` (start screen source in `app/`), `recompdata/`, `recompiler/` (with `bin/`), `runtime/`, `tools/` (the old `tool/` folded in) and `_work/`. GCC was fetched again into `deps/gcc` (its install path is built into it), Python, TCC and SDL3 moved there. From the new layout the runtime and the start screen built, `OpenJamboree.exe prepare` rebuilt the game from the owner's dump in 15 minutes, the game held 58 FPS in background mode, and a staged release had the same folders with `deps/python` and `recompiler/bin`. | works |

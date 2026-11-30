@@ -24,7 +24,7 @@ An empty runtime shader cache is not enough: NVIDIA keeps its own disk cache. Gi
 `nvcache` folder and launch it with `__GL_SHADER_DISK_CACHE=1`, `__GL_SHADER_DISK_CACHE_PATH=<replay>\nvcache` and
 `__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1`. Add `SWR_SLOW_FRAME_MS=50`, `SWR_GL_UPLOAD_MS=20`, `SWR_CMP_LOG=1`,
 `SWR_SHOT8_FLAG=6` and `SWR_TEST_SHOT_LIMIT=240`, and create `burst.flag` to sample about every 100 ms. The
-regression guide describes the new-party route. `_work/finish-replay.ps1` clears `nvcache`.
+regression guide describes the new-party route. `tools/dev/finish-replay.ps1` clears `nvcache`.
 
 ## Next
 

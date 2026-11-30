@@ -145,7 +145,7 @@ likely to want:
 **From source.**
 
 1. Run `recompiler\Install.bat` once. It downloads Python and GCC (hash-checked) into `deps\`. Then run
-   `deps\python\python.exe _work\get_gxx.py` to add the C++ compiler the runtime needs, and build the runtime with
+   `deps\python\python.exe tools\dev\get_gxx.py` to add the C++ compiler the runtime needs, and build the runtime with
    `deps\python\python.exe recompiler\switchrecomp.py --build-runtime --cc deps\gcc\Library\bin\x86_64-w64-mingw32-gcc.exe`.
 2. Build the start screen into this folder with `launcher\build_launcher.ps1` (needs the .NET 10 SDK).
 3. Run `OpenJamboree.exe` and set up the game from Game files, the same as a release. A checkout works as a release:
@@ -174,7 +174,7 @@ The `.gitignore` blocks these, but check `git status` before every push:
 
 - the dump (`exefs/`, `romfs/`, `control.nacp`, any `.nsp/.xci/.nca/.nso/.nro`), keys, firmware
 - anything under `recompdata/` or `games/`: the built game, `*_code.dll`, `*_build/` (the game's code as C), `*_data/`, saves
-- shader caches, captures, screenshots, logs, `threads.txt`, `.hints`, the `_work/` symbol caches
+- shader caches, captures, screenshots, logs, `threads.txt`, `.hints`, anything in `_work/` (it is ignored as a whole)
 - tokens or credentials of any kind
 
 ## What's in this folder
@@ -187,9 +187,9 @@ The `.gitignore` blocks these, but check `git status` before every push:
 | `launcher/` | the start screen's source (`app/`) and the setup, build and release scripts |
 | `recompiler/` | the recompiler (SwitchRecomp) and the runtime it puts in each game (`bin/`) |
 | `runtime/` | the runtime's source |
-| `tools/` | helpers: the pinned downloads (`get_deps.py`), the shader translator, `replay.c` (offline draw replay) |
+| `tools/` | helpers: the pinned downloads (`get_deps.py`), the shader translator, `replay.c` (offline draw replay), and `dev/`: the developer build and test scripts (`run.ps1`, `playtest-build.ps1`, `build.py`, `get_gxx.py`, replays) |
 | `deps/` | downloaded tools: GCC, Python, SDL3 (not in git) |
-| `_work/` | developer test scripts and the save library |
+| `_work/` | local scratch for test output, logs and the save library (not in git) |
 | `LICENSE.txt`, `NOTICE.txt` | the AGPL v3, and its additional terms, credits and third-party licences |
 | `recomplauncher.json` | the Recomp Launcher manifest |
 

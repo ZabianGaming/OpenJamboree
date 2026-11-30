@@ -30,7 +30,7 @@ Pass when:
 - the Windows zip contains no game files, `recompdata/`, `_work/` or `__pycache__` (only `deps/python`);
 - every new source file starts with the MZ Labs header and `docs/CHANGELOG.txt` has a line for the change.
 
-For the Windows playtest updater, use `_work/playtest-build.ps1 -GameDir <isolated game folder>`.
+For the Windows playtest updater, use `tools/dev/playtest-build.ps1 -GameDir <isolated game folder>`.
 Verify that a successful build replaces a closed game’s executable and saves the previous one in `.playtest`.
 With that executable in use, verify that the current file stays in place and the new one is staged. Close it,
 run the same command with `-ApplyPending`, and compare the DLL, settings, and save hashes with the originals.
@@ -125,7 +125,7 @@ Compare against the previous runtime when something looks different: same scene,
 ### OpenJamboree fast-forward (Windows/OpenGL)
 
 Use an isolated replay of the same save for each run and link the existing dump in place. Run
-`_work/run.ps1 -GameDir <replay>` in its default background mode with `SWR_SPEED` set to 1, 2 and 4 in turn.
+`tools/dev/run.ps1 -GameDir <replay>` in its default background mode with `SWR_SPEED` set to 1, 2 and 4 in turn.
 Compare elapsed time between the same gameplay landmarks to measure the speed gain. In the `performance:`
 log line, FPS counts images the game submits for display per real second. Window swaps/s counts updates sent
 to the window. Startup and shader loading can affect these measurements.
@@ -158,7 +158,7 @@ test a burst, set `SWR_SHOT8_EVERY=2`, `SWR_SHOT8_FLAG=1` with a `burst.flag` fi
 still works after the budget is exhausted. Run a one-frame trace with `SWR_TRACE_IMAGES=1` when
 checking that texture previews are available on request.
 
-Review `_work/finish-replay.ps1 -Replay <name>` before using `-Apply`. On a disposable replay,
+Review `tools/dev/finish-replay.ps1 -Replay <name>` before using `-Apply`. On a disposable replay,
 check that captures and shader caches are cleared while logs, saves and checkpoints remain.
 
 Prepare a replay with `-ShareBinaries` from an immutable build snapshot on the same NTFS volume.

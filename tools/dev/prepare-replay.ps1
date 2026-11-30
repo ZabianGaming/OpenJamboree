@@ -2,11 +2,13 @@
     [Parameter(Mandatory=$true)]
     [ValidatePattern('^[a-z0-9][a-z0-9-]*$')]
     [string]$Checkpoint,
-    [string]$RuntimeDir = (Join-Path $PSScriptRoot 'playthrough'),
+    [string]$RuntimeDir = (Join-Path (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) '_work\save-library') 'playthrough'),
     [switch]$ShareBinaries
 )
 $ErrorActionPreference = 'Stop'
-$source = Join-Path (Join-Path $PSScriptRoot 'checkpoints') $Checkpoint
+# the save library (checkpoints, runs) is local data in _work/save-library, not in git
+$lib = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) '_work\save-library'
+$source = Join-Path (Join-Path $lib 'checkpoints') $Checkpoint
 $metadata = Get-Content -LiteralPath (Join-Path $source 'meta.json') -Raw | ConvertFrom-Json
 $runtime = (Resolve-Path -LiteralPath $RuntimeDir).Path
 $saveNames = @('bqSaveData', 'bqSaveData2')
@@ -25,7 +27,7 @@ if (-not [IO.Path]::IsPathRooted($dumpPath)) {
 }
 $config = $config | ForEach-Object { if ($_ -match '^\s*game_dump\s*=') { "game_dump=$dumpPath" } else { $_ } }
 
-$runs = Join-Path $PSScriptRoot 'runs'
+$runs = Join-Path $lib 'runs'
 $leaf = "$Checkpoint-$(Get-Date -Format 'yyyyMMdd-HHmmssfff')"
 $target = Join-Path $runs $leaf
 if (Test-Path -LiteralPath $target) { throw "Replay folder already exists at $target" }

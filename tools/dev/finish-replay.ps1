@@ -10,10 +10,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$work = Get-Item -LiteralPath $PSScriptRoot
+# the replays live in the local _work folder (not in git)
+$workDir = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) '_work'
+$work = Get-Item -LiteralPath $workDir
 $prefix = $work.FullName + [IO.Path]::DirectorySeparatorChar
 if ($Replay) {
-    $runs = Join-Path $PSScriptRoot 'save-library/runs'
+    $runs = Join-Path $workDir 'save-library/runs'
     $GameDir = @($Replay | ForEach-Object { Join-Path $runs $_ })
 }
 
@@ -38,7 +40,7 @@ if ($Binaries) { $names += 'Recomp.exe', 'Recomp_code.dll' }
 $artifacts = @(foreach ($path in $GameDir | Select-Object -Unique) {
     $run = Get-Item -LiteralPath $path
     if (-not $run.PSIsContainer -or -not $run.FullName.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) {
-        throw "Expected an isolated game directory inside $PSScriptRoot"
+        throw "Expected an isolated game directory inside $workDir"
     }
     for ($dir = $run; $dir; $dir = $dir.Parent) {
         if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Replay path contains a link at $($dir.FullName)" }

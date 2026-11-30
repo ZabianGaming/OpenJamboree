@@ -58,15 +58,15 @@ python3 recompiler/switchrecomp.py --build-runtime --target win64 --backend head
 A game folder holds `<Game>` (or `<Game>.exe`), which is a copy of the runtime, plus `<Game>_code.so` /
 `<Game>_code.dll` (the recompiled game), `<Game>_data/`, `<Game>.ini` and `<Game>.log`.
 
-For a local Windows playtest, run `_work/playtest-build.ps1` from the source checkout you want to test.
+For a local Windows playtest, run `tools/dev/playtest-build.ps1` from the source checkout you want to test.
 A successful build updates `recompdata/game/Jamboree.exe` (the game the start screen plays) when the game is
 closed and keeps the previous executable at `recompdata/game/.playtest/Jamboree.rollback.exe`. `-GameDir` takes an
-older `Recomp.exe` install too. `_work/run.ps1` starts the same game by default. If the game is running, close it and run
-`_work/playtest-build.ps1 -ApplyPending` to apply the staged build without recompiling. Use `-GameDir`
+older `Recomp.exe` install too. `tools/dev/run.ps1` starts the same game by default. If the game is running, close it and run
+`tools/dev/playtest-build.ps1 -ApplyPending` to apply the staged build without recompiling. Use `-GameDir`
 for an isolated install. The script changes only the runtime and its update files.
 
 `OpenJamboree.exe prepare` puts the runtime from `recompiler/bin/` in the game when only the runtime changed. Use the
-playtest build command for source-branch builds. Use `_work/build.py <output>` to build an isolated runtime without
+playtest build command for source-branch builds. Use `tools/dev/build.py <output>` to build an isolated runtime without
 updating a game.
 
 ### OpenJamboree release package and Recomp Launcher
@@ -173,7 +173,7 @@ ones used most: `SWR_NO_IMG_LEVEL`, `SWR_IMG_LEVEL_2D_ONLY`, `SWR_NO_CUBE_MIPGEN
 
 ### Keeping test artifacts small
 
-Run `_work/run.ps1` without `-ShotList` for input, performance and log checks. For a visual
+Run `tools/dev/run.ps1` without `-ShotList` for input, performance and log checks. For a visual
 check, request a few milestones with `-ShotList '36,70'`. For minigames, choose
 practice, active play and results when each phase needs evidence.
 
@@ -197,7 +197,7 @@ The save-library helper can stage hard links from a prepared build snapshot. Sup
 directory, which must contain both binaries and its replay configuration (`Recomp.ini`).
 
 ```powershell
-$replay = _work/save-library/prepare.ps1 -Checkpoint raceway-turn-02 -RuntimeDir $snapshot -ShareBinaries
+$replay = tools/dev/prepare-replay.ps1 -Checkpoint raceway-turn-02 -RuntimeDir $snapshot -ShareBinaries
 ```
 
 Once a dated replay is complete, keep the small set of evidence needed for review and record the
@@ -210,8 +210,8 @@ the original checkpoint. For other isolated copies under `_work`, supply their d
 `-GameDir` instead of a dated replay name.
 
 ```powershell
-_work/finish-replay.ps1 -Replay minigame-bay-20261127-001232143
-_work/finish-replay.ps1 -Replay minigame-bay-20261127-001232143 -Binaries -Apply
+tools/dev/finish-replay.ps1 -Replay minigame-bay-20261127-001232143
+tools/dev/finish-replay.ps1 -Replay minigame-bay-20261127-001232143 -Binaries -Apply
 ```
 
 ## 5. Reading an F5 trace

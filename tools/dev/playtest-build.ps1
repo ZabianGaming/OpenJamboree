@@ -9,7 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)   # tools/dev -> the project folder
 if (-not $GameDir) { $GameDir = Join-Path $root 'recompdata\game' }
 $game = (Resolve-Path -LiteralPath $GameDir).Path
 $exeName = if (Test-Path -LiteralPath (Join-Path $game 'Jamboree.exe')) { 'Jamboree' } else { 'Recomp' }

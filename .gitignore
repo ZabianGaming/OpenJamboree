@@ -88,15 +88,8 @@ Lossless.dll
 !SwitchRecomp.ini
 
 # ---- dev scratch: logs, dumps, screenshots, symbol caches made from the game ----
-_work/*
-!_work/*.py
-!_work/*.ps1
-!_work/*.sh
-!_work/*.c
-_work/*.orig
-!_work/save-library/
-_work/save-library/*
-!_work/save-library/prepare.ps1
+# _work/: local scratch (test output, logs, the save library); nothing in it is committed. Scripts go in tools/dev
+/_work/
 
 # ---- images and media (screenshots of the game) ----
 *.png

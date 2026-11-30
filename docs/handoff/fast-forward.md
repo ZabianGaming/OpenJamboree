@@ -50,8 +50,8 @@ Speed factor `g_speed` ∈ {1,2,4}:
 
 ## Verify
 
-- Background runs from checkpoint `minigame-bay` with `SWR_SPEED=1/2/4` (`_work/save-library/prepare.ps1`,
-  `_work/run.ps1`, shots at 20..60 s). Opening cutscene positions at 40 s with 1x: Roll 'em Raceway. 2x should be
+- Background runs from checkpoint `minigame-bay` with `SWR_SPEED=1/2/4` (`tools/dev/prepare-replay.ps1`,
+  `tools/dev/run.ps1`, shots at 20..60 s). Opening cutscene positions at 40 s with 1x: Roll 'em Raceway. 2x should be
   about twice as far along at the same time.
 - Log `performance:` lines: displayed FPS ~60 at every speed; GPU busy should not rise much at 2x/4x.
 - Minigame and board CPU turns at 4x: no desync, freezes or `15 s without a new image` reports.
