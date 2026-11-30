@@ -260,7 +260,7 @@ static void key_down(XKeyEvent* e){
         plat_mkdir("captures"); FILE* f=fopen("captures/threads.txt","w");   /* written next to the trace */
         if(f){ g_log_redirect=f; kernel_dump_threads(); g_log_redirect=NULL; fclose(f); }
         kernel_dump_threads(); gpu_gl_dump_rts(); } return;
-    case ACT_FPS: if(once){ g_opt_fps= g_opt_fps==0? 1 : 0; char t[300]; snprintf(t,sizeof t,"FPS limit: %s",g_opt_fps==0? "unlimited" : "60"); set_title(t);
+    case ACT_FPS: if(once){ g_opt_fps= g_opt_fps==0? 60 : 0; char t[300]; snprintf(t,sizeof t,"FPS limit: %s",g_opt_fps==0? "unlimited" : "60"); set_title(t);
         extern void ini_set(const char*, const char*); char v[8]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); } return;
   }
   if(hk) return;
