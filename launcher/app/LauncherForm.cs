@@ -529,9 +529,13 @@ public sealed class LauncherForm : Form
             Ui.TextIn(g, o.Name, Ui.F(16), Ui.Text, new RectangleF(r.X + 16, r.Y, r.Width * 0.45f, r.Height));
             int idx = IndexOf(o, Ini.Get(o.Key, o.Def));
             var vr = new RectangleF(r.X + r.Width * 0.45f, r.Y, r.Width * 0.55f - 14, r.Height);
-            Ui.TextIn(g, (idx > 0 ? "‹   " : "     ") + o.Values[idx].label + (idx < o.Values.Length - 1 ? "   ›" : "     "), Ui.F(16), f ? Ui.Text : Ui.Text2, vr, StringAlignment.Far);
+            string val = (idx > 0 ? "‹   " : "     ") + o.Values[idx].label + (idx < o.Values.Length - 1 ? "   ›" : "     ");
+            Ui.TextIn(g, val, Ui.F(16), f ? Ui.Text : Ui.Text2, vr, StringAlignment.Far);
             var oo = o;
-            Add(id, r, null, d => SetOpt(oo, d), vr.X + vr.Width * 0.5f);
+            // a click left of the value's middle (the ‹ side, or anywhere further left) lowers it, right of it raises it.
+            // The value is right-aligned, so its middle is measured rather than taken from the value box
+            float mid = vr.Right - Math.Min(Ui.Width(g, val, Ui.F(16)), vr.Width) / 2;
+            Add(id, r, null, d => SetOpt(oo, d), mid);
             y += 52;
         }
         if (focused != null) {
