@@ -601,11 +601,7 @@ public sealed class LauncherForm : Form
     {
         try {
             var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "OpenJamboree.lnk");
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-            dynamic sc = shell.CreateShortcut(lnk);
-            sc.TargetPath = Environment.ProcessPath; sc.WorkingDirectory = Paths.Home;
-            sc.IconLocation = Environment.ProcessPath + ",0"; sc.Description = "Super Mario Party Jamboree (OpenJamboree)";
-            sc.Save();
+            Shortcut.Create(lnk, Environment.ProcessPath, Paths.Home, "Super Mario Party Jamboree (OpenJamboree)");
             toolMsg = "Shortcut created on your desktop."; toolColor = Ui.Good;
         } catch (Exception e) { toolMsg = "The shortcut couldn't be created: " + e.Message; toolColor = Ui.Bad; }
         Invalidate();

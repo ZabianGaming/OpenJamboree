@@ -1,6 +1,7 @@
 // Where the start screen finds everything. The release folder (the project folder in a source checkout) holds
 // OpenJamboree.exe; everything made for the player goes in recompdata/ beside it (the Recomp Launcher's {data}).
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace OpenJamboree;
 
@@ -50,12 +51,17 @@ public static class Paths
     /// <summary>The start screen's own choices (picked files, answered cards), in recompdata/launcher.json.</summary>
     public static Dictionary<string, string> LoadState()
     {
-        try { if (File.Exists(StateFile)) return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(StateFile)) ?? new(); } catch { }
+        try { if (File.Exists(StateFile)) return JsonSerializer.Deserialize(File.ReadAllText(StateFile), StateJson.Default.DictionaryStringString) ?? new(); } catch { }
         return new();
     }
 
     public static void SaveState(Dictionary<string, string> s)
     {
-        try { Directory.CreateDirectory(Data); File.WriteAllText(StateFile, JsonSerializer.Serialize(s, new JsonSerializerOptions { WriteIndented = true })); } catch { }
+        try { Directory.CreateDirectory(Data); File.WriteAllText(StateFile, JsonSerializer.Serialize(s, StateJson.Default.DictionaryStringString)); } catch { }
     }
 }
+
+// the state file's JSON, made at build time: the trimmed release has no reflection-based serializer
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+internal partial class StateJson : JsonSerializerContext { }
