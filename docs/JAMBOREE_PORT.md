@@ -905,8 +905,13 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 10. Packaging: make `--link` the tool's default, and a release check that no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
 11. Release: tag a first GitHub release with `launcher/make_release.ps1`, then submit it to the Recomp Launcher catalog
     (recomplauncher.com/submit). Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
-    as a `.tar.xz` and an AppImage. Supporting the current game update (2.3.0, which the Fulixts fork targets) needs this
-    port's version-specific fixes rechecked against its code.
+    as a `.tar.xz` and an AppImage.
+14. Game updates (after 1.0, decided 2026-11-30): multi-version setup aimed at 2.4.0, the only update a Switch can
+    still download. Setup takes an optional update file (the unpacking is already in `launcher/app/Dump.cs`), knows
+    each version's `exefs/main` fingerprint, and keeps saves apart or backed up when the version changes. The board
+    button hook in `runtime/kernel.c` is pinned to 1.1.0's addresses and needs them found again per version. 2.3.0
+    (the Fulixts fork's target, setup-only support there, no runtime fixes of its own) can follow with its fingerprint
+    `c84556140322...` once someone with a 2.3.0 dump tests it.
 12. Launcher updates from GitHub Releases. The start screen already reads the repo's latest release
     (`api.github.com/repos/ZabianGaming/OpenJamboree/releases/latest`) at start and from Tools, and offers a newer one
     with a link to its page. Still to do: download the release's Windows zip in the start screen, check it against
