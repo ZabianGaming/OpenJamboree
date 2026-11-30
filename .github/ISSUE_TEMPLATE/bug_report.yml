@@ -1,0 +1,57 @@
+name: Bug report
+description: Something in the game or the start screen doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Never attach game files, keys (`prod.keys`, `title.keys`) or screenshots that show them.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Screenshots or a short video help.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where in the game
+      description: The board, minigame or menu, e.g. "Mega Wiggler's Tree Party, first turn" or "start screen, Game files".
+  - type: input
+    id: version
+    attributes:
+      label: OpenJamboree version
+      description: Shown at the bottom of the start screen, e.g. 1.0.0.
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Game dump
+      options:
+        - .nsp
+        - .xci
+        - Folder with exefs and romfs
+        - Recomp Launcher
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and driver version
+      description: e.g. NVIDIA RTX 4060 Ti, driver 581.57 (Device Manager or the GPU's control panel shows it).
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: e.g. Windows 11 24H2
+  - type: textarea
+    id: log
+    attributes:
+      label: Game log
+      description: >
+        Attach `Jamboree.log` (start screen: Tools > Open the game's log, or `recompdata\game\Jamboree.log`).
+        For setup problems, copy the Details text from Game files instead.

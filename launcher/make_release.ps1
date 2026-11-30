@@ -38,7 +38,7 @@ if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 New-Item -ItemType Directory -Force $Stage | Out-Null
 $Stage = (Resolve-Path $Stage).Path
 foreach ($f in (git ls-files --cached --others --exclude-standard)) {   # tracked, plus new files not yet committed
-    if ($f -like '_work/*' -or $f -in 'AGENTS.md', 'CLAUDE.md', '.gitignore') { continue }
+    if ($f -like '_work/*' -or $f -like '.github/*' -or $f -in 'AGENTS.md', 'CLAUDE.md', '.gitignore') { continue }
     $dst = Join-Path $Stage $f
     New-Item -ItemType Directory -Force (Split-Path -Parent $dst) | Out-Null
     Copy-Item -LiteralPath $f $dst
@@ -65,5 +65,9 @@ if ($badDirs) { throw "game folders in the release: $($badDirs.FullName -join ',
 if ($NoZip) { Write-Output $Stage; return }
 $zip = Join-Path $root "dist\OpenJamboree-v$Version-Windows-x64.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path (Join-Path $Stage '*') -DestinationPath $zip
+# Windows' tar (bsdtar) writes the zip with / in its paths; Compress-Archive in Windows PowerShell writes \, which
+# other unzip tools turn into file names with backslashes
+$items = @(Get-ChildItem -LiteralPath $Stage -Force | ForEach-Object { $_.Name })
+& (Join-Path $env:SystemRoot 'System32\tar.exe') -a -c -f $zip -C $Stage @items   # not Git's GNU tar, which can't write zips
+if ($LASTEXITCODE) { throw "tar failed to write $zip" }
 Write-Output $zip

@@ -77,6 +77,17 @@ source (without `_work/`), `recomplauncher.json` at the top, the runtime built f
 game folder. It needs the GCC and G++ from `recompiler/Install.bat`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
 to stage a test install without zipping.
 
+Cutting a release (owner approval needed for the merge and the publish):
+1. On a `release/vX.Y.Z` branch: the version line at the top of `docs/CHANGELOG.txt`, `docs/RELEASE_NOTES.md`, the
+   README status table. Pull request, owner review, merge into `main`.
+2. Build from a fresh clone of `main` (not the working folder): `git clone`, copy `deps/` in (or run
+   `recompiler/Install.bat`), then `launcher/make_release.ps1 -Version X.Y.Z`.
+3. Set the zip up from scratch in an empty folder (from the `.nsp` and from a dump folder) and boot it in background
+   mode.
+4. `gh release create vX.Y.Z dist/OpenJamboree-vX.Y.Z-Windows-x64.zip --target main --title "OpenJamboree X.Y.Z"
+   --notes-file docs/RELEASE_NOTES.md`. The start screen's update check reads `releases/latest`, so a pre-release
+   (`--prerelease`) is never offered to players; use one to test a build first.
+
 - `launcher/app` (C#, LibHac) builds `OpenJamboree.exe`; `launcher/build_launcher.ps1` puts it in the project folder,
   where a checkout runs it exactly like a release. Without arguments on Windows it is the start screen
   (`LauncherForm.cs`, drawn with GDI+, modelled on mkw-recomp's launcher): Play, the controller (XInput), Settings

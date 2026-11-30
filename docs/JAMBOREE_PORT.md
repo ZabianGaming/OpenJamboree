@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-11-29. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-11-30. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -803,6 +803,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-30 | Release 1.0.0 prep (background) | Version 1.0.0 in the changelog and release notes, the README's download link, SmartScreen note and tested-hardware row, a GitHub bug report form that Tools > Report a problem opens, and the release zip built from a fresh clone of the branch (65 MB, 1,705 entries, paths with `/` after switching the zip step to Windows' tar). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 17 minutes; the game booted into the intro at 58-60 FPS in background mode, and the start screen showed "OpenJamboree 1.0.0" and "Game files ready (game code 1.1.0)". | works |
 | 2026-11-29 | Start screen Settings arrows (owner) | Clicking the left arrow of a value raised it: the click split was the middle of the value box, but the value is right-aligned, so the arrow sat right of the split. The split is now the middle of the drawn value. The Graphics tab rendered as before off-screen. | fixed, owner to confirm |
 | 2026-11-29 | Leftovers removed (background) | `tools/nxshader` (the Vulkan renderer's shader translator; that renderer is not in this repo), the old GUI's `SwitchRecomp.ini`, `brt.py` and the two handoff notes (their open points are in section 8) left the repo. `replay.c` and `tools_sym.py` moved to `tools/dev/`. `get_gxx.py` became `tools/get_deps.py gxx`, which `recompiler/Install.bat` runs, so building from source is Install.bat then `build_runtime.bat`. `get_deps.py gxx` found G++ already in `deps/gcc`, and `build_runtime.bat` built the runtime with its icon. | works |
 | 2026-11-29 | Developer scripts to tools/dev (background) | `run.ps1`, `playtest-build.ps1`, `build.py`, `get_gxx.py`, `finish-replay.ps1` and the save library's `prepare.ps1` (now `prepare-replay.ps1`) moved to `tools/dev/`, pointing at the project folder and at `_work/` for their output and the save library. Eight one-off debugging scripts left git. `_work/` is ignored as a whole. `tools/dev/build.py` built a runtime and `tools/dev/run.ps1` ran the game in background mode with its screenshot in `_work/shots`. | works |
@@ -903,8 +904,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 8. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
 9. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
 10. Packaging: make `--link` the tool's default, and a release check that no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-11. Release: tag a first GitHub release with `launcher/make_release.ps1`, then submit it to the Recomp Launcher catalog
-    (recomplauncher.com/submit). Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
+11. Release: 1.0.0 (procedure in the developer guide, section 2). Then submit it to the Recomp Launcher catalog
+    (recomplauncher.com/submit), and test it on AMD and Intel graphics. Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
     as a `.tar.xz` and an AppImage.
 14. Game updates (after 1.0, decided 2026-11-30): multi-version setup aimed at 2.4.0, the only update a Switch can
     still download. Setup takes an optional update file (the unpacking is already in `launcher/app/Dump.cs`), knows
