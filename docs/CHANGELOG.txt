@@ -1,8 +1,12 @@
-OpenJamboree (Super Mario Party Jamboree on Switch2Recomp 0.4.1) - unreleased
+OpenJamboree 1.0.0 (2026-11-30) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
+
+The first release. Everything below, down to the Switch2Recomp 0.4.1 notes, is in it.
 
 Newest first. Every change adds its line here (see AGENTS.md); details, evidence and causes are in
 docs/JAMBOREE_PORT.md under the bug number.
 
+- Release 1.0.0: the release zip on GitHub, a bug report form (Tools > Report a problem opens it), and the README
+  explains the SmartScreen warning and where to unzip.
 - Start screen Settings: clicking the left arrow of a value lowers it again (the click split sat in the middle of
   the value box, right of the arrow, so it raised the value).
 - Removed leftovers: the Vulkan renderer's shader translator (that renderer isn't in this port), the old GUI's

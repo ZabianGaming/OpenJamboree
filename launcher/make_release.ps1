@@ -38,7 +38,7 @@ if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
 New-Item -ItemType Directory -Force $Stage | Out-Null
 $Stage = (Resolve-Path $Stage).Path
 foreach ($f in (git ls-files --cached --others --exclude-standard)) {   # tracked, plus new files not yet committed
-    if ($f -like '_work/*' -or $f -in 'AGENTS.md', 'CLAUDE.md', '.gitignore') { continue }
+    if ($f -like '_work/*' -or $f -like '.github/*' -or $f -in 'AGENTS.md', 'CLAUDE.md', '.gitignore') { continue }
     $dst = Join-Path $Stage $f
     New-Item -ItemType Directory -Force (Split-Path -Parent $dst) | Out-Null
     Copy-Item -LiteralPath $f $dst

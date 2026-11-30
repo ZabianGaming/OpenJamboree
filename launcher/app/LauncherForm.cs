@@ -569,7 +569,7 @@ public sealed class LauncherForm : Form
             ("gamefolder", "Open the game folder", "The built game with its .ini, log and caches", () => Open(Paths.GameDir), Directory.Exists(Paths.GameDir)),
             ("gamelog", "Open the game's log", "Jamboree.log from the last time the game ran", () => Open(Paths.Log), File.Exists(Paths.Log)),
             ("checkupdate", "Check for updates", updChecking ? "Checking…" : $"You have OpenJamboree {Paths.Version}", () => _ = CheckUpdates(true), !updChecking),
-            ("report", "Report a problem", "Opens the issue form on GitHub. Attach Jamboree.log from the game folder.", () => Open($"https://github.com/{Paths.Repo}/issues/new"), true),
+            ("report", "Report a problem", "Opens the issue form on GitHub. Attach Jamboree.log from the game folder.", () => Open($"https://github.com/{Paths.Repo}/issues/new?template=bug_report.yml"), true),
         };
         foreach (var (id, title, desc, ok, on) in rows) {
             var r = new RectangleF(x, y, cw, 56);

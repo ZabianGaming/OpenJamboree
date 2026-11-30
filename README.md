@@ -30,7 +30,8 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
 | Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows OpenGL, including the board turn menu and balloon destination selector |
-| Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; full parties and board events still to test (see the playtest log in the port notes) |
+| Tested on | Windows 11 with an NVIDIA RTX 4060 Ti. AMD and Intel graphics haven't been tested yet: reports are welcome |
+| Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; full 10-turn parties and later board events not yet played through (see the playtest log in the port notes) |
 
 Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT.md`](docs/JAMBOREE_PORT.md). Changes
 by release: [`docs/CHANGELOG.txt`](docs/CHANGELOG.txt).
@@ -45,12 +46,19 @@ by release: [`docs/CHANGELOG.txt`](docs/CHANGELOG.txt).
 
 ## Setup
 
-**Release package (recommended).** Unzip `OpenJamboree-v<version>-Windows-x64.zip` and run `OpenJamboree.exe`. Its
+**Release package (recommended).** Download `OpenJamboree-v<version>-Windows-x64.zip` from the
+[latest release](https://github.com/ZabianGaming/OpenJamboree/releases/latest), unzip it into a folder of its own
+(for example `C:\Games\OpenJamboree`, not inside Program Files) and run `OpenJamboree.exe`. Its
 start screen has **Play**, **Settings**, **Game files** and **Tools**, and works with the mouse, the keyboard or a
 controller. The first time, **Set up the game** opens Game files: pick your game file and `prod.keys` (it finds
 `prod.keys` where Ryujinx and the yuzu family keep it, and offers a Jamboree `.nsp`/`.xci` it finds in your usual
 folders), then press **Set up**. It checks the copy in seconds, fetches GCC once (hash-checked), unpacks the game with
 your keys and recompiles it (10 to 30 minutes the first time). After that, **Play** starts the game.
+
+> **Windows protected your PC?** `OpenJamboree.exe` isn't code-signed, so SmartScreen warns the first time. Choose
+> **More info**, then **Run anyway**. Some antivirus programs also flag the game's freshly compiled
+> `Jamboree_code.dll`; it is built on your PC from your own dump. If yours quarantines it, allow the OpenJamboree
+> folder and press **Build again** in Game files.
 
 - **Settings**: fullscreen, console mode, language, resolution scale, texture filtering, shadows, the FPS limit and
   counter, the mouse and the button layout, saved to the game's `.ini` (most also change in game with F1).
@@ -134,7 +142,9 @@ likely to want:
 
 ## If something goes wrong
 
-- Send `recompdata/game/Jamboree.log` (**Tools > Open the game's log** on the start screen). The F5 trace goes to
+- Report it with **Tools > Report a problem** on the start screen, which opens the
+  [bug report form](https://github.com/ZabianGaming/OpenJamboree/issues/new?template=bug_report.yml), and attach
+  `recompdata/game/Jamboree.log` (**Tools > Open the game's log**). The F5 trace goes to
   `recompdata/game/captures/`, and `performance.txt` summarizes slow frames.
 - If the F1 menu has no Hotkeys tab, the game is running an older runtime: build the game again from **Game files**.
 - The game can't find its data: the dump was moved or deleted. Pick it again in **Game files** and press **Build
