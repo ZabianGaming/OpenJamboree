@@ -74,7 +74,7 @@ updating a game.
 `launcher/make_release.ps1 -Version <x.y.z>` builds `dist/OpenJamboree-v<x.y.z>-Windows-x64.zip`: the tracked and new
 source (without `_work/`), `recomplauncher.json` at the top, the runtime built from this source with GCC,
 `OpenJamboree.exe` and a clean embedded Python from NuGet (hash-checked). It refuses to package any game file or
-game folder. It needs the GCC from `Install.bat` plus `get_gxx.py`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
+game folder. It needs the GCC and G++ from `recompiler/Install.bat`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
 to stage a test install without zipping.
 
 - `launcher/app` (C#, LibHac) builds `OpenJamboree.exe`; `launcher/build_launcher.ps1` puts it in the project folder,
@@ -102,7 +102,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 
 | Path | What it does |
 | --- | --- |
-| `recompiler/`: `switchrecomp.py`, `a64.py`, `codegen.py`, `brt.py`, `nxloader.py`, `tools_sym.py` (`bin/` holds the built runtimes) | Recompiler: loads NSO/NRO, decodes AArch64 (`a64.py`), emits C (`codegen.py`), compiles the module |
+| `recompiler/`: `switchrecomp.py`, `a64.py`, `codegen.py`, `nxloader.py` (`bin/` holds the built runtimes) | Recompiler: loads NSO/NRO, decodes AArch64 (`a64.py`), emits C (`codegen.py`), compiles the module |
 | `runtime/main.c` | Startup, `.ini` options (`INI_OPTS` table, `INI_ALIAS` for old Spanish keys), stall watchdog, `threads.txt` |
 | `runtime/kernel.c`, `svc_*.c`, `ipc.c` | Horizon kernel, SVCs, IPC and HLE services (fs, hid, vi, am, audio, nvdrv...) |
 | `runtime/nvdrv.c`, `host1x.c` | nvhost devices, syncpoints, GPFIFO submits, NVDEC/VIC |
@@ -118,7 +118,8 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `runtime/settings_ui.c` | F1 settings menu (Controls and Graphics tabs): options, input, and its image (Hind through `runtime/stb/stb_truetype.h`), which `gpu_gl.c` blends over the game |
 | `runtime/lsfg.c` | Lossless Scaling frame generation integration |
 | `tools/get_deps.py`, `recompiler/Install.bat` | the pinned, hash-checked downloads into `deps/` (GCC, Python, SDL) |
-| `tools/replay.c` | Offline replay of one captured draw (section 5.4) |
+| `tools/dev/replay.c` | Offline replay of one captured draw (section 5.4) |
+| `tools/dev/tools_sym.py` | Symbolizes trace addresses against the game's modules |
 
 ### How a frame flows
 1. The game writes GPU commands and calls `nvdrv` SubmitGpfifo → `gpu_submit()` queues the work for the GPU thread
@@ -254,11 +255,11 @@ results (`convert dNNNN.ppm -format '%[fx:mean]' info:` on each half), texture m
 constants.
 
 ### 5.4 Replaying a draw offline (no game needed)
-`tools/replay.c` draws one captured fullscreen pass with Mesa's software renderer, so you can change inputs and
+`tools/dev/replay.c` draws one captured fullscreen pass with Mesa's software renderer, so you can change inputs and
 see what the shader does:
 
 ```sh
-gcc -O1 -o replay tools/replay.c -lEGL -lGL -lm
+gcc -O1 -o replay tools/dev/replay.c -lEGL -lGL -lm
 # the shader: replace binding=113 (render scale UBO) with binding=80, llvmpipe has fewer UBO slots
 sed 's/binding=113/binding=80/' captures/traces/1/sh_<fs>_fs.glsl > fs.glsl
 EGL_PLATFORM=surfaceless ./replay fs.glsl captures/traces/1/sh_<vs>_vs.glsl captures/traces/1/cbdata.bin config.txt out.ppm

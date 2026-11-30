@@ -1,6 +1,7 @@
 @echo off
 rem SwitchRecomp: downloads what's missing into this folder, with internet and nothing else to do (no admin rights,
-rem nothing gets installed on the system): Python (to recompile games) and GCC (makes recompiled games faster).
+rem nothing gets installed on the system): Python (to recompile games), GCC (makes recompiled games faster), its C++
+rem compiler (to build the runtime from source) and SDL3 (controllers).
 rem SwitchRecomp opens it by itself when Python is missing.
 title SwitchRecomp - Install
 cd /d "%~dp0.."

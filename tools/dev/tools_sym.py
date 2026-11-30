@@ -1,5 +1,6 @@
-import sys, bisect, subprocess
-sys.path.insert(0,'.')
+# symbolizes addresses from a trace against the game's modules: tools_sym.py <game folder> <addr>...
+import os, sys, bisect, subprocess
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'recompiler'))
 import nxloader
 mods,_,_=nxloader.load_program(sys.argv[1])
 tab=[]

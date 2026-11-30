@@ -375,7 +375,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - `plat.c`: missing `#include <math.h>`; `svc_core.c`: `ipc_warn_once` used before its declaration.
 - `plat.c`: prebuilt `vp9/win/libvpx.a` calls `_setjmp`, which the UCRT import library no longer exports; a jump shim
   to `__intrinsic_setjmp`.
-- The GCC from `Install.bat` has no C++ compiler (the runtime needs it for `bcn/*.cpp`): `tools/dev/get_gxx.py` adds
+- The GCC from `Install.bat` had no C++ compiler (the runtime needs it for `bcn/*.cpp`): `tools/get_deps.py gxx` now adds
   conda-forge `gxx_impl_win-64 16.2.0` (sha256-checked) to `deps/gcc/`. This belongs in `tools/get_deps.py`.
 - The rebuilt runtime is ~5 MB; the shipped one was ~20 MB because it also had the optional `renderer=vulkan/eden`
   libraries, whose prebuilt archives aren't in this package. `renderer=opengl` (default) is what's used.
@@ -732,11 +732,9 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 Tools in `_work/`: `run.ps1` launches in the background unless `-Foreground` is given. It posts keys to the game
 window with `Q+E` chords and `vk@ms` holds, uses the runtime's F7 capture for screenshots, and requests a normal exit
 when time is up. It refuses to start while Recomp is running. Use `-GameDir` for a separate test install that links
-the dump in place and uses its own save directory. Other tools include `fn.sh` (print the generated C of one function), `dynsym.py`
-(symbolize `SWR_TRACE_DYN` output), `build.py`
-(rebuild the runtime, ~30 s), `stackdump.c` + `resolve.py` (every host thread's stack, symbolized), `glcompile.c`
-(compile one GLSL file on the real driver and time it), `syms.py` (search the dump's symbol tables), `thr.py`
-(symbolize `threads.txt`), `get_gxx.py`.
+the dump in place and uses its own save directory. Other tools in `tools/dev/`: `build.py` (rebuild the runtime, ~30 s), `tools_sym.py` (symbolize trace addresses) and
+`replay.c` (replay one captured draw). The one-off helpers used for earlier bugs (`fn.sh`, `dynsym.py`, `stackdump.c`,
+`resolve.py`, `glcompile.c`, `syms.py`, `thr.py`) are in the git history before the move to `tools/dev`.
 
 ## 5. What the finished product is
 
@@ -762,7 +760,7 @@ What the distributed package contains (no game data, no game code):
 
 | Ship | Why |
 | --- | --- |
-| `recompiler/` (`switchrecomp.py`, `a64.py`, `codegen.py`, `nxloader.py`, `brt.py`, `tools_sym.py`) | the recompiler that turns the user's own exefs into a DLL locally |
+| `recompiler/` (`switchrecomp.py`, `a64.py`, `codegen.py`, `nxloader.py`) | the recompiler that turns the user's own exefs into a DLL locally |
 | `recompiler/bin/runtime_win64_win32.exe` | the runtime (OS services, GPU → OpenGL, audio, video) with the fixes above |
 | `runtime/` source, `LICENSE.txt`, `NOTICE.txt`, `README.md`, `docs/CHANGELOG.txt` | AGPL v3 requires the source; NOTICE requires the MZ Labs credit and startup screen |
 | `recompiler/Install.bat`, `tools/get_deps.py` | downloads Python and GCC (+ g++) on the user's PC, hash-checked |
@@ -805,6 +803,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-11-29 | Leftovers removed (background) | `tools/nxshader` (the Vulkan renderer's shader translator; that renderer is not in this repo), the old GUI's `SwitchRecomp.ini`, `brt.py` and the two handoff notes (their open points are in section 8) left the repo. `replay.c` and `tools_sym.py` moved to `tools/dev/`. `get_gxx.py` became `tools/get_deps.py gxx`, which `recompiler/Install.bat` runs, so building from source is Install.bat then `build_runtime.bat`. `get_deps.py gxx` found G++ already in `deps/gcc`, and `build_runtime.bat` built the runtime with its icon. | works |
 | 2026-11-29 | Developer scripts to tools/dev (background) | `run.ps1`, `playtest-build.ps1`, `build.py`, `get_gxx.py`, `finish-replay.ps1` and the save library's `prepare.ps1` (now `prepare-replay.ps1`) moved to `tools/dev/`, pointing at the project folder and at `_work/` for their output and the save library. Eight one-off debugging scripts left git. `_work/` is ignored as a whole. `tools/dev/build.py` built a runtime and `tools/dev/run.ps1` ran the game in background mode with its screenshot in `_work/shots`. | works |
 | 2026-11-29 | One readme (docs only) | `README.txt` merged into `README.md` (setup, controls, hotkeys, options, troubleshooting, recompiling by hand); its third-party licence list moved to `NOTICE.txt`; `CHANGELOG.txt` moved to `docs/`. The runtime's "no game dump" message now points to README.md. | done |
 | 2026-11-29 | Hotkeys tab and normal speed key (background) | In Party Plaza, F8 set 2x and F10 1x. In the F1 menu, E opened the Hotkeys tab; Down to Normal speed, Enter, then Insert set it to Insert (`key_normal_speed=Insert` in the ini). After closing the menu, F8 set 2x and Insert set 1x. Window dumps of the Hotkeys and Controls tabs showed every row, the help line and the pointer to the Hotkeys tab. The owner's ini was restored afterwards. The Windows runtime built with the icon again. Linux was not built. | works on Windows |
@@ -887,8 +886,6 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-Start with the [playtest triage handoff](handoff/playtest-triage.md).
-
 1. Owner check M13 on the cold-cache fix (bug 29). Then recheck the older first-entry gaps on the other boards
    (section 9) and the Galleria `bd05` stall with the fix. Compare Raceway with the volcano board in both launch orders.
 2. Remaining cold-load black areas: why skipped materials leave black silhouettes rather than nothing
@@ -904,8 +901,7 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
    game's own fade or a rendering bug.
 8. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
 9. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
-10. Packaging: fold `get_gxx.py` into `tools/get_deps.py`, make `--link` the tool's default, and a release check that
-   no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
+10. Packaging: make `--link` the tool's default, and a release check that no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
 11. Release: tag a first GitHub release with `launcher/make_release.ps1`, then submit it to the Recomp Launcher catalog
     (recomplauncher.com/submit). Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
     as a `.tar.xz` and an AppImage. Supporting the current game update (2.3.0, which the Fulixts fork targets) needs this
@@ -917,7 +913,7 @@ Start with the [playtest triage handoff](handoff/playtest-triage.md).
     version for an undo, and restart; then run the game files' rebuild only if the build needs it. Test it against a
     real first release and a pre-release. Skip it when `RECOMPLAUNCHER=1` (the launcher updates the game itself).
 13. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
-    turn and in an active minigame. See `docs/handoff/fast-forward.md`.
+    turn and in an active minigame (F8 cycles 1x, 2x, 4x; `SWR_SPEED` in section 4 starts at a speed).
 
 ## 9. Board coverage
 

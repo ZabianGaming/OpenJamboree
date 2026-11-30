@@ -13,9 +13,9 @@ Set-Location $root
 $py = Join-Path $root 'deps\python\python.exe'
 if (-not (Test-Path $py)) { throw 'deps\python\python.exe is missing: run recompiler\Install.bat first' }
 
-# 1) the runtime, from this source (needs the GCC from Install.bat / get_gxx.py)
+# 1) the runtime, from this source (needs the GCC and G++ from recompiler\Install.bat)
 $gcc = Join-Path $root 'deps\gcc\Library\bin\x86_64-w64-mingw32-gcc.exe'
-if (-not (Test-Path $gcc)) { throw 'GCC is missing: run recompiler\Install.bat, then deps\python\python.exe tools\dev\get_gxx.py' }
+if (-not (Test-Path $gcc)) { throw 'GCC is missing: run recompiler\Install.bat' }
 & $py -u recompiler\switchrecomp.py --build-runtime --cc $gcc
 if ($LASTEXITCODE) { throw 'building the runtime failed' }
 $runtime = Join-Path $root 'recompiler\bin\runtime_win64_win32.exe'

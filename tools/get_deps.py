@@ -4,8 +4,8 @@
 # downloads what SwitchRecomp needs and doesn't come in the package, into the SwitchRecomp folder (no admin, no
 # password, nothing installed on the system): GCC from conda-forge into gcc/, and on linux SDL2 into lib/ (from the
 # pysdl2-dll wheel on PyPI). started by Install.bat (windows, after it got python) or Install.sh (linux).
-#   get_deps.py           everything that's missing
-#   get_deps.py gcc|sdl   only that
+#   get_deps.py                everything that's missing (on Windows: SDL3, GCC and its C++ compiler)
+#   get_deps.py gcc|gxx|sdl|sdl3   only that (setup needs only gcc; gxx builds the runtime from source)
 import hashlib, io, json, os, shutil, sys, tarfile, tempfile, time, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +55,10 @@ LINUX_PKGS = {
     'noarch/kernel-headers_linux-64-5.14.0-he073ed8_3.conda': 'c4d973dd80ab10028b3e4c58c1c6d8f437bfeaf6069dafb1130dabc550e9caf4',
 }
 PKGS = WIN_PKGS if WIN else LINUX_PKGS
+# the C++ compiler on top of GCC, for building the runtime from source (bcn/*.cpp); the game itself only needs C
+WIN_GXX_PKGS = {
+    'win-64/gxx_impl_win-64-16.2.0-hdbe55fc_7.conda': 'a9ee571df9ca3ec7ac8ec85916a12615e7c5ab0740d17f930abfb8730528935c',
+}
 
 
 # SDL2 for the linux tool: pysdl2-dll 2.32.10 (manylinux2014, runs on glibc 2.17+)
@@ -281,13 +285,32 @@ def install_gcc(force=False):
     return 0
 
 
+def install_gxx():
+    print('G++ (the C++ compiler, to build the runtime from source)')
+    gxx = os.path.join(DEST, 'Library', 'bin', 'x86_64-w64-mingw32-g++.exe')
+    if os.path.isfile(gxx):
+        print('  already there\n'); return 0
+    if not works():
+        print('  needs GCC first (get_deps.py gcc)\n'); return 1
+    try:
+        for p, sha in WIN_GXX_PKGS.items():
+            print('  %s' % p.split('/')[-1]); sys.stdout.flush()
+            relocate(unpack(get(p, sha)), DEST)
+    except Exception as e:
+        print('\n  the download failed: %s' % e); return 1
+    shutil.rmtree(os.path.join(DEST, '_downloads'), ignore_errors=True)
+    print('  done\n')
+    return 0
+
+
 def main():
-    what = sys.argv[1:] or (['sdl3', 'gcc'] if WIN else ['sdl', 'gcc'])
+    what = sys.argv[1:] or (['sdl3', 'gcc', 'gxx'] if WIN else ['sdl', 'gcc'])
     print('SwitchRecomp: installing what is missing (into the SwitchRecomp folder, nothing goes on the system)\n')
     r = 0
     if 'sdl' in what and not WIN: r |= install_sdl()
     if 'sdl3' in what and WIN: r |= install_win_gamepads()
     if 'gcc' in what: r |= install_gcc(force=os.environ.get('SWR_OWN_GCC') == '1')
+    if 'gxx' in what and WIN and not r: r |= install_gxx()
     print('All done!' if not r else 'Something failed, see above.')
     return r
 

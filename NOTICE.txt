@@ -54,9 +54,8 @@ on nxnative (https://github.com/seedds/nxnative, MIT, (c) seedds) and pokopia-na
 astc-encoder (Apache-2.0), bc7enc_rdo (MIT or Unlicense), stb_dxt by Sean Barrett (public domain or MIT) and RenderDoc's
 renderdoc_app.h ((c) Baldur Karlsson, MIT), each with its licence text.
 
-Its shaders are translated while the game runs by tools/nxshader: nxs_live.py (SwitchRecomp), the nxs_*.py and dmsh_*.py
-scripts (from the same fork, porting parts of nxnative, MIT) and xlate_bin, nxnative's dmsh_xlate built on Ryujinx's
-shader translator (https://github.com/Ryubing, MIT). Their licences are in tools/nxshader/xlate_bin.
+Its shaders were translated by tools/nxshader (nxnative's translator built on Ryujinx's, MIT), which this port does
+not include since it ships without the Vulkan renderer.
 
 Eden renderer (renderer=eden): runtime/edenvk/src contains video_core, shader_recompiler and parts of common from the
 Eden Emulator Project (GPL-3.0-or-later, https://git.eden-emu.dev/eden-emu/eden), which includes code from the yuzu
@@ -89,7 +88,6 @@ Each keeps its own license. The AGPL v3 in LICENSE.txt covers the SwitchRecomp c
   stb_truetype (public domain / MIT)   F1 menu text   runtime/stb/stb_truetype.h
   SPIRV-Cross (Khronos, Apache 2.0)    LSFG shaders   runtime/spvc/LICENSE-SPIRV-Cross.txt
   texture2ddecoder (MIT)               BCn textures   runtime/bcn/LICENSE_texture2ddecoder.txt
-  Shader translator (MIT)                              tools/nxshader/xlate_bin
   TCC (LGPL)                           fast compiler  deps/tcc/COPYING.txt
   Python (PSF license)                 setup step     deps/python/LICENSE.txt (downloaded, or in the release)
   SDL3 (zlib)                          controllers    deps/lib/SDL3-LICENSE.txt (downloaded by setup)
