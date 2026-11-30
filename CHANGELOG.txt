@@ -5,6 +5,8 @@ docs/JAMBOREE_PORT.md under the bug number.
 
 - Tidier folder: OpenJamboree.exe, the readmes and the licence at the top; the recompiler in recompiler\, the start
   screen and setup scripts in launcher\, downloaded tools (GCC, Python, SDL3) in deps\, developer docs in docs\.
+- Removed SwitchRecomp's old GUI tool (OpenJamboree.exe replaces it); the offline draw replay moved to
+  tools\replay.c and the Hind font licence to runtime\OFL-Hind.txt.
 - New OpenJamboree logo: the start screen, the icon of OpenJamboree.exe and of the game (Jamboree.exe, its window and
   taskbar button) and the README.
 - OpenJamboree.exe start screen: Play, Settings, Game files and Tools (save backups, desktop shortcut, update check),

@@ -31,11 +31,7 @@ License 2.0. Those parts keep that license's notice and are distributed here
 as part of the AGPL v3 work.
 
 F1 settings menu text: stb_truetype by Sean Barrett (runtime/stb/stb_truetype.h, public domain or MIT,
-license text at the end of that file) rasterizes the Hind font (SIL Open Font License 1.1).
-Background music decoders: dr_wav/dr_mp3 by David Reid and stb_vorbis by
-Sean Barrett and contributors. Their licenses are retained in tools/swrtool/audio_decode/.
-Windows tool build libraries: SDL2, SDL2_image, SDL2_ttf (including FreeType and
-HarfBuzz); copyright/license notices are retained under tools/swrtool/deps/.
+license text at the end of that file) rasterizes the Hind font (SIL Open Font License 1.1, runtime/OFL-Hind.txt).
 
 Switch 2 graphics: the task/mesh pipeline emulation (runtime/gpu_gl.c mesh_run, the ISBE handling in sm86.c and
 shader.c) follows the stage buffer layout and register fields documented by the Eden Emulator Project and its

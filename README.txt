@@ -44,28 +44,9 @@ notice) that the recompiler and every recompiled game show when they start.
         hactool -k prod.keys --basenca=base.nca --exefsdir=exefs --romfsdir=romfs  update.nca
      You end up with a folder that has exefs\ and romfs\ inside.
 
-  b) Open SwitchRecomp.exe. It looks like the Switch HOME menu and works with
-     the mouse (also keyboard: arrows + Enter / Esc, or a controller).
-     - The first tile, "Recompile a game": pick the game folder (the one with
-       exefs\ and romfs\). The game is written to the games\ folder and shows
-       up in the row with its icon.
-     - Click a game to start it. Right click (or the "-/+ Options" hint) opens
-       its options: start, update its runtime, recompile its code, open its
-       folder, its icon (pick any picture, or go back to the game's own), and
-       the game settings (TV mode, resolution, shadows...).
-     - Games are found in the games folder and its subfolders (one folder per
-       game is fine). Settings > Games folder changes where that is.
-     - Games without an icon get the one from their _data folder or from the
-       dump (icon_AmericanEnglish.dat in control\) automatically.
-     - Round buttons:  Update all games  puts the runtime of this package in
-                                         every game already made (only the
-                                         .exe changes; saves, options and the
-                                         game code stay). A number on it says
-                                         how many games have an older runtime.
-                       Games folder      Settings (compiler, theme)   Close
-     - Compiler (Settings):  GCC  takes longer to compile, the game runs faster
-                             TCC  compiles in seconds, the game runs slower
-       GCC comes from Install.bat (deps\gcc\ folder). Without it TCC is used.
+  b) Run OpenJamboree.exe and use Set up the game (see 0), or recompile from
+     the command line below. GCC comes from Install.bat (deps\gcc\); without it
+     TCC is used (compiles in seconds, the game runs slower).
 
   Command line:
      deps\python\python.exe recompiler\switchrecomp.py C:\path\to\game -o MyGame
@@ -151,10 +132,8 @@ Third-party components
 --------------------------------------------------------------------------------
   OpenH264 (Cisco, BSD 2-clause)        game videos   runtime\oh264\LICENSE
   Opus (Xiph.Org, BSD 3-clause)         game audio    runtime\opus\LICENSE
-  Hind, Barlow Semi Condensed (OFL)    tool text     tools\swrtool\fonts\OFL-*.txt
+  Hind (OFL)                           F1 menu text  runtime\OFL-Hind.txt
   stb_truetype (public domain / MIT)   F1 menu text  runtime\stb\stb_truetype.h
-  SDL2, SDL2_ttf, SDL2_image (zlib)    tool          (linked into SwitchRecomp.exe,
-    with FreeType, libpng, libjpeg-turbo and zlib under their own licenses)
   SPIRV-Cross (Khronos, Apache 2.0)     LSFG shaders  runtime\spvc\LICENSE-SPIRV-Cross.txt
   texture2ddecoder (MIT)                BCn textures  runtime\bcn\LICENSE_texture2ddecoder.txt
   TCC (LGPL)                            deps\tcc\COPYING.txt

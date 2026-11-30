@@ -5,7 +5,7 @@ the release until it is fixed or explained. Report the results with the template
 
 | Level | What | Who runs it | Time |
 | --- | --- | --- | --- |
-| 0 | The four runtimes and the tool build, packages are complete | developer | 5 min |
+| 0 | The four runtimes and the start screen build, the release package is complete | developer | 5 min |
 | 1 | Unit tests (audio, recording clock) | developer | 1 min |
 | 2 | Homebrew GPU test programs, screenshots compared with a baseline | developer, Linux | 5 min |
 | 3 | Games, scene by scene | user | 30 min |
@@ -21,14 +21,13 @@ From the `SwitchRecomp` folder:
 for t in "linux x11 gcc" "win64 win32 x86_64-w64-mingw32-gcc" "linux headless gcc" "win64 headless x86_64-w64-mingw32-gcc"; do
   set -- $t; python3 recompiler/switchrecomp.py --build-runtime --target $1 --backend $2 --cc $3 2>&1 | grep -E "error|Done"
 done
-tools/swrtool/build_tool.sh SwitchRecomp.exe && tools/swrtool/build_tool_linux.sh SwitchRecomp.bin
+powershell -File launcher/make_release.ps1 -Version 0.0.0-test   # Windows: OpenJamboree.exe and the zip
 ```
 
 Pass when:
 - all four print `Done:` and nothing prints `error`;
-- the runtime inside each package is the one just built (`md5sum` the package's `recompiler/bin/` files against `recompiler/bin/`);
-- the Windows zip and the Linux tar.gz are under 20 MB and contain no `deps/`, `games/*/*` or
-  `__pycache__`;
+- the runtime inside the package is the one just built (`md5sum` the package's `recompiler/bin/` files against `recompiler/bin/`);
+- the Windows zip contains no game files, `recompdata/`, `_work/` or `__pycache__` (only `deps/python`);
 - every new source file starts with the MZ Labs header and `CHANGELOG.txt` has a line for the change.
 
 For the Windows playtest updater, use `_work/playtest-build.ps1 -GameDir <isolated game folder>`.
@@ -260,7 +259,7 @@ and one during departure are enough to review this path.
 
 ```
 Runtime: 0.4.1, built <date>, from <what changed>
-Level 0: builds OK / packages OK (zip X MB, tar.gz Y MB)
+Level 0: builds OK / package OK (zip X MB)
 Level 1: N PASS / failures: ...
 Level 2: N same, M different: <test>: <pixels>, <cause or "known noise">
 Level 3: <game>: <scene> OK / <problem> (log, screenshot)

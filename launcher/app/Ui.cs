@@ -62,7 +62,7 @@ public static class Ui
     static Image logo;
     static bool logoTried;
 
-    /// <summary>The port's logo (tools/launcher/logo.png, embedded); the drawn die if it is missing.</summary>
+    /// <summary>The port's logo (launcher/app/logo.png, embedded); the drawn die if it is missing.</summary>
     public static void Logo(Graphics g, RectangleF r)
     {
         if (!logoTried) {
@@ -79,7 +79,7 @@ public static class Ui
 
     static byte[] ReadAll(Stream s) { using var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); }
 
-    /// <summary>The window's icon, every size of tools/launcher/icon.ico.</summary>
+    /// <summary>The window's icon, every size of launcher/app/icon.ico.</summary>
     public static Icon AppIcon()
     {
         try { using var st = typeof(Ui).Assembly.GetManifestResourceStream("icon.ico"); if (st != null) return new Icon(new MemoryStream(ReadAll(st))); } catch { }

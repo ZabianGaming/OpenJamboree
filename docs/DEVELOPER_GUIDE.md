@@ -30,7 +30,7 @@ sudo apt install build-essential gcc python3 \
 - `gcc`, `python3`: the recompiler and the Linux runtime.
 - `libsdl2-dev`, `libx11-dev`, `libgl-dev`: the Linux x11 runtime (audio uses SDL2).
 - `x86_64-w64-mingw32-gcc` (the **win32 thread model** variant): cross-builds the Windows runtime and tool.
-- `squashfs-tools`: builds the AppImage. `p7zip-full`: opens users' capture `.7z` files.
+- `p7zip-full`: opens users' capture `.7z` files.
 - `imagemagick`: converts the `.ppm` images in traces (`convert x.ppm x.png`, `montage`).
 - `libegl-dev` and Mesa (llvmpipe): offscreen replay of captured shaders (section 5.4).
 - `wine` (optional): runs the Windows build to check it starts.
@@ -53,10 +53,6 @@ python3 recompiler/switchrecomp.py --build-runtime --target win64 --backend win3
 python3 recompiler/switchrecomp.py --build-runtime --target linux --backend headless --cc gcc
 python3 recompiler/switchrecomp.py --build-runtime --target win64 --backend headless --cc x86_64-w64-mingw32-gcc
 # outputs: recompiler/bin/runtime_linux_x11, runtime_win64_win32.exe, runtime_*_headless[.exe]
-
-# the GUI tool (SwitchRecomp.exe / SwitchRecomp.bin)
-tools/swrtool/build_tool.sh SwitchRecomp.exe        # Windows tool, cross-built
-tools/swrtool/build_tool_linux.sh SwitchRecomp.bin  # Linux tool
 ```
 
 A game folder holds `<Game>` (or `<Game>.exe`), which is a copy of the runtime, plus `<Game>_code.so` /
@@ -69,14 +65,9 @@ older `Recomp.exe` install too. `_work/run.ps1` starts the same game by default.
 `_work/playtest-build.ps1 -ApplyPending` to apply the staged build without recompiling. Use `-GameDir`
 for an isolated install. The script changes only the runtime and its update files.
 
-The launcher’s **Update all games** copies its packaged runtime from `recompiler/bin/`. Use the playtest build command
-for source-branch builds, since the bundled runtime can be older. Use `_work/build.py <output>` to build an
-isolated runtime without updating a game.
-
-Packaging (what the release has):
-- Windows zip: the whole `SwitchRecomp` folder, without `deps/`, `recompdata/`, `games/*/*` and `__pycache__`.
-- Linux tar.gz: the Linux package folder (`SwitchRecomp` launcher script + `SwitchRecomp.bin`, `lib/`, `bin/`).
-- AppImage: the Linux package + `AppRun`, built with `mksquashfs -comp zstd` on top of an AppImage runtime.
+`OpenJamboree.exe prepare` puts the runtime from `recompiler/bin/` in the game when only the runtime changed. Use the
+playtest build command for source-branch builds. Use `_work/build.py <output>` to build an isolated runtime without
+updating a game.
 
 ### OpenJamboree release package and Recomp Launcher
 
@@ -126,9 +117,8 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `runtime/backend_win32.c`, `backend_x11.c`, `backend_headless.c` | Window, input, F-key menus |
 | `runtime/settings_ui.c` | F1 settings menu (Controls and Graphics tabs): options, input, and its image (Hind through `runtime/stb/stb_truetype.h`), which `gpu_gl.c` blends over the game |
 | `runtime/lsfg.c` | Lossless Scaling frame generation integration |
-| `tools/swrtool/` | SwitchRecomp's own GUI tool (OpenJamboree uses `OpenJamboree.exe`; the tool's paths still assume the old flat layout) |
 | `tools/get_deps.py`, `recompiler/Install.bat` | the pinned, hash-checked downloads into `deps/` (GCC, Python, SDL) |
-| `tools/swrtool/dev/replay.c` | Offline replay of one captured draw (section 5.4) |
+| `tools/replay.c` | Offline replay of one captured draw (section 5.4) |
 
 ### How a frame flows
 1. The game writes GPU commands and calls `nvdrv` SubmitGpfifo → `gpu_submit()` queues the work for the GPU thread
@@ -261,11 +251,11 @@ results (`convert dNNNN.ppm -format '%[fx:mean]' info:` on each half), texture m
 constants.
 
 ### 5.4 Replaying a draw offline (no game needed)
-`tools/swrtool/dev/replay.c` draws one captured fullscreen pass with Mesa's software renderer, so you can change inputs and
+`tools/replay.c` draws one captured fullscreen pass with Mesa's software renderer, so you can change inputs and
 see what the shader does:
 
 ```sh
-gcc -O1 -o replay tools/swrtool/dev/replay.c -lEGL -lGL -lm
+gcc -O1 -o replay tools/replay.c -lEGL -lGL -lm
 # the shader: replace binding=113 (render scale UBO) with binding=80, llvmpipe has fewer UBO slots
 sed 's/binding=113/binding=80/' captures/traces/1/sh_<fs>_fs.glsl > fs.glsl
 EGL_PLATFORM=surfaceless ./replay fs.glsl captures/traces/1/sh_<vs>_vs.glsl captures/traces/1/cbdata.bin config.txt out.ppm

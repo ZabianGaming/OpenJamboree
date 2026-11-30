@@ -101,7 +101,7 @@ The `.gitignore` blocks these, but check `git status` before every push:
 | `launcher/` | the start screen's source (`app/`) and the setup, build and release scripts |
 | `recompiler/` | the recompiler (SwitchRecomp) and the runtime it puts in each game (`bin/`) |
 | `runtime/` | the runtime's source |
-| `tools/` | helpers: the pinned downloads (`get_deps.py`), the shader translator, SwitchRecomp's own GUI tool |
+| `tools/` | helpers: the pinned downloads (`get_deps.py`), the shader translator, `replay.c` (offline draw replay) |
 | `deps/` | downloaded tools: GCC, Python, SDL3 (not in git) |
 | `_work/` | developer test scripts and the save library |
 
