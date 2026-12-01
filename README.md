@@ -55,6 +55,9 @@ controller. The first time, **Set up the game** opens Game files: pick your game
 folders), then press **Set up**. It checks the copy in seconds, fetches GCC once (hash-checked), unpacks the game with
 your keys and recompiles it (10 to 30 minutes the first time). After that, **Play** starts the game.
 
+**Updating.** Unzip the new release over the same folder and press **Play**: it brings the game up to the new
+release first (usually seconds, as it reuses what the last setup kept), then starts it. Your saves and settings stay.
+
 > **Windows protected your PC?** `OpenJamboree.exe` isn't code-signed, so SmartScreen warns the first time. Choose
 > **More info**, then **Run anyway**. Some antivirus programs also flag the game's freshly compiled
 > `Jamboree_code.dll`; it is built on your PC from your own dump. If yours quarantines it, allow the OpenJamboree

@@ -80,7 +80,10 @@ reflection-based `JsonSerializer` (use a source-generated `JsonSerializerContext
 no `dynamic` COM, and COM interfaces declared in this program (trimming drops unused members of .NET's own
 declarations such as `ComTypes.IPersistFile`, which shifts their methods; see `Shortcut.cs`). After changing the start
 screen, test the published build, not a debug run: every page (`OPENJAMBOREE_SHOT`), `info` and `extract` on a
-`.nsp`, a desktop shortcut, the file pickers, and a setup from scratch. It needs the GCC and G++ from `recompiler/Install.bat`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
+`.nsp`, a desktop shortcut, the file pickers, a setup from scratch, and an update unzipped over the last release's
+built folder. `prepare.py` writes the release (`VERSION.txt`, `dev` in a checkout) into `openjamboree_build.json`;
+when it differs from this folder's, `Paths.Stale` is true and Play (or `--play`) runs setup without `--game` first,
+which puts in a new runtime or recompiles from the kept copy, then plays. It needs the GCC and G++ from `recompiler/Install.bat`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
 to stage a test install without zipping.
 
 Cutting a release (owner approval needed for the merge and the publish):

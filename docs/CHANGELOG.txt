@@ -3,6 +3,9 @@ OpenJamboree (unreleased)
 - Smaller download: the release zip went from 65 MB to 36 MB. OpenJamboree.exe is trimmed to the parts of .NET it
   uses (51 MB to 27 MB), and the bundled Python leaves out pip, venv, sqlite and other parts setup never uses.
   Create a desktop shortcut now works without Windows Script Host.
+- Updating by unzipping a new release over your folder now takes effect: Play sees that the game was built by
+  another release and runs setup again first, from the copy kept by the last setup (seconds when only the game
+  runtime changed), then starts the game. Before, Play kept starting the game built by the old release.
 
 OpenJamboree 1.0.0 (2026-11-30) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
