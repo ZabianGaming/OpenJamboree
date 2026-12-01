@@ -247,7 +247,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
       extern int hid_get_single(void); extern void hid_set_single(int); extern void ini_set(const char*, const char*);
       int on=!hid_get_single(); hid_set_single(on); ini_set("single_joycon",on? "1" : "0");
       set_game_title(h,on? "Controller: one Joy-Con (motion: right stick tilts, O shakes)" : "Controller: Pro Controller"); return 0; }
-    if(act==ACT_FPS){ g_opt_fps= g_opt_fps==0? 1 : 0; char t[64]; snprintf(t,sizeof t,"FPS limit: %s",g_opt_fps==0? "unlimited" : "60"); set_game_title(h,t); { extern void ini_set(const char*, const char*); char v[8]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); } return 0; }
+    if(act==ACT_FPS){ g_opt_fps= g_opt_fps==0? 60 : 0; char t[64]; snprintf(t,sizeof t,"FPS limit: %s",g_opt_fps==0? "unlimited" : "60"); set_game_title(h,t); { extern void ini_set(const char*, const char*); char v[8]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v); } return 0; }
     if(hk) return 0;
     keys_held|=keymap(w); return 0; }
   case WM_SYSKEYUP: case WM_KEYUP: if(w==VK_ESCAPE){ g_esc_t0=0; set_game_title(h,NULL); } keys_held&=~keymap(w); return 0;

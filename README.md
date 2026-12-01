@@ -1,4 +1,5 @@
 <p align="center"><img src="docs/art/logo-512.png" alt="OpenJamboree logo" width="160"></p>
+<p align="center"><a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
 
 # OpenJamboree
 
@@ -74,9 +75,11 @@ release first (usually seconds, as it reuses what the last setup kept), then sta
   is; if you picked a `.nsp`/`.xci`, the game uses the copy unpacked into `recompdata/dump/` (keep the file as a
   backup anyway).
 
-**Recomp Launcher.** The release carries [`recomplauncher.json`](recomplauncher.json): the launcher asks for the game
-file (or folder) and your shared `prod.keys`, runs the same build as its setup step and plays the result. Keys and
-the game stay on your PC.
+**RecompLauncher.** The release carries [`recomplauncher.json`](recomplauncher.json). Easy Setup asks for your game
+file (or folder) and your shared `prod.keys`, runs the same build as its setup step, and **Play** starts
+`OpenJamboree.exe --play`, which waits for the game so the launcher can time the session and back up your saves.
+The game's page shows the same settings as the start screen (they edit the same `Jamboree.ini`), and the launcher
+installs new releases itself, so OpenJamboree's own update check is off there. Keys and the game stay on your PC.
 
 ## Controls
 
@@ -134,7 +137,7 @@ likely to want:
 | `docked=0` | 1 = TV mode (1080p), 0 = handheld (720p) |
 | `language=1` | game language (the `.ini` lists the numbers) |
 | `resolution=1` | internal 3D resolution scale, 0.25 to 4 (also F1) |
-| `fps_limit=1` | 1 or 60 = 60 FPS like the console, 30, 90 or 120 = other caps, 0 = unlimited (also F1) |
+| `fps_limit=60` | 60 FPS like the console (an old `1` is read as 60), 30, 90 or 120 = other caps, 0 = unlimited (also F1) |
 | `shadows=1` | 0 skips shadow maps (faster on weak GPUs) |
 | `anisotropic_filtering=0` | 0 = the game's setting, 2 / 4 / 8 / 16 = sharper textures at an angle (also F1) |
 | `show_fps=0` | 1 = FPS counter in the top-left corner (also F1) |

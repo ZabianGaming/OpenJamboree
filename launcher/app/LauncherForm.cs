@@ -75,7 +75,7 @@ public sealed class LauncherForm : Form
 
         timer.Tick += (_, _) => Tick();
         timer.Start();
-        if (Paths.Version != "dev" && Environment.GetEnvironmentVariable("RECOMPLAUNCHER") != "1" && state.GetValueOrDefault("update_check", "1") != "0")
+        if (Paths.Version != "dev" && !RecompLauncher && state.GetValueOrDefault("update_check", "1") != "0")
             _ = CheckUpdates(false);
         if (Paths.Built == null && (pickGame.Length > 0 || args.Contains("--setup"))) page = Page.Main;
         if (args.Contains("--play") && Paths.Stale) Shown += (_, _) => Play();   // updated since the build: catch up, then play
@@ -457,6 +457,9 @@ public sealed class LauncherForm : Form
         Invalidate();
     }
 
+    // started by the Recomp Launcher, which installs and updates OpenJamboree itself: no update check of our own
+    static bool RecompLauncher => Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1";
+
     void Kill() { try { running?.Kill(true); } catch { } }
 
     // ---------------------------------------------------------------- Settings
@@ -481,7 +484,7 @@ public sealed class LauncherForm : Form
             new Opt("Graphics", "anisotropic_filtering", "Texture filtering", "Sharper textures on floors and roads seen at an angle.", "0",
                     new[] { ("0", "Game default"), ("2", "2x"), ("4", "4x"), ("8", "8x"), ("16", "16x") }),
             new Opt("Graphics", "shadows", "Shadows", "Turning shadows off gives more FPS on slow graphics cards.", "1", OnOff),
-            new Opt("Performance", "fps_limit", "FPS limit", "The game runs at its normal speed at every limit. 30 shows every other image.", "1",
+            new Opt("Performance", "fps_limit", "FPS limit", "The game runs at its normal speed at every limit. 30 shows every other image.", "60",
                     new[] { ("30", "30"), ("60", "60"), ("90", "90"), ("120", "120"), ("0", "Unlimited") }),
             new Opt("Graphics", "show_fps", "FPS counter", "Shows the frame rate in the top-left corner while playing.", "0", OnOff),
         },
@@ -577,7 +580,9 @@ public sealed class LauncherForm : Form
             ("deskshortcut", "Create a desktop shortcut", "Starts OpenJamboree from your desktop", CreateShortcut, true),
             ("gamefolder", "Open the game folder", "The built game with its .ini, log and caches", () => Open(Paths.GameDir), Directory.Exists(Paths.GameDir)),
             ("gamelog", "Open the game's log", "Jamboree.log from the last time the game ran", () => Open(Paths.Log), File.Exists(Paths.Log)),
-            ("checkupdate", "Check for updates", updChecking ? "Checking…" : $"You have OpenJamboree {Paths.Version}", () => _ = CheckUpdates(true), !updChecking),
+            RecompLauncher
+                ? ("checkupdate", "Updates", $"You have OpenJamboree {Paths.Version}. RecompLauncher keeps it up to date.", () => { }, false)
+                : ("checkupdate", "Check for updates", updChecking ? "Checking…" : $"You have OpenJamboree {Paths.Version}", () => _ = CheckUpdates(true), !updChecking),
             ("report", "Report a problem", "Opens the issue form on GitHub. Attach Jamboree.log from the game folder.", () => Open($"https://github.com/{Paths.Repo}/issues/new?template=bug_report.yml"), true),
         };
         foreach (var (id, title, desc, ok, on) in rows) {

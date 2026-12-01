@@ -23,13 +23,178 @@
   "prepare": {
     "program": ["OpenJamboree.exe", "OpenJamboree"],
     "args": ["prepare", "--game={input:game}", "--keys={input:keys}", "--data={data}"],
-    "label": "Building the game from your copy (10 to 30 minutes the first time)",
+    "label": "Building the game from your copy (10 to 30 minutes the first time; downloads the compiler once, about 100 MB)",
     "done": ["{data}/game/openjamboree_build.json"],
     "keeps_copy": true
   },
   "start": {
-    "program": ["recompdata/game/Jamboree.exe", "recompdata/game/Jamboree"]
+    "program": ["OpenJamboree.exe"],
+    "args": ["--play"]
   },
+  "system": {
+    "windows": { "version": "10", "graphics": { "opengl": "4.3" } }
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/game/Jamboree.ini" }]
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen", "label": "Fullscreen", "group": "Display",
+      "help": "Start in fullscreen. F11 or Alt+Enter switches in game.",
+      "choices": [
+        { "label": "On", "set": { "Display/fullscreen": "1" } },
+        { "label": "Off", "set": { "Display/fullscreen": "0" } }
+      ],
+      "defaults": { "Display/fullscreen": "1" }
+    },
+    {
+      "id": "docked", "label": "Console mode", "group": "Display",
+      "help": "TV renders at 1920x1080 like a docked Switch, handheld at 1280x720. The resolution scale multiplies either.",
+      "choices": [
+        { "label": "Handheld (720p)", "set": { "Display/docked": "0" } },
+        { "label": "TV (1080p)", "set": { "Display/docked": "1" } }
+      ],
+      "defaults": { "Display/docked": "0" }
+    },
+    {
+      "id": "language", "label": "Game language", "group": "Display",
+      "help": "The game's language.",
+      "choices": [
+        { "label": "English (US)", "set": { "Display/language": "1" } },
+        { "label": "English (UK)", "set": { "Display/language": "12" } },
+        { "label": "French", "set": { "Display/language": "2" } },
+        { "label": "French (Canada)", "set": { "Display/language": "13" } },
+        { "label": "German", "set": { "Display/language": "3" } },
+        { "label": "Italian", "set": { "Display/language": "4" } },
+        { "label": "Spanish", "set": { "Display/language": "5" } },
+        { "label": "Spanish (Latin America)", "set": { "Display/language": "14" } },
+        { "label": "Dutch", "set": { "Display/language": "8" } },
+        { "label": "Portuguese", "set": { "Display/language": "9" } },
+        { "label": "Russian", "set": { "Display/language": "10" } },
+        { "label": "Japanese", "set": { "Display/language": "0" } },
+        { "label": "Korean", "set": { "Display/language": "7" } },
+        { "label": "Chinese", "set": { "Display/language": "6" } },
+        { "label": "Taiwanese", "set": { "Display/language": "11" } }
+      ],
+      "defaults": { "Display/language": "1" }
+    },
+    {
+      "id": "resolution", "label": "Resolution scale", "group": "Graphics",
+      "help": "Internal 3D resolution. Above 100% is sharper and needs a faster graphics card. Also F1 in game.",
+      "choices": [
+        { "label": "25%", "set": { "Graphics/resolution": "0.25" } },
+        { "label": "50%", "set": { "Graphics/resolution": "0.5" } },
+        { "label": "75%", "set": { "Graphics/resolution": "0.75" } },
+        { "label": "100%", "set": { "Graphics/resolution": "1" } },
+        { "label": "125%", "set": { "Graphics/resolution": "1.25" } },
+        { "label": "150%", "set": { "Graphics/resolution": "1.5" } },
+        { "label": "200%", "set": { "Graphics/resolution": "2" } },
+        { "label": "250%", "set": { "Graphics/resolution": "2.5" } },
+        { "label": "300%", "set": { "Graphics/resolution": "3" } },
+        { "label": "400%", "set": { "Graphics/resolution": "4" } }
+      ],
+      "defaults": { "Graphics/resolution": "1" }
+    },
+    {
+      "id": "dynamic_resolution", "label": "Dynamic resolution", "group": "Graphics",
+      "help": "Lowers the resolution by itself when the graphics card can't keep up.",
+      "choices": [
+        { "label": "Off", "set": { "Graphics/dynamic_resolution": "0" } },
+        { "label": "On", "set": { "Graphics/dynamic_resolution": "1" } }
+      ],
+      "defaults": { "Graphics/dynamic_resolution": "0" }
+    },
+    {
+      "id": "texture_filtering", "label": "Texture filtering", "group": "Graphics",
+      "help": "Sharper textures on floors and roads seen at an angle.",
+      "choices": [
+        { "label": "Game default", "set": { "Graphics/anisotropic_filtering": "0" } },
+        { "label": "2x", "set": { "Graphics/anisotropic_filtering": "2" } },
+        { "label": "4x", "set": { "Graphics/anisotropic_filtering": "4" } },
+        { "label": "8x", "set": { "Graphics/anisotropic_filtering": "8" } },
+        { "label": "16x", "set": { "Graphics/anisotropic_filtering": "16" } }
+      ],
+      "defaults": { "Graphics/anisotropic_filtering": "0" }
+    },
+    {
+      "id": "shadows", "label": "Shadows", "group": "Graphics",
+      "help": "Turning shadows off gives more FPS on slow graphics cards.",
+      "choices": [
+        { "label": "On", "set": { "Graphics/shadows": "1" } },
+        { "label": "Off", "set": { "Graphics/shadows": "0" } }
+      ],
+      "defaults": { "Graphics/shadows": "1" }
+    },
+    {
+      "id": "fps_limit", "label": "FPS limit", "group": "Graphics",
+      "help": "60 is the console's rate. The game runs at its normal speed at every limit; 30 shows every other image.",
+      "choices": [
+        { "label": "60", "set": { "Performance/fps_limit": "60" } },
+        { "label": "30", "set": { "Performance/fps_limit": "30" } },
+        { "label": "90", "set": { "Performance/fps_limit": "90" } },
+        { "label": "120", "set": { "Performance/fps_limit": "120" } },
+        { "label": "Unlimited", "set": { "Performance/fps_limit": "0" } }
+      ],
+      "defaults": { "Performance/fps_limit": "60" }
+    },
+    {
+      "id": "show_fps", "label": "FPS counter", "group": "Graphics",
+      "help": "Shows the frame rate in the top-left corner while playing.",
+      "choices": [
+        { "label": "Off", "set": { "Graphics/show_fps": "0" } },
+        { "label": "On", "set": { "Graphics/show_fps": "1" } }
+      ],
+      "defaults": { "Graphics/show_fps": "0" }
+    },
+    {
+      "id": "pad_buttons", "label": "Button layout", "group": "Controls",
+      "help": "Follow the controller: Xbox A confirms on an Xbox pad. Switch positions: the right button confirms on any pad.",
+      "choices": [
+        { "label": "Follow the controller", "set": { "Controls/pad_buttons": "0" } },
+        { "label": "Switch positions", "set": { "Controls/pad_buttons": "1" } }
+      ],
+      "defaults": { "Controls/pad_buttons": "0" }
+    },
+    {
+      "id": "mouse_right_stick", "label": "Right stick on the keyboard", "group": "Controls",
+      "help": "Which keys move the right stick when playing on the keyboard: IJKL, or the mouse.",
+      "choices": [
+        { "label": "IJKL keys", "set": { "Controls/mouse_right_stick": "0" } },
+        { "label": "Mouse", "set": { "Controls/mouse_right_stick": "1" } }
+      ],
+      "defaults": { "Controls/mouse_right_stick": "0" }
+    },
+    {
+      "id": "mouse_sensitivity", "label": "Mouse sensitivity", "group": "Controls",
+      "help": "How fast the mouse turns the right stick (1 is 100%).",
+      "slider": { "key": "Controls/mouse_sensitivity", "min": 0.1, "max": 5, "step": 0.1, "format": "%.2f" },
+      "defaults": { "Controls/mouse_sensitivity": "1.00" }
+    },
+    {
+      "id": "mouse_invert", "label": "Mouse direction", "group": "Controls",
+      "help": "Inverts the mouse for the right stick.",
+      "choices": [
+        { "label": "Normal", "set": { "Controls/mouse_invert": "0" } },
+        { "label": "Inverted X", "set": { "Controls/mouse_invert": "1" } },
+        { "label": "Inverted Y", "set": { "Controls/mouse_invert": "2" } },
+        { "label": "Inverted X and Y", "set": { "Controls/mouse_invert": "3" } }
+      ],
+      "defaults": { "Controls/mouse_invert": "0" }
+    },
+    {
+      "id": "audio_slowdown", "label": "Smooth audio slowdown", "group": "Audio",
+      "help": "When the PC can't keep up, slow the sound down smoothly instead of crackling.",
+      "choices": [
+        { "label": "On", "set": { "Audio/audio_slowdown": "1" } },
+        { "label": "Off", "set": { "Audio/audio_slowdown": "0" } }
+      ],
+      "defaults": { "Audio/audio_slowdown": "1" }
+    }
+  ],
   "folders": {
     "game": [{ "path": "{data}/game" }],
     "logs": [{ "path": "{data}/game" }],
