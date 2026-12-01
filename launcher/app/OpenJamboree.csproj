@@ -42,6 +42,6 @@
     <EmbeddedResource Include="icon.ico" LogicalName="icon.ico" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net10.0-windows'">
-    <Compile Remove="LauncherForm.cs;Ui.cs;Pad.cs;Ini.cs;Paths.cs;Shortcut.cs" />
+    <Compile Remove="LauncherForm.cs;Ui.cs;Pad.cs;Ini.cs;Paths.cs;Shortcut.cs;Updater.cs" />
   </ItemGroup>
 </Project>

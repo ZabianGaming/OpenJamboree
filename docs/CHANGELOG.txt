@@ -1,5 +1,10 @@
 OpenJamboree (unreleased)
 
+- Update button: when a newer release is out, the start screen's Update (top right, or Tools > Update to ...)
+  downloads it, checks it against the SHA-256 GitHub publishes, installs it over this folder and restarts. Your game
+  build, saves, settings and the compiler stay; the next Play brings the game up to the new release. Tools > Undo the
+  last update goes back to the version it replaced. Off when RecompLauncher runs OpenJamboree, since it installs
+  updates itself. From the command line: OpenJamboree update [--undo].
 - RecompLauncher: Play starts OpenJamboree.exe --play, which now stays open until the game closes (only when
   RecompLauncher starts it) so the launcher times the session, backs up saves and sees crashes, and passes launch
   options on to the game. The game's page in the launcher shows the display, graphics, controls and audio settings,

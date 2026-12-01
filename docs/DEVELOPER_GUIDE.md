@@ -83,7 +83,22 @@ screen, test the published build, not a debug run: every page (`OPENJAMBOREE_SHO
 `.nsp`, a desktop shortcut, the file pickers, a setup from scratch, and an update unzipped over the last release's
 built folder. `prepare.py` writes the release (`VERSION.txt`, `dev` in a checkout) into `openjamboree_build.json`;
 when it differs from this folder's, `Paths.Stale` is true and Play (or `--play`) runs setup without `--game` first,
-which puts in a new runtime or recompiles from the kept copy, then plays. It needs the GCC and G++ from `recompiler/Install.bat`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
+which puts in a new runtime or recompiles from the kept copy, then plays.
+
+The start screen's **Update** (`launcher/app/Updater.cs`, issue #25; also `OpenJamboree update [--undo]`) installs the
+latest GitHub release in place, after mkw-recomp's updater: it downloads the `-Windows-x64.zip` to
+`recompdata/update/`, refuses it unless its SHA-256 matches the `digest` GitHub lists for the file, unpacks it (no paths
+outside the folder, and it must hold `OpenJamboree.exe`, `recomplauncher.json` and a `VERSION.txt` matching the tag),
+then moves each file it replaces into `update-previous/` and the new one into place. A running `OpenJamboree.exe` can be
+moved, not overwritten. Files the old release listed in `release-files.txt` (written by `make_release.ps1`) and the new
+one lacks move to `update-previous/` too; releases before it have no list, so nothing is removed for them. On any
+failure every file goes back. Undo swaps `update-previous/` back the same way. Never touched: `recompdata/`,
+`deps/gcc`, `deps/lib`. What was moved aside while running goes to `update-old/` and is removed on the next start.
+Off with `RECOMPLAUNCHER=1` and without `VERSION.txt` (a source checkout). The program finds its folder once at start
+(`Prepare.Home`): a lookup during a swap would climb to a folder above it. To test without a release, stage two
+releases with `make_release.ps1 -NoZip`, serve the newer one's zip and a `releases/latest` JSON (`tag_name`,
+`html_url`, `assets` with `name`, `size`, `digest`, `browser_download_url`) from a local HTTP server, and set
+`OPENJAMBOREE_UPDATE_API=http://127.0.0.1:<port>`. It needs the GCC and G++ from `recompiler/Install.bat`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
 to stage a test install without zipping.
 
 Cutting a release (owner approval needed for the merge and the publish):
@@ -106,7 +121,8 @@ Cutting a release (owner approval needed for the merge and the publish):
   the start screen hides its update check. `info` lists the games and updates in a `.nsp`/`.xci`, `extract` unpacks `exefs/` and `romfs/` with the
   player's keys, and `prepare` runs `launcher/prepare.py` with the release's Python (the Recomp Launcher's setup
   step). `OPENJAMBOREE_SHOT=<file.png>|<page>[|<tab>|<focus id>]` draws a page to a PNG without opening a window,
-  for checking the layout in tests.
+  for checking the layout in tests. `update [--undo]` installs the latest release in place, or undoes the last update (Windows,
+  release package only; see the Update paragraph above).
 - `launcher/prepare.py` checks the copy, fetches GCC and SDL3 once, unpacks into `<data>/dump`, checks `exefs/main`
   against the supported code, and recompiles into `<data>/game`. `<data>` is the launcher's `{data}`
   (`recompdata/` in the release folder). It prints `progress <0..1> <text>` lines and prints

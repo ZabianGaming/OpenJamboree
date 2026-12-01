@@ -56,8 +56,11 @@ controller. The first time, **Set up the game** opens Game files: pick your game
 folders), then press **Set up**. It checks the copy in seconds, fetches GCC once (hash-checked), unpacks the game with
 your keys and recompiles it (10 to 30 minutes the first time). After that, **Play** starts the game.
 
-**Updating.** Unzip the new release over the same folder and press **Play**: it brings the game up to the new
-release first (usually seconds, as it reuses what the last setup kept), then starts it. Your saves and settings stay.
+**Updating.** When a new release is out, the start screen offers it at the top right: press **Update**. It downloads
+the release (about 36 MB), checks it, installs it over this folder and restarts. The next **Play** brings the game up
+to the new release first (usually seconds, as it reuses what the last setup kept). Your saves, settings and the built
+game stay. **Tools > Undo the last update** goes back to the version before. Unzipping a new release over the same
+folder by hand works too.
 
 > **Windows protected your PC?** `OpenJamboree.exe` isn't code-signed, so SmartScreen warns the first time. Choose
 > **More info**, then **Run anyway**. Some antivirus programs also flag the game's freshly compiled
@@ -66,8 +69,8 @@ release first (usually seconds, as it reuses what the last setup kept), then sta
 
 - **Settings**: fullscreen, console mode, language, resolution scale, texture filtering, shadows, the FPS limit and
   counter, the mouse and the button layout, saved to the game's `.ini` (most also change in game with F1).
-- **Tools**: back up your saves, open the saves, game and log, create a desktop shortcut, check for updates, report a
-  problem. A newer release is also offered at the top right of the start screen.
+- **Tools**: back up your saves, open the saves, game and log, create a desktop shortcut, check for and install
+  updates, undo the last update, report a problem. A newer release is also offered at the top right of the start screen.
 - Everything goes into `recompdata/` next to `OpenJamboree.exe`: the unpacked game in `dump/`, and the built game
   (`game/Jamboree.exe`) with its `.ini`, saves (`game/Jamboree_data/save/`), captures and caches in `game/`.
   `OpenJamboree.exe --play` starts the game without the start screen.

@@ -7,6 +7,8 @@
 //       "progress <0..1> <text>" lines
 //   OpenJamboree prepare --game=<.nsp/.xci or folder> [--keys=prod.keys] [--data=<folder>]
 //       builds the game: runs launcher/prepare.py with the release's Python (the Recomp Launcher's setup step)
+//   OpenJamboree update [--undo]   (Windows, a release package outside the Recomp Launcher)
+//       installs the latest release in place (Updater.cs), or goes back to the one the last update replaced
 // Exit codes: 0 ok, 1 failed, 2 usage, 3 the keys can't open the package, 4 the game isn't in the packages.
 using System.Globalization;
 
@@ -31,6 +33,11 @@ public static class Program
             Console.SetOut(o); Console.SetError(o); Console.WriteLine();
         }
         if (Environment.GetEnvironmentVariable("OPENJAMBOREE_SHOT") is { Length: > 0 } shot) { LauncherForm.Shot(shot); return 0; }
+        Updater.CleanUp();   // what an update or Undo moved aside while the last start screen was running
+        if (args.Length > 0 && args[0] == "update") {
+            try { return Updater.Cli(args, Say); }
+            catch (Exception e) { Say("The update failed: " + e.Message + " Nothing was changed."); return 1; }
+        }
         if (args.Length > 0 && args[0] == "--play" && Paths.Built != null && !Paths.Stale) {   // straight into the game, no start screen
             var psi = new System.Diagnostics.ProcessStartInfo(Paths.GameExe) { WorkingDirectory = Paths.GameDir, UseShellExecute = false };
             foreach (var a in args.Skip(1)) psi.ArgumentList.Add(a);   // the player's launch options (--key=value overrides)
