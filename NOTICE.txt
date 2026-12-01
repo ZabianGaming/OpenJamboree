@@ -72,7 +72,9 @@ through LibHac (https://github.com/Thealexbarney/LibHac, BSD-3-Clause, (c) Alex 
 and update RomFS through LibHac), the Recomp Launcher manifest and the release packaging follow the Fulixts/OpenJamboree
 fork (https://github.com/Fulixts/OpenJamboree, AGPL v3); this port's version is written for its own layout and game
 version. The start screen's layout and pages follow mkw-recomp's launcher (https://github.com/adriadam10/mkw-recomp,
-MIT); it is written anew in C# and draws its own dice backdrop and mark, with no art of either game. The release package brings the embedded Python 3.14 from NuGet (PSF license, deps/python/LICENSE.txt).
+MIT); it is written anew in C# and draws its own dice backdrop and mark, with no art of either game. Its Update button
+(launcher/app/Updater.cs) follows the same launcher's updater (runtime/ui/launcher/launcher_update.cpp and
+tools/prepare/update.py: the checksum check, the swap with a rollback, Undo), written anew in C#. The release package brings the embedded Python 3.14 from NuGet (PSF license, deps/python/LICENSE.txt).
 
 The OpenJamboree logo (docs/art/logo-512.png, launcher/app/logo.png and icon.ico, runtime/icon/openjamboree.ico) was
 provided by the project owner for this port.

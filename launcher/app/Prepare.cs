@@ -6,15 +6,16 @@ namespace OpenJamboree;
 
 public static class Prepare
 {
-    /// <summary>The release folder: where OpenJamboree.exe sits (the project folder in a source checkout).</summary>
-    public static string Home
+    /// <summary>The release folder: where OpenJamboree.exe sits (the project folder in a source checkout). Found once:
+    /// an update moves files out of this folder while it runs, and a search done then would find a folder above it.</summary>
+    public static string Home { get; } = FindHome();
+
+    static string FindHome()
     {
-        get {
-            var d = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            for (var p = d; p != null; p = Path.GetDirectoryName(p))
-                if (File.Exists(Path.Combine(p, "launcher", "prepare.py"))) return p;
-            return d;
-        }
+        var d = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        for (var p = d; p != null; p = Path.GetDirectoryName(p))
+            if (File.Exists(Path.Combine(p, "launcher", "prepare.py"))) return p;
+        return d;
     }
 
     static string Python(string home)

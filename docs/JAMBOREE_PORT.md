@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-11-30. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-01. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -30,7 +30,7 @@ Last updated 2026-11-30. Keep this table current with every change (see `AGENTS.
 | Save dates | **fixed** (bug 6): parties were dated 12/31/1969 |
 | Mode list backdrop | not reproduced: the gray panel seen there is the game's own Offline Data dialog |
 | Reading the user's dump in place | works (`game_dump=`), nothing copied |
-| Start screen, setup from a `.nsp`/`.xci`, Recomp Launcher | `OpenJamboree.exe` (start screen: Play, Settings, Game files, Tools) and `recomplauncher.json` build the game from the player's own `.nsp`/`.xci` and `prod.keys`, or an unpacked folder (section 5). Windows release package only so far; Linux packaging and a real Recomp Launcher install are still to do |
+| Start screen, setup from a `.nsp`/`.xci`, Recomp Launcher | `OpenJamboree.exe` (start screen: Play, Settings, Game files, Tools) and `recomplauncher.json` build the game from the player's own `.nsp`/`.xci` and `prod.keys`, or an unpacked folder (section 5). The start screen updates itself in place (Update, Undo). Windows release package only so far; Linux packaging and a real Recomp Launcher install are still to do |
 | Dialog boxes, text bubbles, dice counters | **fixed** (bug 7): they were clipped away. Coin change popups ("-5" when buying at the shop) show too |
 | Characters missing (Mario in character select and on the board) | **fixed** with bug 7: all previews render |
 | Title movie / attract cutscene choppy | **fixed** (bug 8): the video texture now updates every decoded picture |
@@ -803,6 +803,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-01 | Start screen Update button (background) | Issue #25, after mkw-recomp's updater. Two test releases were staged from the branch (1.0.1-test, holding a file the newer one drops, and 1.0.2-test, adding one), and the newer zip and a `releases/latest` listing were served from a local server (`OPENJAMBOREE_UPDATE_API`). From the command line: a wrong checksum and a missing checksum were refused with the install unchanged; `RECOMPLAUNCHER=1` refused the update. The update installed 1.0.2-test while its own `OpenJamboree.exe` ran, removed the dropped file, added the new one, kept 754 files in `update-previous/`, removed the download, and left the save, `Jamboree.ini`, `deps/gcc` and `deps/lib` alone. Undo restored the old release file for file (content hashes), and the next start removed `update-old/`. In the start screen, a click on the card's Update downloaded, installed and restarted it as 1.0.2-test; Tools showed "Undo the last update · Go back to OpenJamboree 1.0.1-test". With one file locked by another program, the update failed, every file went back, and the earlier update's Undo stayed. Found and fixed during the test: the program looked for its folder (by `launcher/prepare.py`) on every call, so once Undo had moved that file the lookup climbed to the folder above and the swap failed partway; it is found once at start now. | works; the first real GitHub update is next step 12 |
 | 2026-12-01 | Update over a 1.0.0 install (background) | Unzipping a release over a built folder used to leave the old game: Play only checked that the build existed, so a new runtime never went in (the Recomp Launcher reruns setup after updates itself). `prepare.py` now records the release in the build marker and Play/`--play` runs setup first when it differs. Test: the v1.0.0 zip from GitHub set up from the dump folder (recompile, `Ready`), a test save and an ini with `fps_limit=1` added, then a zip built from #22 and #26 merged together (1.0.1-test, 36.3 MB) unzipped over it. `--play` opened the start screen, which updated the runtime and started the game in 4 s; `Jamboree.exe` matched the new runtime, the marker said `1.0.1-test`, the save was kept and the ini came back with `fps_limit=60`. With `RECOMPLAUNCHER=1` on the same trimmed build, `--play` started the game without setup or a window, passed `--show_fps=1`, waited, and exited with the game; the main and Tools pages rendered ("RecompLauncher keeps it up to date"). | works |
 | 2026-11-30 | Smaller release zip (background) | The zip went from 65 MB to 36.3 MB (824 entries). `OpenJamboree.exe` is published trimmed (51 MB to 26.8 MB). Trimming broke two things, found in a trimmed test program and fixed: reflection-based JSON for the start screen's state threw, so it uses a source-generated context; the desktop shortcut through `dynamic` WScript.Shell crashed the process, and a typed IShellLink first corrupted the path because trimming dropped members of .NET's `ComTypes.IPersistFile` (Save landed in another slot), so `Shortcut.cs` declares its own. The file and folder pickers open and close normally trimmed. The bundled Python leaves out pip, ensurepip, venv, pydoc_data, sqlite, include and libs (about 12 MB). Tests on the trimmed build: every start screen page rendered with the logo and saved state, `info` read the owner's `.nsp`, `extract` unpacked it in 37 s to the same 1,544 files (names and sizes) as the dump folder, and the zip from a fresh clone set up from the `.nsp` in an empty folder in 23 minutes (GCC and SDL3 fetched over HTTPS), a second run said `Already built`, and the game booted in background mode at 42-46 FPS with the PC at 50% CPU from other programs; the main install ran 43-50 FPS at the same time. | works |
 | 2026-11-30 | RecompLauncher standards (background) | Checked against RecompLauncher's ADD-SUPPORT.md and DEVELOPERS.md. `recomplauncher.json` now starts `OpenJamboree.exe --play` (the shipped program) instead of the built `recompdata/game/Jamboree.exe`, adds 14 settings over `Jamboree.ini` (by `Section/key`) and the Windows 10 / OpenGL 4.3 needs, and validates against the launcher's schema with 0 errors; each settings key resolved in the owner's ini. With `RECOMPLAUNCHER=1`, `--play` stayed open while the game ran, passed `--show_fps=1` on, and exited with the game's code; without it, `--play` returned at once as before. The Tools page under the launcher shows "RecompLauncher keeps it up to date" instead of Check for updates (the automatic check was already off). `fps_limit` was written as 1 by F4 and the default but as 60 by the menus, so the launcher couldn't show one value: the runtime now writes 60, and an ini with `fps_limit=1` came back as 60 after a background run at 60 FPS. | works. A real launcher install is still M18 |
@@ -916,12 +917,11 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
     button hook in `runtime/kernel.c` is pinned to 1.1.0's addresses and needs them found again per version. 2.3.0
     (the Fulixts fork's target, setup-only support there, no runtime fixes of its own) can follow with its fingerprint
     `c84556140322...` once someone with a 2.3.0 dump tests it.
-12. Launcher updates from GitHub Releases. The start screen already reads the repo's latest release
-    (`api.github.com/repos/ZabianGaming/OpenJamboree/releases/latest`) at start and from Tools, and offers a newer one
-    with a link to its page. Still to do: download the release's Windows zip in the start screen, check it against
-    GitHub's SHA-256, replace the release files beside `OpenJamboree.exe` (keeping `recompdata/`), keep the previous
-    version for an undo, and restart; then run the game files' rebuild only if the build needs it. Test it against a
-    real first release and a pre-release. Skip it when `RECOMPLAUNCHER=1` (the launcher updates the game itself).
+12. Launcher updates: the Update button is in (issue #25), tested against a local server. Still to do: the first
+    real update, from the next release to the one after it, to confirm GitHub's `digest` field and the download from
+    `github.com`. The 1.0.0 start screen only links to the release page, so 1.0.0 players update by hand once.
+    Later, if the zip grows: download only the changed files, and set up the new version beside the current one
+    while the player keeps playing (mkw-recomp's `prepare.py --next`).
 13. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
     turn and in an active minigame (F8 cycles 1x, 2x, 4x; `SWR_SPEED` in section 4 starts at a speed).
 

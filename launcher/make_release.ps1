@@ -57,6 +57,10 @@ $pyDrop = 'Lib\site-packages', 'Lib\ensurepip', 'Lib\venv', 'Lib\pydoc_data', 'L
           'DLLs\sqlite3.dll', 'DLLs\_sqlite3.pyd'
 foreach ($p in $pyDrop) { $full = Join-Path $Stage "deps\python\$p"; if (Test-Path $full) { Remove-Item -Recurse -Force $full } }
 Set-Content -Path (Join-Path $Stage 'VERSION.txt') -Value $Version -Encoding ascii
+# every file of the release, for the start screen's Update (launcher/app/Updater.cs): the next update removes the files
+# this list has and the new release doesn't
+$list = @(Get-ChildItem $Stage -Recurse -File | ForEach-Object { $_.FullName.Substring($Stage.Length + 1).Replace([char]92, [char]47) }) + 'release-files.txt'
+Set-Content -Path (Join-Path $Stage 'release-files.txt') -Value ($list | Sort-Object) -Encoding ascii
 
 # 5) nothing from the game may be in the package
 $bad = Get-ChildItem $Stage -Recurse -File | Where-Object {

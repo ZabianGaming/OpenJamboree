@@ -33,10 +33,14 @@ public sealed class LauncherForm : Form
     readonly Dictionary<string, string> state;
     FormWindowState savedState = FormWindowState.Normal;
 
-    // update offered at the upper right
+    // update offered at the upper right, installed in place by Updater.cs
     string updTag, updUrl, updMsg;
     long updSize;
     bool updDismissed, updChecking;
+    Release updRel;
+    bool updating;           // downloading or installing: the window waits for it
+    string updStatus;        // the card's second line while updating, or why the update failed
+    bool updFailed;
 
     // Game files
     string pickGame, pickKeys, foundGame;
@@ -80,6 +84,10 @@ public sealed class LauncherForm : Form
         if (Paths.Built == null && (pickGame.Length > 0 || args.Contains("--setup"))) page = Page.Main;
         if (args.Contains("--play") && Paths.Stale) Shown += (_, _) => Play();   // updated since the build: catch up, then play
         FormClosing += (_, e) => {
+            if (updating) {
+                MessageBox.Show(this, "An update is being installed. Wait a moment for it to finish.", "OpenJamboree", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                e.Cancel = true; return;
+            }
             if (running != null && !running.HasExited) {
                 if (MessageBox.Show(this, "The build is still running. Stop it and quit?", "OpenJamboree", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) { e.Cancel = true; return; }
                 Kill();
@@ -295,9 +303,12 @@ public sealed class LauncherForm : Form
             var r = new RectangleF(Wd - 344, 56, 310, 104);
             Ui.Fill(g, r, Color.FromArgb(235, Ui.Bg2), 8); Ui.Stroke(g, r, Ui.Accent, 8, 1.5f);
             Ui.Text_(g, "Update available: " + updTag, Ui.F(15, true), Ui.Text, r.X + 14, r.Y + 12);
-            Ui.Text_(g, $"You have {Paths.Version}" + (updSize > 0 ? $" · {updSize / 1048576} MB to download" : ""), Ui.F(13.5f), Ui.Text2, r.X + 14, r.Y + 36);
-            Button(g, "update", new RectangleF(r.X + 14, r.Y + 62, 90, 30), "Update", true, () => Open(updUrl), true, 14);
-            Button(g, "whatsnew", new RectangleF(r.X + 112, r.Y + 62, 110, 30), "What's new", false, () => Open(updUrl), true, 14);
+            string line = updStatus ?? $"You have {Paths.Version}" + (updSize > 0 ? $" · {updSize / 1048576} MB to download" : "");
+            Ui.TextIn(g, line, Ui.F(13.5f), updFailed ? Ui.Bad : Ui.Text2, new RectangleF(r.X + 14, r.Y + 36, r.Width - 28, 20), StringAlignment.Near, StringAlignment.Near);
+            if (!updating) {
+                Button(g, "update", new RectangleF(r.X + 14, r.Y + 62, 90, 30), updFailed ? "Try again" : "Update", true, InstallUpdate, true, 14);
+                Button(g, "whatsnew", new RectangleF(r.X + 112, r.Y + 62, 110, 30), "What's new", false, () => Open(updUrl), true, 14);
+            }
         }
 
         // lower right: the project, the credit for this screen's design, the version and the keys
@@ -582,10 +593,14 @@ public sealed class LauncherForm : Form
             ("gamelog", "Open the game's log", "Jamboree.log from the last time the game ran", () => Open(Paths.Log), File.Exists(Paths.Log)),
             RecompLauncher
                 ? ("checkupdate", "Updates", $"You have OpenJamboree {Paths.Version}. RecompLauncher keeps it up to date.", () => { }, false)
+                : updRel != null && Updater.Allowed
+                ? ("checkupdate", "Update to " + updTag, updStatus ?? $"You have OpenJamboree {Paths.Version}. Downloads {updSize / 1048576} MB and installs it here; your game, saves and settings stay.", InstallUpdate, !updating)
                 : ("checkupdate", "Check for updates", updChecking ? "Checking…" : $"You have OpenJamboree {Paths.Version}", () => _ = CheckUpdates(true), !updChecking),
+            ("undo", "Undo the last update", $"Go back to OpenJamboree {Updater.PreviousVersion}", UndoUpdate, !updating),
             ("report", "Report a problem", "Opens the issue form on GitHub. Attach Jamboree.log from the game folder.", () => Open($"https://github.com/{Paths.Repo}/issues/new?template=bug_report.yml"), true),
         };
         foreach (var (id, title, desc, ok, on) in rows) {
+            if (id == "undo" && (RecompLauncher || !Updater.Allowed || Updater.PreviousVersion == null)) continue;
             var r = new RectangleF(x, y, cw, 56);
             bool f = on && Foc(id);
             Ui.Fill(g, r, f ? Ui.CardHi : Ui.Card, 7);
@@ -672,33 +687,66 @@ public sealed class LauncherForm : Form
     {
         updChecking = true; updMsg = null; toolMsg = null; Invalidate();
         try {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("OpenJamboree-launcher");
-            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-            using var resp = await http.GetAsync($"https://api.github.com/repos/{Paths.Repo}/releases/latest");
-            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound) updMsg = "No release has been published yet.";
-            else {
-                resp.EnsureSuccessStatusCode();
-                var j = JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement;
-                string tag = j.GetProperty("tag_name").GetString() ?? "";
-                long size = 0;
-                if (j.TryGetProperty("assets", out var assets))
-                    foreach (var a in assets.EnumerateArray())
-                        if ((a.GetProperty("name").GetString() ?? "").Contains("Windows-x64")) size = a.GetProperty("size").GetInt64();
-                if (Newer(tag, Paths.Version)) {
-                    updTag = tag; updUrl = j.GetProperty("html_url").GetString(); updSize = size; updDismissed = false;
-                    updMsg = $"Update available: {tag}. Download it from the release page and unzip it over this folder.";
-                } else updMsg = Paths.Version == "dev" ? $"This is a development build. The latest release is {tag}." : $"You have the latest version ({Paths.Version}).";
-            }
+            var r = await Updater.Latest();
+            if (r == null) updMsg = "No release has been published yet.";
+            else if (Updater.Newer(r.Tag, Paths.Version)) {
+                updRel = r; updTag = r.Tag; updUrl = r.Page; updSize = r.Size; updDismissed = false;
+                updMsg = Updater.Allowed ? $"Update available: {r.Tag}. Update installs it here." : $"Update available: {r.Tag}.";
+            } else updMsg = Paths.Version == "dev" ? $"This is a development build. The latest release is {r.Tag}." : $"You have the latest version ({Paths.Version}).";
         } catch (Exception) { updMsg = manual ? "Couldn't check for updates. Are you online?" : null; }
         updChecking = false;
         if (IsHandleCreated) BeginInvoke(Invalidate);
     }
 
-    static bool Newer(string tag, string cur)
+    // Update: download, check, unpack and swap in the new release (Updater.cs), then start it in place of this window.
+    // A source checkout or a release without a Windows package opens the release page instead.
+    void InstallUpdate()
     {
-        static Version V(string t) { t = t.TrimStart('v', 'V'); int dash = t.IndexOf('-'); if (dash > 0) t = t[..dash]; return System.Version.TryParse(t, out var v) ? v : null; }
-        var a = V(tag); var b = V(cur);
-        return a != null && b != null && a > b;
+        if (updating || updRel == null) return;
+        if (!Updater.Allowed || updRel.Url == null) { Open(updUrl); return; }
+        if (Busy) { updFailed = true; updStatus = "Wait for the game setup to finish, then update."; Invalidate(); return; }
+        updating = true; updFailed = false; updStatus = "Starting the download…"; Invalidate();
+        var r = updRel;
+        Task.Run(async () => {
+            try {
+                long shown = -1;
+                var zip = await Updater.Download(r, (d, t) => {
+                    long mb = d / 1048576;
+                    if (mb != shown) { shown = mb; Status($"Downloading: {mb} of {Math.Max(1, t / 1048576)} MB"); }
+                });
+                Status("Checking and unpacking…");
+                var dir = Updater.Unpack(zip, r.Tag);
+                Status("Installing…");
+                Updater.Apply(dir);
+                BeginInvoke(() => { updating = false; Restart(); });
+            } catch (Exception e) {
+                BeginInvoke(() => {
+                    updating = false; updFailed = true;
+                    updStatus = "The update failed: " + e.Message + " Nothing was changed.";
+                    Invalidate();
+                });
+            }
+        });
+    }
+
+    void Status(string t) => BeginInvoke(() => { updStatus = t; Invalidate(); });
+
+    void UndoUpdate()
+    {
+        string to = Updater.PreviousVersion;
+        if (to == null || updating) return;
+        if (MessageBox.Show(this, $"Go back to OpenJamboree {to}? The start screen restarts, and the next Play sets the game up for {to} first.",
+                            "Undo the last update", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        try { Updater.Undo(); Restart(); }
+        catch (Exception e) { toolMsg = "Couldn't undo the update: " + e.Message + " Nothing was changed."; toolColor = Ui.Bad; Invalidate(); }
+    }
+
+    // the new OpenJamboree.exe in place of this one (the running one was moved aside, so the path holds the new program)
+    void Restart()
+    {
+        SaveState();
+        try { Process.Start(new ProcessStartInfo(Path.Combine(Paths.Home, "OpenJamboree.exe")) { WorkingDirectory = Paths.Home, UseShellExecute = false }); }
+        catch (Exception e) { toolMsg = "Updated. Start OpenJamboree.exe again (" + e.Message + ")."; toolColor = Ui.Good; Invalidate(); return; }
+        Close();
     }
 }
