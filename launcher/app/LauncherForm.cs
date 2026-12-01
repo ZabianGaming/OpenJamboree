@@ -78,6 +78,7 @@ public sealed class LauncherForm : Form
         if (Paths.Version != "dev" && !RecompLauncher && state.GetValueOrDefault("update_check", "1") != "0")
             _ = CheckUpdates(false);
         if (Paths.Built == null && (pickGame.Length > 0 || args.Contains("--setup"))) page = Page.Main;
+        if (args.Contains("--play") && Paths.Stale) Shown += (_, _) => Play();   // updated since the build: catch up, then play
         FormClosing += (_, e) => {
             if (running != null && !running.HasExited) {
                 if (MessageBox.Show(this, "The build is still running. Stop it and quit?", "OpenJamboree", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) { e.Cancel = true; return; }
@@ -325,6 +326,7 @@ public sealed class LauncherForm : Form
     bool PickIsFolder => pickGame.Length > 0 && Directory.Exists(pickGame);
     bool PickIsFile => pickGame.Length > 0 && File.Exists(pickGame);
     bool Busy => running != null && !running.HasExited;
+    bool playAfter;   // the setup running is an update's catch-up: start the game when it ends well
 
     void PaintFiles(Graphics g)
     {
@@ -408,16 +410,21 @@ public sealed class LauncherForm : Form
         pickGame = d.SelectedPath; progText = null; SaveState(); Invalidate();
     }
 
-    void StartOrCancel()
+    void StartOrCancel() => StartSetup(false);
+
+    void StartSetup(bool update)
     {
         if (Busy) { cancelled = true; Kill(); return; }
+        playAfter = update;
         SaveState();
         lock (log) log.Clear();
         lastLines.Clear();
         prog = 0; progText = "Starting…"; progColor = Ui.Text; cancelled = false;
         var args = new List<string> { "--data=" + Paths.Data };
-        if (pickGame.Length > 0) args.Add("--game=" + pickGame);
-        if (PickIsFile) args.Add("--keys=" + pickKeys);
+        if (!update) {   // an update rebuilds from what the last setup kept, without asking for the copy again
+            if (pickGame.Length > 0) args.Add("--game=" + pickGame);
+            if (PickIsFile) args.Add("--keys=" + pickKeys);
+        }
         var t = new Thread(() => {
             int code = Prepare.Run(args, line => BeginInvoke(() => OnLine(line)), p => { running = p; BeginInvoke(Invalidate); });
             BeginInvoke(() => Finished(code));
@@ -442,6 +449,8 @@ public sealed class LauncherForm : Form
     void Finished(int code)
     {
         running = null;
+        if (code == 0 && playAfter && !cancelled) { playAfter = false; Play(); return; }
+        playAfter = false;
         if (code == 0) { prog = 1; progText = "Ready to play."; progColor = Ui.Good; }
         else if (cancelled) { progText = "Stopped. Press Set up to continue; finished parts are kept."; progColor = Ui.Text2; }
         else { progText = lastLines.Count > 0 ? lastLines[^1] : "The setup stopped with code " + code + "."; progColor = Ui.Bad; showLog = true; }
@@ -606,11 +615,7 @@ public sealed class LauncherForm : Form
     {
         try {
             var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "OpenJamboree.lnk");
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-            dynamic sc = shell.CreateShortcut(lnk);
-            sc.TargetPath = Environment.ProcessPath; sc.WorkingDirectory = Paths.Home;
-            sc.IconLocation = Environment.ProcessPath + ",0"; sc.Description = "Super Mario Party Jamboree (OpenJamboree)";
-            sc.Save();
+            Shortcut.Create(lnk, Environment.ProcessPath, Paths.Home, "Super Mario Party Jamboree (OpenJamboree)");
             toolMsg = "Shortcut created on your desktop."; toolColor = Ui.Good;
         } catch (Exception e) { toolMsg = "The shortcut couldn't be created: " + e.Message; toolColor = Ui.Bad; }
         Invalidate();
@@ -621,6 +626,10 @@ public sealed class LauncherForm : Form
     void Play()
     {
         if (Paths.Built == null) { Go(Page.Files, "setup"); return; }
+        if (Paths.Stale) {   // a new release was unzipped over the built game: bring the build up to it first
+            if (!Busy) { Go(Page.Files); StartSetup(true); progText = "Updating the game for OpenJamboree " + Paths.Version + "…"; }
+            return;
+        }
         try {
             Process.Start(new ProcessStartInfo(Paths.GameExe) { WorkingDirectory = Paths.GameDir, UseShellExecute = false });
             Close();

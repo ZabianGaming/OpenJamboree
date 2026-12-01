@@ -73,8 +73,17 @@ updating a game.
 
 `launcher/make_release.ps1 -Version <x.y.z>` builds `dist/OpenJamboree-v<x.y.z>-Windows-x64.zip`: the tracked and new
 source (without `_work/`), `recomplauncher.json` at the top, the runtime built from this source with GCC,
-`OpenJamboree.exe` and a clean embedded Python from NuGet (hash-checked). It refuses to package any game file or
-game folder. It needs the GCC and G++ from `recompiler/Install.bat`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
+`OpenJamboree.exe` and a clean embedded Python from NuGet (hash-checked), without the parts setup never imports
+(pip, ensurepip, venv, pydoc_data, sqlite, the C headers and libraries: `$pyDrop`). It refuses to package any game file or
+game folder. `OpenJamboree.exe` is published trimmed (`PublishTrimmed`, `TrimMode` partial, in the `.csproj`): no
+reflection-based `JsonSerializer` (use a source-generated `JsonSerializerContext`, like `StateJson` in `Paths.cs`),
+no `dynamic` COM, and COM interfaces declared in this program (trimming drops unused members of .NET's own
+declarations such as `ComTypes.IPersistFile`, which shifts their methods; see `Shortcut.cs`). After changing the start
+screen, test the published build, not a debug run: every page (`OPENJAMBOREE_SHOT`), `info` and `extract` on a
+`.nsp`, a desktop shortcut, the file pickers, a setup from scratch, and an update unzipped over the last release's
+built folder. `prepare.py` writes the release (`VERSION.txt`, `dev` in a checkout) into `openjamboree_build.json`;
+when it differs from this folder's, `Paths.Stale` is true and Play (or `--play`) runs setup without `--game` first,
+which puts in a new runtime or recompiles from the kept copy, then plays. It needs the GCC and G++ from `recompiler/Install.bat`, and the .NET 10 SDK. Use `-Stage <folder> -NoZip`
 to stage a test install without zipping.
 
 Cutting a release (owner approval needed for the merge and the publish):

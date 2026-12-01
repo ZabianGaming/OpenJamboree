@@ -51,6 +51,11 @@ Expand-Archive -Path "$tmpPy.zip" -DestinationPath $tmpPy -Force
 Remove-Item "$tmpPy.zip"
 Copy-Item -Recurse (Join-Path $tmpPy 'tools') (Join-Path $Stage 'deps\python')
 Remove-Item -Recurse -Force $tmpPy
+# what the setup step never uses (about 12 MB): pip and the tools to install it, venv, pydoc's data, sqlite, and the C
+# headers and import libraries for building extensions. urllib (with ssl and email), tarfile, zipfile and zstd stay.
+$pyDrop = 'Lib\site-packages', 'Lib\ensurepip', 'Lib\venv', 'Lib\pydoc_data', 'Lib\sqlite3', 'include', 'libs',
+          'DLLs\sqlite3.dll', 'DLLs\_sqlite3.pyd'
+foreach ($p in $pyDrop) { $full = Join-Path $Stage "deps\python\$p"; if (Test-Path $full) { Remove-Item -Recurse -Force $full } }
 Set-Content -Path (Join-Path $Stage 'VERSION.txt') -Value $Version -Encoding ascii
 
 # 5) nothing from the game may be in the package
