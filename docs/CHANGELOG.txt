@@ -1,3 +1,13 @@
+OpenJamboree (unreleased)
+
+- RecompLauncher: Play starts OpenJamboree.exe --play, which now stays open until the game closes (only when
+  RecompLauncher starts it) so the launcher times the session, backs up saves and sees crashes, and passes launch
+  options on to the game. The game's page in the launcher shows the display, graphics, controls and audio settings,
+  and the Windows and OpenGL 4.3 requirements. Started by RecompLauncher, the start screen doesn't offer its own
+  update check. The README has the "Get it on RecompLauncher" badge.
+- The FPS limit is written as fps_limit=60 everywhere (F4 and the default used to write 1, which means the same);
+  an old 1 is read as 60.
+
 OpenJamboree 1.0.0 (2026-11-30) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 The first release. Everything below, down to the Switch2Recomp 0.4.1 notes, is in it.
