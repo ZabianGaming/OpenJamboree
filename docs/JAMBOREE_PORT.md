@@ -908,7 +908,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 8. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
 9. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
 10. Packaging: make `--link` the tool's default, and a release check that no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-11. Release: 1.0.0 is out. Next: submit it to the RecompLauncher catalog (recomplauncher.com/submit?platform=pc,
+11. Release: 1.0.1 is out (1.0.0 on 2026-11-30). Next: submit it to the RecompLauncher catalog (recomplauncher.com/submit?platform=pc,
     after a release carrying the new `recomplauncher.json`) and point the README badge at its game page, and test it on AMD and Intel graphics. Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
     as a `.tar.xz` and an AppImage.
 14. Game updates (after 1.0, decided 2026-11-30): multi-version setup aimed at 2.4.0, the only update a Switch can
@@ -917,8 +917,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
     button hook in `runtime/kernel.c` is pinned to 1.1.0's addresses and needs them found again per version. 2.3.0
     (the Fulixts fork's target, setup-only support there, no runtime fixes of its own) can follow with its fingerprint
     `c84556140322...` once someone with a 2.3.0 dump tests it.
-12. Launcher updates: the Update button is in (issue #25), tested against a local server. Still to do: the first
-    real update, from the next release to the one after it, to confirm GitHub's `digest` field and the download from
+12. Launcher updates: the Update button is in 1.0.1 (issue #25), tested against a local server. Still to do: the first
+    real update, 1.0.1 to 1.0.2 through the start screen, to confirm GitHub's `digest` field and the download from
     `github.com`. The 1.0.0 start screen only links to the release page, so 1.0.0 players update by hand once.
     Later, if the zip grows: download only the changed files, and set up the new version beside the current one
     while the player keeps playing (mkw-recomp's `prepare.py --next`).

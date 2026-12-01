@@ -1,5 +1,7 @@
-OpenJamboree (unreleased)
+OpenJamboree 1.0.1 (2026-12-01) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
+- Release 1.0.1: the release notes explain updating from 1.0.0 (unzip over the folder once; later releases
+  install with the Update button).
 - Update button: when a newer release is out, the start screen's Update (top right, or Tools > Update to ...)
   downloads it, checks it against the SHA-256 GitHub publishes, installs it over this folder and restarts. Your game
   build, saves, settings and the compiler stay; the next Play brings the game up to the new release. Tools > Undo the
