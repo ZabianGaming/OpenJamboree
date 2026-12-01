@@ -48,6 +48,20 @@ public static class Paths
         }
     }
 
+    /// <summary>True when the game was built by another release (one unzipped over this folder since, or a build from
+    /// before releases were recorded): the setup step must run again before playing, to put in the new runtime or
+    /// recompile from the kept copy. The Recomp Launcher runs it after every update by itself.</summary>
+    public static bool Stale
+    {
+        get {
+            if (Built == null) return false;
+            try {
+                var j = JsonDocument.Parse(File.ReadAllText(Marker)).RootElement;
+                return !(j.TryGetProperty("release", out var r) && r.GetString() == Version);
+            } catch { return true; }
+        }
+    }
+
     /// <summary>The start screen's own choices (picked files, answered cards), in recompdata/launcher.json.</summary>
     public static Dictionary<string, string> LoadState()
     {

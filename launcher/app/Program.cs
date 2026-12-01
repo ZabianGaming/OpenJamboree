@@ -31,7 +31,7 @@ public static class Program
             Console.SetOut(o); Console.SetError(o); Console.WriteLine();
         }
         if (Environment.GetEnvironmentVariable("OPENJAMBOREE_SHOT") is { Length: > 0 } shot) { LauncherForm.Shot(shot); return 0; }
-        if (args.Length > 0 && args[0] == "--play" && Paths.Built != null) {   // straight into the game, no start screen
+        if (args.Length > 0 && args[0] == "--play" && Paths.Built != null && !Paths.Stale) {   // straight into the game, no start screen
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Paths.GameExe) { WorkingDirectory = Paths.GameDir, UseShellExecute = false });
             return 0;
         }

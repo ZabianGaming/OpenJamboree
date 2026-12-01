@@ -26,6 +26,15 @@ KNOWN_MAIN = {
 }
 # bump when what the build makes changes in a way the file hashes below don't see
 BUILD_VERSION = 1
+
+
+def release():
+    """the release this folder is (VERSION.txt, written by make_release.ps1), or 'dev' in a source checkout. It goes in
+    the build marker, so the start screen sees when an update was unzipped over a built game and runs this step again."""
+    try:
+        v = open(os.path.join(HERE, 'VERSION.txt'), encoding='utf-8').read().strip()
+        return v or 'dev'
+    except OSError: return 'dev'
 PY = sys.executable
 
 
@@ -72,6 +81,12 @@ def run(args, what, scale=None, parse=None):
     if p.returncode:
         last = next((t for t in reversed(tail) if t.strip()), '')
         fail('%s failed (exit %d). %s' % (what, p.returncode, last))
+
+
+def write_marker(marker, data):
+    tmp = marker + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f: json.dump(data, f, indent=1)
+    os.replace(tmp, marker)
 
 
 def sha256(path):
@@ -186,11 +201,14 @@ def main():
     same_copy = old.get('source') == source and os.path.isfile(main_bin)
     if same_copy and old.get('code') == code_key and old.get('build') == BUILD_VERSION and os.path.isfile(module):
         if old.get('runtime') == rt_hash and os.path.isfile(exe):
+            if old.get('release') != release():
+                old['release'] = release(); write_marker(marker, old)
             progress(1.0, 'Already built'); return
         # only the runtime is new (a release that changed nothing in the game code): put it in, no recompile
         shutil.copy2(runtime, exe)
         old['runtime'] = rt_hash
-        json.dump(old, open(marker, 'w', encoding='utf-8'), indent=1)
+        old['release'] = release()
+        write_marker(marker, old)
         progress(1.0, 'Updated the game runtime')
         return
     if os.path.isfile(marker): os.remove(marker)   # a build cut short must never look finished
@@ -227,11 +245,8 @@ def main():
     if WIN and os.path.isfile(os.path.join(DEPS, 'lib', 'SDL3.dll')):
         shutil.copy2(os.path.join(DEPS, 'lib', 'SDL3.dll'), os.path.join(games, 'SDL3.dll'))
 
-    tmp = marker + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump({'source': source, 'main_sha256': h, 'version': ver, 'code': code_key, 'runtime': rt_hash,
-                   'build': BUILD_VERSION}, f, indent=1)
-    os.replace(tmp, marker)
+    write_marker(marker, {'source': source, 'main_sha256': h, 'version': ver, 'code': code_key, 'runtime': rt_hash,
+                          'build': BUILD_VERSION, 'release': release()})
     progress(1.0, 'Ready')
 
 
