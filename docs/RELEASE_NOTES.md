@@ -1,10 +1,17 @@
-OpenJamboree 1.0.1: an in-place Update button on the start screen, a download half the size, and a fix for updating
-by unzipping over your folder. OpenJamboree is an unofficial native Windows port of **Super Mario Party Jamboree**
-made by static recompilation, built on SwitchRecomp by MZ Labs.
+OpenJamboree 1.0.2: no changes to the game or the start screen. This release checks the Update button added in
+1.0.1: on 1.0.1, the start screen offers it at the top right; press **Update**. OpenJamboree is an unofficial
+native Windows port of **Super Mario Party Jamboree** made by static recompilation, built on SwitchRecomp by MZ Labs.
 
 **You need your own copy of the game**, dumped from your own Switch: the base game (1.1.0, no update) as a `.nsp` or
 `.xci` with your `prod.keys`, or a folder with `exefs/` and `romfs/`. This download contains no game code, assets,
 keys or firmware.
+
+## Updating
+
+- From 1.0.1: press **Update** on the start screen (or **Tools > Update to v1.0.2**). Your game build, saves and
+  settings stay; the next Play brings the game up to date in seconds. **Tools > Undo the last update** goes back.
+- From 1.0.0: close OpenJamboree, unzip this zip over your folder (replace all files), run `OpenJamboree.exe` and
+  press **Play**.
 
 ## What's new in 1.0.1
 
@@ -20,15 +27,9 @@ keys or firmware.
 - The FPS limit is always written as `fps_limit=60` (an old `1` is read as 60). Create a desktop shortcut works
   without Windows Script Host.
 
-## Updating from 1.0.0
-
-1.0.0 can't install updates itself, so this one time: close OpenJamboree, unzip the 1.0.1 zip over your existing
-folder (replace all files), then run `OpenJamboree.exe` and press **Play**. It updates the game build from the copy it
-kept (no need to pick your game file again) and starts the game. Later releases install with the Update button.
-
 ## Install
 
-1. Download `OpenJamboree-v1.0.1-Windows-x64.zip` below and unzip it into a folder of its own, for example
+1. Download `OpenJamboree-v1.0.2-Windows-x64.zip` below and unzip it into a folder of its own, for example
    `C:\Games\OpenJamboree` (not inside Program Files).
 2. Run `OpenJamboree.exe`. If Windows shows **Windows protected your PC**, choose **More info**, then **Run anyway**:
    the program isn't code-signed.
