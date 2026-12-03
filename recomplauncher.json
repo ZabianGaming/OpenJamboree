@@ -11,7 +11,8 @@
       "formats": [
         { "type": "folder" },
         { "type": "file", "extensions": ["nsp", "xci"], "requires": ["keys", "title-keys"] }
-      ]
+      ],
+      "check": { "ids": ["0100965017338000"] }
     },
     {
       "id": "keys",
