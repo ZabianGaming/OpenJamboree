@@ -31,7 +31,7 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
 | Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows OpenGL, including the board turn menu and balloon destination selector |
-| Tested on | Windows 11 with an NVIDIA RTX 4060 Ti. AMD and Intel graphics haven't been tested yet: reports are welcome |
+| Tested on | Windows 11 with an NVIDIA RTX 4060 Ti. AMD and Intel graphics haven't been tested yet (one AMD RX 9070 crash is being looked into, issue #32): reports are welcome |
 | Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; full 10-turn parties and later board events not yet played through (see the playtest log in the port notes) |
 
 Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT.md`](docs/JAMBOREE_PORT.md). Changes
