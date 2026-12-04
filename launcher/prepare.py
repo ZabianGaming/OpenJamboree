@@ -50,6 +50,39 @@ def fail(msg):
     raise SystemExit(1)
 
 
+# RecompLauncher before 0.90.0-beta.68 stops a setup step after 5 minutes ("Its setup step took too long"), and before
+# beta.66 it also passes {data} unfilled. A full build takes 10 to 30 minutes, so on those versions say so at once
+# instead of letting the player wait for the cut-off. They show the last line printed, so the reason goes last.
+LAUNCHER_MIN = (0, 90, 0, 68)   # 0.90.0-beta.68
+
+
+def launcher_version(v):
+    """'0.90.0-beta.67' -> (0, 90, 0, 67); a release without -beta.N sorts after every beta of it. None if unreadable"""
+    m = re.match(r'\s*(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z]+\.?(\d+))?', v or '')
+    if not m: return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)) if m.group(4) else 1 << 30)
+
+
+def old_launcher(data_arg, env):
+    """the launcher version to name when it is too old to finish a build, else None. The start screen's own builds
+    (OPENJAMBOREE_START_SCREEN, also when RecompLauncher started the start screen) have no time limit"""
+    if env.get('OPENJAMBOREE_START_SCREEN') == '1': return None
+    if env.get('RECOMPLAUNCHER') != '1' and '{data}' not in (data_arg or ''): return None
+    v = env.get('RECOMPLAUNCHER_VERSION', '')
+    if '{data}' in (data_arg or ''): return v or 'older than 0.90.0-beta.66'
+    have = launcher_version(v)
+    return v if have and have < LAUNCHER_MIN else None
+
+
+def check_launcher(data_arg, full_build):
+    v = old_launcher(data_arg, os.environ)
+    # beta.64-65 put everything in a folder literally named {data}: never start there. beta.66-67 can still finish a
+    # step that needs no recompile (Already built, a new runtime), so only a full build is refused
+    if v and ('{data}' in (data_arg or '') or full_build):
+        fail('This RecompLauncher (%s) is too old to set up OpenJamboree: it stops setup after 5 minutes, and building '
+             'the game takes 10 to 30. Update RecompLauncher to 0.90.0-beta.68 or newer, then press Set Up again.' % v)
+
+
 def recomp_progress(line):
     """switchrecomp.py's counters: C generation is the first 15% of its time, compiling the rest"""
     m = re.match(r'\s*C generated: (\d+)/(\d+)', line)
@@ -139,6 +172,7 @@ def main():
     ap.add_argument('--title-keys', help='title.keys (only if the package has no ticket; next to prod.keys is found by itself)')
     ap.add_argument('--data', default=os.environ.get('RECOMPLAUNCHER_DATA') or os.path.join(HERE, 'recompdata'))
     a = ap.parse_args()
+    check_launcher(a.data, False)
 
     data = os.path.abspath(a.data)
     dump = os.path.join(data, 'dump')
@@ -211,6 +245,7 @@ def main():
         write_marker(marker, old)
         progress(1.0, 'Updated the game runtime')
         return
+    check_launcher(a.data, True)
     if os.path.isfile(marker): os.remove(marker)   # a build cut short must never look finished
 
     # 1) compiler (once) and, on Windows, SDL3 for PlayStation/Switch pads

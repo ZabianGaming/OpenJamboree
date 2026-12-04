@@ -437,7 +437,7 @@ public sealed class LauncherForm : Form
             if (PickIsFile) args.Add("--keys=" + pickKeys);
         }
         var t = new Thread(() => {
-            int code = Prepare.Run(args, line => BeginInvoke(() => OnLine(line)), p => { running = p; BeginInvoke(Invalidate); });
+            int code = Prepare.Run(args, line => BeginInvoke(() => OnLine(line)), p => { running = p; BeginInvoke(Invalidate); }, fromStartScreen: true);
             BeginInvoke(() => Finished(code));
         }) { IsBackground = true };
         t.Start();

@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-01. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-03. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -594,6 +594,25 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - Fix: the counter counts images put on the screen (window swaps), the same figure as "window swaps/s" in the
   log's performance line. Frame generation's extra images count too, since they reach the screen.
 - Check (background test): the counter read 61, 30, 90, 64 and 96 FPS at the 60, 30, 90, 120 and unlimited limits.
+
+### Bug 32: old RecompLauncher versions cut setup off after 5 minutes (fixed: setup says to update)
+
+- Owner report and the owner's own install: RecompLauncher showed "That Copy Didn't Work: Its setup step took too
+  long." The launcher was 0.90.0-beta.64. Its trail log and the install folder showed the dump unpacked, then the
+  compile stopped at 96 of 554 objects about 5 minutes after the step started, and everything had gone into a
+  folder literally named `{data}`.
+- Cause (RecompLauncher source at its tags): up to beta.67 a setup step had a `timeout` that defaulted to 300 s
+  (`profile.rs`, `lib.rs` `run_prepare`); beta.68 removed it (current docs: no limit, stopped only after an hour
+  without output). `{data}` and `RECOMPLAUNCHER_DATA` came in beta.66, so beta.64-65 passed `--data={data}` as is.
+  Our build takes 10-30 minutes, so those versions can't finish it. Current schemas reject a `timeout` key, so the
+  manifest can't ask the old ones for longer.
+- Fix: `prepare.py` stops at once with "This RecompLauncher (<version>) is too old to set up OpenJamboree ...
+  Update RecompLauncher to 0.90.0-beta.68 or newer, then press Set Up again." For a literal `{data}` it stops before
+  writing anything; for `RECOMPLAUNCHER_VERSION` below beta.68 it stops only when a full recompile is needed. The
+  start screen's own builds (`OPENJAMBOREE_START_SCREEN=1`) are exempt.
+- Checks: the version test over beta.64-70, 0.95.0-beta.1, 1.0.0, unreadable and missing versions. Runs of
+  `prepare.py` imitating beta.64 (`--data={data}`, no version) and beta.67 each stopped in under a second with the
+  message as the last line and wrote nothing; imitating beta.70 it went on to the recompile. The start screen builds.
 
 ## 3. Features added
 

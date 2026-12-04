@@ -1,3 +1,8 @@
+OpenJamboree (unreleased)
+
+- RecompLauncher: versions older than 0.90.0-beta.68, which stop setup after 5 minutes, now get a message to update
+  the launcher straight away instead of "Its setup step took too long" after a 5-minute wait.
+
 OpenJamboree 1.0.2 (2026-12-01) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 - Release 1.0.2: no changes to the game or the start screen. It is the first release 1.0.1 can install with

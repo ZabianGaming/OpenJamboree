@@ -83,6 +83,8 @@ file (or folder) and your shared `prod.keys`, runs the same build as its setup s
 `OpenJamboree.exe --play`, which waits for the game so the launcher can time the session and back up your saves.
 The game's page shows the same settings as the start screen (they edit the same `Jamboree.ini`), and the launcher
 installs new releases itself, so OpenJamboree's own update check is off there. Keys and the game stay on your PC.
+It needs RecompLauncher 0.90.0-beta.68 or newer: older versions stop a setup step after 5 minutes, so setup says to
+update the launcher straight away instead of failing with "Its setup step took too long".
 
 ## Controls
 

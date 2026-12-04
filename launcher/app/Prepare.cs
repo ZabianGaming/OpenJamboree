@@ -25,8 +25,9 @@ public static class Prepare
         return OperatingSystem.IsWindows() ? "python" : "python3";
     }
 
-    /// <summary>Runs the build. Every output line goes to onLine; returns the exit code.</summary>
-    public static int Run(IEnumerable<string> args, Action<string> onLine, Action<Process> started = null)
+    /// <summary>Runs the build. Every output line goes to onLine; returns the exit code. fromStartScreen: the start
+    /// screen runs it (no time limit), not RecompLauncher's setup step, so prepare.py skips its old-launcher check.</summary>
+    public static int Run(IEnumerable<string> args, Action<string> onLine, Action<Process> started = null, bool fromStartScreen = false)
     {
         var home = Home;
         var script = Path.Combine(home, "launcher", "prepare.py");
@@ -41,6 +42,7 @@ public static class Prepare
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         // the build reads .nsp/.xci files with this same program
         psi.Environment["OPENJAMBOREE_SETUP"] = Environment.ProcessPath ?? "";
+        if (fromStartScreen) psi.Environment["OPENJAMBOREE_START_SCREEN"] = "1";
         Process p;
         try { p = Process.Start(psi); }
         catch (Exception e) { onLine("Python could not start (" + e.Message + "). Use a release package, which brings its own."); return 1; }
