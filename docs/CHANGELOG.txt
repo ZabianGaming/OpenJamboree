@@ -7,6 +7,8 @@ OpenJamboree (unreleased)
   (0100965017338000), which also gives the game the launcher's Verified Copies mark.
 - Incomplete game data: when the game's romfs is missing parts (a wrong folder, a half unpacked package), the
   game now says what is missing and to set the game up again, instead of closing with "svcBreak" (issue #32).
+- RecompLauncher: versions older than 0.90.0-beta.68, which stop setup after 5 minutes, now get a message to update
+  the launcher straight away instead of "Its setup step took too long" after a 5-minute wait.
 
 OpenJamboree 1.0.2 (2026-12-01) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 

@@ -128,6 +128,12 @@ Cutting a release (owner approval needed for the merge and the publish):
   (`recompdata/` in the release folder). It prints `progress <0..1> <text>` lines and prints
   `progress 1 Already built` when the copy, the recompiler and the runtime are unchanged. When only the runtime
   changed, it copies the new runtime without recompiling.
+- RecompLauncher before 0.90.0-beta.68 stops a setup step after 5 minutes (beta.64-65 also pass `{data}` unfilled
+  and no `RECOMPLAUNCHER_VERSION`). `prepare.py` refuses those at once with an "update RecompLauncher" line, printed
+  last because those versions show only the last line: a literal `{data}` before anything is written, and
+  `RECOMPLAUNCHER_VERSION` below beta.68 only when a full recompile is needed ("Already built" and a runtime-only update
+  still finish). The start screen's own builds set `OPENJAMBOREE_START_SCREEN=1` and are never refused, even when
+  RecompLauncher started the start screen.
 - `recomplauncher.json` follows RecompLauncher's `docs/ADD-SUPPORT.md`, `docs/DEVELOPERS.md` and
   `docs/SETUP-INPUTS.md`. Check it against `docs/recomplauncher.schema.json` from that repo after each change
   (any JSON schema tool). `start` runs `OpenJamboree.exe --play` (the program the release ships, never the built
