@@ -219,7 +219,17 @@ void crash_report(void* host_pc, void* fault, int sig){
     u64 best=0, ga2=0; for(u32 i=0;i<g_mod->nentries;i++){ u64 f=(u64)(size_t)g_mod->entry_fn[i]; if(f<=(u64)(size_t)host_pc && f>best){ best=f; ga2=g_mod->entry_addr[i]; } }
     if(best && (u64)(size_t)host_pc-best<0x100000) logf_(0,"  inside the recompiled code of game function %llx (+%llx on the host)\n",(unsigned long long)ga2,(unsigned long long)((u64)(size_t)host_pc-best)); }
   if(t){ logf_(0,"  thread %llu (%s)\n",(unsigned long long)t->id,t->name); kernel_dump_regs(&t->cpu); }
+  /* which program file the crash is in, and what the OpenGL thread was running: a crash outside the game and the
+     runtime is usually in the video driver (issue #32: an AMD RX 9070 crashed 3 s in with only the bare address) */
+  char mod[64]=""; u64 moff=0;
+  if(plat_addr_module((u64)(size_t)host_pc,mod,sizeof mod,&moff))
+    logf_(0,"  in %s +%llx, %s\n",mod,(unsigned long long)moff,t? "on a game thread" : "on a runtime thread (GPU, audio or window)");
+  { extern void glq_stall_report(char*,size_t); char g[256]; glq_stall_report(g,sizeof g); logf_(0,"  OpenGL thread: %s\n",g); }
   save_hints();
+  { static const char* const drv[]={"atio","atig","amdx","amdvlk","nvogl","nvoglv","ig9icd","ig11icd","ig12icd","igxelp","iglhx","opengl32"};
+    for(size_t i=0;mod[0] && i<sizeof drv/sizeof drv[0];i++) if(!strncasecmp(mod,drv[i],strlen(drv[i])))
+      fatal("The game crashed inside the graphics driver (%s).\n\nUpdate the graphics driver. If it keeps happening, "
+            "report it with the .log (Tools > Report a problem).",mod); }
   fatal("The game crashed (invalid memory access). See the .log.");
 }
 

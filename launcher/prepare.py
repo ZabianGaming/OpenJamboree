@@ -83,6 +83,31 @@ def check_launcher(data_arg, full_build):
              'the game takes 10 to 30. Update RecompLauncher to 0.90.0-beta.68 or newer, then press Set Up again.' % v)
 
 
+def nacp_version(root):
+    """the version the game shows (control.nacp beside exefs/ and romfs/, or in control/ as hand-made dumps keep it),
+    or None"""
+    for c in (os.path.join(root, 'control.nacp'), os.path.join(root, 'control', 'control.nacp')):
+        try:
+            with open(c, 'rb') as f:
+                f.seek(0x3060); v = f.read(0x10).split(bytes(1))[0].decode('utf-8', 'replace').strip()
+            if v: return v
+        except OSError: pass
+    return None
+
+
+def unsupported(code, version):
+    """the reason a copy's code is refused, with what to do about it"""
+    supported = ', '.join(sorted(set(KNOWN_MAIN.values())))
+    if version and version in KNOWN_MAIN.values():
+        why = ('It says it is version %s but its code is different, so it may be modified or damaged: dump it again from '
+               'your Switch.' % version)
+    else:
+        why = ('Other versions are not supported yet. If yours has an update in it, dump the base game without the '
+               'update.')
+    return ('Your copy is version %s of the game (code %s); OpenJamboree supports %s only. %s'
+            % (version or '(unknown)', code[:16], supported, why))
+
+
 def recomp_progress(line):
     """switchrecomp.py's counters: C generation is the first 15% of its time, compiling the rest"""
     m = re.match(r'\s*C generated: (\d+)/(\d+)', line)
@@ -224,6 +249,12 @@ def main():
         if any(m[3] == 'Patch' for m in metas):
             say('Note: the update inside this file is not used. OpenJamboree is built from the game as sold (1.1.0).')
         say('Copy checked: %s' % ', '.join('%s v%s %s' % (m[1], m[2], m[3]) for m in metas))
+        # the base game's code, read from the package: refuse an unsupported one now, not after unpacking 5 GB
+        lines = p.stdout.splitlines()
+        ver = next((l.split(None, 2)[2] for l in lines if l.startswith('version ' + TITLE + ' ')), None)
+        code = next((l.split()[2] for l in lines if l.startswith('code ' + TITLE + ' ')), None)
+        if ver: say('Game version: %s' % ver)
+        if code and code not in KNOWN_MAIN: fail(unsupported(code, ver))
 
     root = folder or dump
     main_bin = os.path.join(root, 'exefs', 'main')
@@ -266,8 +297,7 @@ def main():
     h = sha256(main_bin)
     ver = KNOWN_MAIN.get(h)
     if not ver:
-        fail('This copy has game code OpenJamboree does not support yet (exefs/main %s). It is made for the game as sold '
-             '(1.1.0, no update installed): dump the base game without its update.' % h[:16])
+        fail(unsupported(h, nacp_version(root)))
     say('Game code: %s' % ver)
 
     # 4) recompile (GCC: the first build takes 10 to 30 minutes; the C it writes is kept for later builds)

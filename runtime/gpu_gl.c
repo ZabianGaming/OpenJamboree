@@ -4437,6 +4437,8 @@ static void gpu_thread(void* arg){ t_gpu_thread=1;
   { extern float g_opt_resf; g_scale=g_opt_resf; g_draw_scale=g_scale; if(g_scale!=1.0f) LOG("internal resolution x%.2f\n",g_scale); }
   { GLint am=0; glGetIntegerv(0x84FF,&am); if(am>=1) g_aniso_max=am; while(glGetError()!=GL_NO_ERROR){}
     LOG("gpu: anisotropic filtering up to %dx, free video memory query: %s\n",g_aniso_max,g_mem_ext==1? "NVX_gpu_memory_info" : g_mem_ext==2? "ATI_meminfo" : "not available"); }
+  /* SWR_CRASH_TEST=driver: hand the driver a bad pointer, to check the crash report names the driver (issue #32) */
+  { const char* ct=getenv("SWR_CRASH_TEST"); if(ct && !strcmp(ct,"driver")){ LOG("SWR_CRASH_TEST: crashing inside the video driver\n"); glGetIntegerv(GL_VIEWPORT,(GLint*)(uintptr_t)0x1001b); } }
   rs_update();
   worker_start();
   sep_init();
