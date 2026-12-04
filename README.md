@@ -79,10 +79,11 @@ folder by hand works too.
   backup anyway).
 
 **RecompLauncher.** The release carries [`recomplauncher.json`](recomplauncher.json). Easy Setup asks for your game
-file (or folder) and your shared `prod.keys`, runs the same build as its setup step, and **Play** starts
-`OpenJamboree.exe --play`, which waits for the game so the launcher can time the session and back up your saves.
-The game's page shows the same settings as the start screen (they edit the same `Jamboree.ini`), and the launcher
-installs new releases itself, so OpenJamboree's own update check is off there. Keys and the game stay on your PC.
+file (or folder) and, for a `.nsp`/`.xci`, your `prod.keys` (and `title.keys` if the `.nsp` has no ticket), runs the
+same build as its setup step, and **Play** starts `OpenJamboree.exe --play`, which waits for the game so the launcher
+can time the session and back up your saves. The game's page shows the same settings as the start screen (they edit
+the same `Jamboree.ini`), and the launcher installs new releases itself, so OpenJamboree's own update check is off
+there. Keys and the game stay on your PC.
 
 ## Controls
 

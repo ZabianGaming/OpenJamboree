@@ -10,19 +10,28 @@
       "label": "Your Super Mario Party Jamboree (title 0100965017338000, the base game without its update): the .nsp or .xci dumped from your own Switch, or a folder with its exefs and romfs",
       "formats": [
         { "type": "folder" },
-        { "type": "file", "extensions": ["nsp", "xci"], "requires": ["keys"] }
-      ]
+        { "type": "file", "extensions": ["nsp", "xci"], "requires": ["keys", "title-keys"] }
+      ],
+      "check": { "ids": ["0100965017338000"] }
     },
     {
       "id": "keys",
       "role": "key",
       "label": "Your prod.keys, dumped from your own Switch",
-      "shared": "switch.prod-keys"
+      "formats": [{ "type": "file", "extensions": ["keys"] }]
+    },
+    {
+      "id": "title-keys",
+      "label": "Nintendo Switch title.keys",
+      "help": "Only needed if your NSPs lack their tickets.",
+      "role": "key",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["keys"] }]
     }
   ],
   "prepare": {
     "program": ["OpenJamboree.exe", "OpenJamboree"],
-    "args": ["prepare", "--game={input:game}", "--keys={input:keys}", "--data={data}"],
+    "args": ["prepare", "--game={input:game}", "--keys={input:keys}", "--title-keys={input:title-keys}", "--data={data}"],
     "label": "Building the game from your copy (10 to 30 minutes the first time; downloads the compiler once, about 100 MB)",
     "done": ["{data}/game/openjamboree_build.json"],
     "keeps_copy": true
