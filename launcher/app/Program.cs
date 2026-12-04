@@ -1,7 +1,8 @@
 // OpenJamboree: with no arguments on Windows, the start screen (LauncherForm.cs); "--play" starts the game straight
 // away when it is built. With other arguments, the command line the setup step uses on every system:
 //   OpenJamboree info    --keys prod.keys [--title-keys title.keys] <package>...
-//       prints "meta <title id> <version> <Application|Patch|...> <package>" for every game and update inside
+//       prints "meta <title id> <version> <Application|Patch|...> <package>" for every game and update inside, then
+//       "version <title id> <display version>" and "code <title id> <sha256 of exefs/main>" for each game and update
 //   OpenJamboree extract --keys prod.keys [--title-keys title.keys] --title <id> --out <folder> <package>...
 //       unpacks exefs/ and romfs/ (the newest update applied, or none with --base-only) and prints
 //       "progress <0..1> <text>" lines
@@ -82,7 +83,14 @@ public static class Program
         var metas = new List<Meta>();
         foreach (var f in files) metas.AddRange(Dump.ReadMetas(ks, f));
         foreach (var m in metas) Say($"meta {m.TitleId:x16} {m.Version} {m.Type} {Path.GetFileName(m.Package)}");
-        if (cmd == "info") return 0;
+        if (cmd == "info") {
+            // what setup checks before unpacking 5 GB: the version the game shows and its code
+            foreach (var m in metas.Where(m => m.Type is LibHac.Ncm.ContentMetaType.Application or LibHac.Ncm.ContentMetaType.Patch)) {
+                if (Dump.DisplayVersion(Dump.ReadNacp(ks, m)) is { } v) Say($"version {m.TitleId:x16} {v}");
+                if (Dump.MainSha256(ks, m) is { } h) Say($"code {m.TitleId:x16} {h}");
+            }
+            return 0;
+        }
         if (cmd != "extract" || outDir == null || title == null) { Usage(); return 2; }
 
         ulong tid = ulong.Parse(title, NumberStyles.HexNumber);

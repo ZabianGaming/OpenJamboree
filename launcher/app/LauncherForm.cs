@@ -597,7 +597,7 @@ public sealed class LauncherForm : Form
                 ? ("checkupdate", "Update to " + updTag, updStatus ?? $"You have OpenJamboree {Paths.Version}. Downloads {updSize / 1048576} MB and installs it here; your game, saves and settings stay.", InstallUpdate, !updating)
                 : ("checkupdate", "Check for updates", updChecking ? "Checking…" : $"You have OpenJamboree {Paths.Version}", () => _ = CheckUpdates(true), !updChecking),
             ("undo", "Undo the last update", $"Go back to OpenJamboree {Updater.PreviousVersion}", UndoUpdate, !updating),
-            ("report", "Report a problem", "Opens the issue form on GitHub. Attach Jamboree.log from the game folder.", () => Open($"https://github.com/{Paths.Repo}/issues/new?template=bug_report.yml"), true),
+            ("report", "Report a problem", "Opens the issue form on GitHub with your versions filled in, and shows the log to attach.", Report, true),
         };
         foreach (var (id, title, desc, ok, on) in rows) {
             if (id == "undo" && (RecompLauncher || !Updater.Allowed || Updater.PreviousVersion == null)) continue;
@@ -652,6 +652,52 @@ public sealed class LauncherForm : Form
     }
 
     static void Open(string path) { try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { } }
+
+    /// <summary>Report a problem: the issue form with the OpenJamboree version, graphics card and Windows filled in
+    /// (GitHub fills form fields from the link), and Explorer on the log to attach (the game's, else setup's).</summary>
+    static void Report()
+    {
+        var q = new List<string> { "template=bug_report.yml", "version=" + Uri.EscapeDataString(Paths.Version ?? "") };
+        if (GpuText() is { Length: > 0 } gpu) q.Add("gpu=" + Uri.EscapeDataString(gpu));
+        if (WindowsText() is { Length: > 0 } win) q.Add("windows=" + Uri.EscapeDataString(win));
+        Open($"https://github.com/{Paths.Repo}/issues/new?" + string.Join("&", q));
+        var setup = Path.Combine(Paths.Data, "setup.log");
+        var log = File.Exists(Paths.Log) ? Paths.Log : File.Exists(setup) ? setup : null;
+        if (log != null) try { Process.Start("explorer.exe", "/select,\"" + log + "\""); } catch { }
+    }
+
+    /// <summary>The graphics card and driver: the game log's "OpenGL:" line when the game has run, else Windows'
+    /// first display adapter.</summary>
+    static string GpuText()
+    {
+        try {
+            if (File.Exists(Paths.Log))
+                using (var r = new StreamReader(new FileStream(Paths.Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))) {
+                    for (int i = 0; i < 80 && r.ReadLine() is { } l; i++) {
+                        int k = l.IndexOf("OpenGL: ", StringComparison.Ordinal);
+                        if (k >= 0 && l.Contains(" / ")) {
+                            var parts = l[(k + 8)..].Split(" / ");   // vendor / renderer / version (with the driver)
+                            return parts.Length >= 3 ? parts[1] + ", " + parts[2] : l[(k + 8)..];
+                        }
+                    }
+                }
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000");
+            if (key?.GetValue("DriverDesc") is string d) return d + (key.GetValue("DriverVersion") is string v ? ", driver " + v : "");
+        } catch { }
+        return null;
+    }
+
+    /// <summary>"Windows 11 24H2 (build 26100)".</summary>
+    static string WindowsText()
+    {
+        try {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            var build = key?.GetValue("CurrentBuild") as string ?? Environment.OSVersion.Version.Build.ToString();
+            var name = int.TryParse(build, out var b) && b >= 22000 ? "Windows 11" : "Windows 10";   // ProductName says 10 on 11
+            var disp = key?.GetValue("DisplayVersion") as string;
+            return name + (disp != null ? " " + disp : "") + " (build " + build + ")";
+        } catch { return null; }
+    }
 
     void SaveState() { state["game"] = pickGame; state["keys"] = pickKeys; Paths.SaveState(state); }
 

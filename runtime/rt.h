@@ -37,7 +37,7 @@ typedef void (*PThreadFn)(void* arg);
 int  plat_thread(PThreadFn fn, void* arg, size_t stack);
 void plat_thread_low_priority(void);
 void plat_thread_exit(void);
-void* plat_thread_self(void); void plat_thread_forget(void* h); int plat_thread_pc(void* h, u64* pc); int plat_addr_module(u64 a, char* name, int n, u64* off); int plat_addr_base(u64 a, char* name, int n, u64* off);
+void* plat_thread_self(void); void plat_thread_forget(void* h); int plat_thread_pc(void* h, u64* pc); int plat_addr_module(u64 a, char* name, int n, u64* off); void plat_system_info(char* o, int n); int plat_crash_dump(const char* path); void plat_notice(const char* text); int plat_addr_base(u64 a, char* name, int n, u64* off);
 void plat_sleep_ns(i64 ns);
 void plat_yield(void);
 /* polling wait step: spin a bit, then yield, then sleep 100 us. plain yield loops burn a whole core on 2 core CPUs

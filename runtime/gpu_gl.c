@@ -4034,8 +4034,35 @@ static void dump_rts(void){
   LOG("--------------------------------------------\n"); fflush(NULL);
 }
 
+/* the video driver's own error and warning messages (GL debug output). The first ones go in the log and the crash
+   report shows the count and the last one, so a driver crash comes with what the driver complained about before it.
+   Notifications are switched off at the driver; SWR_GL_DEBUG=0 turns the whole thing off */
+static int g_gldbg_n, g_gldbg_logged; static char g_gldbg_last[300];
 static void APIENTRY gl_dbg(GLenum src, GLenum type, GLuint id, GLenum sev, GLsizei len, const GLchar* msg, const void* up){
-  (void)src;(void)id;(void)len;(void)up; if(sev==GL_DEBUG_SEVERITY_NOTIFICATION) return; if(type==GL_DEBUG_TYPE_ERROR) WARN("GL: %s\n",msg); }
+  (void)src;(void)len;(void)up; if(sev==GL_DEBUG_SEVERITY_NOTIFICATION || !msg) return;
+  /* performance notes ("shader recompiled based on GL state") are routine on NVIDIA: counted, not logged */
+  int important= type==GL_DEBUG_TYPE_ERROR || sev==GL_DEBUG_SEVERITY_HIGH || (sev==GL_DEBUG_SEVERITY_MEDIUM && type!=GL_DEBUG_TYPE_PERFORMANCE);
+  __atomic_add_fetch(&g_gldbg_n,1,__ATOMIC_RELAXED);
+  if(!important && g_verbose<2) return;
+  snprintf(g_gldbg_last,sizeof g_gldbg_last,"%s",msg);
+  int k=__atomic_add_fetch(&g_gldbg_logged,1,__ATOMIC_RELAXED);
+  if(k<=20 || g_verbose>=2){
+    const char* t= type==GL_DEBUG_TYPE_ERROR? "error" : type==GL_DEBUG_TYPE_PERFORMANCE? "performance" : type==GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR? "undefined behavior" : type==GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR? "deprecated" : "other";
+    const char* v= sev==GL_DEBUG_SEVERITY_HIGH? "high" : sev==GL_DEBUG_SEVERITY_MEDIUM? "medium" : "low";
+    LOG("video driver (%s, %s, id %u): %s\n",t,v,(unsigned)id,msg);
+    if(k==20 && g_verbose<2) LOG("video driver: further messages are only counted (log=2 logs them all)\n"); } }
+
+void gl_driver_messages(char* o, size_t n){
+  int c=__atomic_load_n(&g_gldbg_n,__ATOMIC_RELAXED);
+  if(!c) snprintf(o,n,"none"); else snprintf(o,n,"%d, the last important one: %s",c,g_gldbg_last[0]? g_gldbg_last : "(none)"); }
+
+static void gl_dbg_setup(void* a){
+  (void)a; typedef void (APIENTRY*CTL)(GLenum,GLenum,GLenum,GLsizei,const GLuint*,GLboolean); typedef void (APIENTRY*DBGCB)(GLDEBUGPROC,const void*);
+  CTL c=(CTL)backend_gl_proc("glDebugMessageControl"); DBGCB f=(DBGCB)backend_gl_proc("glDebugMessageCallback");
+  if(!f) return;
+  glEnable(GL_DEBUG_OUTPUT);
+  if(c) c(GL_DONT_CARE,GL_DONT_CARE,GL_DEBUG_SEVERITY_NOTIFICATION,0,NULL,GL_FALSE);
+  f(gl_dbg,NULL); }
 
 /* ============================================================ shader pack
    the GLSL of every new program (doesn't depend on the driver) gets added to shader_cache/shader_pack.bin. at
@@ -4402,6 +4429,19 @@ static void gpu_thread(void* arg){ t_gpu_thread=1;
   { extern int g_glsl_version; GLint mj=4, mn=3; glGetIntegerv(GL_MAJOR_VERSION,&mj); glGetIntegerv(GL_MINOR_VERSION,&mn); g_glsl_version= (mj>4||(mj==4&&mn>=4))? 440 : 430;
   }
   LOG("OpenGL: %s / %s / %s\n",(const char*)glGetString(GL_VENDOR),(const char*)glGetString(GL_RENDERER),(const char*)glGetString(GL_VERSION));
+  /* only NVIDIA has been tested: say so in the log every time, and to the player once per graphics card */
+  { const char* v=(const char*)glGetString(GL_VENDOR); const char* r=(const char*)glGetString(GL_RENDERER);
+    if(v && !strstr(v,"NVIDIA")){
+      LOG("gpu: this graphics card's maker hasn't been tested with this port yet (only NVIDIA has); problems are likely to be new ones\n");
+      char p[1300]; snprintf(p,sizeof p,"%suntested_gpu_notice.txt",g_datadir); FILE* f=fopen(p,"rb"); char seen[256]="";
+      if(f){ size_t k=fread(seen,1,sizeof seen-1,f); seen[k]=0; fclose(f); }
+      const char* bg=getenv("SWR_BACKGROUND");
+      if(strcmp(seen,r? r : "") && !(bg && *bg=='1')){
+        f=fopen(p,"wb"); if(f){ fputs(r? r : "",f); fclose(f); }
+        char m[700]; snprintf(m,sizeof m,"Your graphics card (%s) hasn't been tested with this game yet: so far it has only been tested on NVIDIA.\n\n"
+          "It may well work. If something looks wrong or the game closes, please report it (start screen: Tools > Report a problem, or github.com/ZabianGaming/OpenJamboree/issues) "
+          "with the .log: that's how support for your card gets fixed.\n\nThis note is shown once.",r? r : v);
+        plat_notice(m); } } }
   { /* compile on the driver's threads so we don't freeze */
     g_par=0; int vl=0; GLint n=0; glGetIntegerv(GL_NUM_EXTENSIONS,&n); typedef const GLubyte* (APIENTRY*GSI2)(GLenum,GLuint); GSI2 gsi=(GSI2)backend_gl_proc("glGetStringi");
     for(GLint k=0;k<n && gsi;k++){ const char* e=(const char*)gsi(GL_EXTENSIONS,(GLuint)k); if(!e) continue;
@@ -4429,7 +4469,8 @@ static void gpu_thread(void* arg){ t_gpu_thread=1;
     g_gl_ubo_blocks[ST_FS]=v[4]; glGetIntegerv(0x8E89,&g_gl_ubo_blocks[ST_TCS]);
     glGetIntegerv(0x8E8A,&g_gl_ubo_blocks[ST_TES]); glGetIntegerv(0x91BB,&g_gl_ubo_blocks[ST_CS]);
     LOG("OpenGL limits: textures %d (per stage %d), UBO %d (VS %d, FS %d), uniform locations %d\n",v[0],v[1],v[2],v[3],v[4],v[5]); }
-  if(g_verbose>=2){ typedef void (APIENTRY*DBGCB)(GLDEBUGPROC,const void*); DBGCB f=(DBGCB)backend_gl_proc("glDebugMessageCallback"); if(f){ glEnable(GL_DEBUG_OUTPUT); f(gl_dbg,NULL); } }
+  { const char* d=getenv("SWR_GL_DEBUG"); if(!d || strcmp(d,"0")){ extern int glq_active(void); extern void glq_sync(void (*)(void*),void*);
+      if(glq_active()) glq_sync(gl_dbg_setup,NULL); else gl_dbg_setup(NULL); LOG("gpu: the video driver's error and warning messages are logged\n"); } }
   glGenFramebuffers(1,&g_fbo); glGenFramebuffers(1,&g_rfbo); glGenFramebuffers(1,&g_dfbo); glGenVertexArrays(1,&g_vao); glGenVertexArrays(1,&g_scratch_vao); glGenBuffers(32,g_vbuf); glGenBuffers(1,&g_ibuf);
   for(int s=0;s<5;s++) glGenBuffers(18,g_ubuf[s]);
   { GLuint a=compile(GL_VERTEX_SHADER,BLIT_VS,NULL,0), b=compile(GL_FRAGMENT_SHADER,BLIT_FS,NULL,0); g_blit_prog=link2(a,b,0); }
@@ -4437,6 +4478,8 @@ static void gpu_thread(void* arg){ t_gpu_thread=1;
   { extern float g_opt_resf; g_scale=g_opt_resf; g_draw_scale=g_scale; if(g_scale!=1.0f) LOG("internal resolution x%.2f\n",g_scale); }
   { GLint am=0; glGetIntegerv(0x84FF,&am); if(am>=1) g_aniso_max=am; while(glGetError()!=GL_NO_ERROR){}
     LOG("gpu: anisotropic filtering up to %dx, free video memory query: %s\n",g_aniso_max,g_mem_ext==1? "NVX_gpu_memory_info" : g_mem_ext==2? "ATI_meminfo" : "not available"); }
+  /* SWR_CRASH_TEST=driver: hand the driver a bad pointer, to check the crash report names the driver (issue #32) */
+  { const char* ct=getenv("SWR_CRASH_TEST"); if(ct && !strcmp(ct,"driver")){ LOG("SWR_CRASH_TEST: crashing inside the video driver\n"); glGetIntegerv(GL_VIEWPORT,(GLint*)(uintptr_t)0x1001b); } }
   rs_update();
   worker_start();
   sep_init();

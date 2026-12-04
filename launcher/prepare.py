@@ -38,11 +38,44 @@ def release():
 PY = sys.executable
 
 
+# setup.log in <data>: everything this run printed, so a failed install leaves a file to attach to a bug report (the
+# setup window and RecompLauncher only show the last lines). The previous run's stays as setup.prev.log.
+_setup_log = None
+_last_step = None
+
+
+def log_line(line):
+    if _setup_log:
+        try: _setup_log.write(line + '\n'); _setup_log.flush()
+        except OSError: pass
+
+
+def open_setup_log(data, a):
+    global _setup_log
+    try:
+        os.makedirs(data, exist_ok=True)
+        p, q = os.path.join(data, 'setup.log'), os.path.join(data, 'setup.prev.log')
+        if os.path.isfile(p): os.replace(p, q)
+        _setup_log = open(p, 'w', encoding='utf-8')
+    except OSError: return
+    import platform, datetime
+    by = ('RecompLauncher ' + os.environ.get('RECOMPLAUNCHER_VERSION', '(version not given)')) if os.environ.get('RECOMPLAUNCHER') == '1' \
+        else 'the start screen' if os.environ.get('OPENJAMBOREE_START_SCREEN') == '1' else 'the command line'
+    log_line('OpenJamboree setup, release %s, %s' % (release(), datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
+    log_line('system: %s, Python %s, started by %s' % (platform.platform(), platform.python_version(), by))
+    game = a.game or '(none: rebuild from the kept copy)'
+    log_line('game: %s%s' % (game, ' (%d bytes)' % os.path.getsize(a.game) if a.game and os.path.isfile(a.game) else ''))
+
+
 def progress(f, text):
+    global _last_step
     print('progress %.3f %s' % (max(0.0, min(1.0, f)), text), flush=True)
+    if text != _last_step: _last_step = text; log_line('step: ' + text)
 
 
-def say(m): print(m, flush=True)
+def say(m):
+    print(m, flush=True)
+    log_line(m)
 
 
 def fail(msg):
@@ -81,6 +114,31 @@ def check_launcher(data_arg, full_build):
     if v and ('{data}' in (data_arg or '') or full_build):
         fail('This RecompLauncher (%s) is too old to set up OpenJamboree: it stops setup after 5 minutes, and building '
              'the game takes 10 to 30. Update RecompLauncher to 0.90.0-beta.68 or newer, then press Set Up again.' % v)
+
+
+def nacp_version(root):
+    """the version the game shows (control.nacp beside exefs/ and romfs/, or in control/ as hand-made dumps keep it),
+    or None"""
+    for c in (os.path.join(root, 'control.nacp'), os.path.join(root, 'control', 'control.nacp')):
+        try:
+            with open(c, 'rb') as f:
+                f.seek(0x3060); v = f.read(0x10).split(bytes(1))[0].decode('utf-8', 'replace').strip()
+            if v: return v
+        except OSError: pass
+    return None
+
+
+def unsupported(code, version):
+    """the reason a copy's code is refused, with what to do about it"""
+    supported = ', '.join(sorted(set(KNOWN_MAIN.values())))
+    if version and version in KNOWN_MAIN.values():
+        why = ('It says it is version %s but its code is different, so it may be modified or damaged: dump it again from '
+               'your Switch.' % version)
+    else:
+        why = ('Other versions are not supported yet. If yours has an update in it, dump the base game without the '
+               'update.')
+    return ('Your copy is version %s of the game (code %s); OpenJamboree supports %s only. %s'
+            % (version or '(unknown)', code[:16], supported, why))
 
 
 def recomp_progress(line):
@@ -175,6 +233,7 @@ def main():
     check_launcher(a.data, False)
 
     data = os.path.abspath(a.data)
+    open_setup_log(data, a)
     dump = os.path.join(data, 'dump')
     games = os.path.join(data, 'game')
     marker = os.path.join(games, 'openjamboree_build.json')
@@ -224,6 +283,12 @@ def main():
         if any(m[3] == 'Patch' for m in metas):
             say('Note: the update inside this file is not used. OpenJamboree is built from the game as sold (1.1.0).')
         say('Copy checked: %s' % ', '.join('%s v%s %s' % (m[1], m[2], m[3]) for m in metas))
+        # the base game's code, read from the package: refuse an unsupported one now, not after unpacking 5 GB
+        lines = p.stdout.splitlines()
+        ver = next((l.split(None, 2)[2] for l in lines if l.startswith('version ' + TITLE + ' ')), None)
+        code = next((l.split()[2] for l in lines if l.startswith('code ' + TITLE + ' ')), None)
+        if ver: say('Game version: %s' % ver)
+        if code and code not in KNOWN_MAIN: fail(unsupported(code, ver))
 
     root = folder or dump
     main_bin = os.path.join(root, 'exefs', 'main')
@@ -266,8 +331,7 @@ def main():
     h = sha256(main_bin)
     ver = KNOWN_MAIN.get(h)
     if not ver:
-        fail('This copy has game code OpenJamboree does not support yet (exefs/main %s). It is made for the game as sold '
-             '(1.1.0, no update installed): dump the base game without its update.' % h[:16])
+        fail(unsupported(h, nacp_version(root)))
     say('Game code: %s' % ver)
 
     # 4) recompile (GCC: the first build takes 10 to 30 minutes; the C it writes is kept for later builds)
@@ -286,4 +350,14 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException as e:
+        # an error nobody planned for: the whole traceback goes to setup.log, the reason to the player (last line)
+        import traceback
+        for line in traceback.format_exc().splitlines(): log_line(line)
+        print(traceback.format_exc(), file=sys.stderr, flush=True)
+        fail('Setup stopped on an unexpected error (%s: %s). Please report it with setup.log from the recompdata folder.'
+             % (type(e).__name__, e))

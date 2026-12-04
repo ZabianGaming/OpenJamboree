@@ -118,8 +118,10 @@ Cutting a release (owner approval needed for the merge and the publish):
   (the game's `.ini`, `Ini.cs`), Game files (the build), Tools (save backup, shortcut, folders, update check, report)
   and Quit, an update card from GitHub's latest release, and the game files' state. `--play` starts the game
   directly (passing any further arguments to it); when `RECOMPLAUNCHER=1` it waits and exits with the game's code, and
-  the start screen hides its update check. `info` lists the games and updates in a `.nsp`/`.xci`, `extract` unpacks `exefs/` and `romfs/` with the
-  player's keys, and `prepare` runs `launcher/prepare.py` with the release's Python (the Recomp Launcher's setup
+  the start screen hides its update check. `info` lists the games and updates in a `.nsp`/`.xci`, with each one's display version (`version <id> <x.y.z>`, from
+  its control.nacp) and the SHA-256 of its `exefs/main` (`code <id> <hash>`), read without unpacking. `prepare.py` refuses
+  an unsupported code from those lines in about a second, before the 5 GB unpack, and names the copy's version.
+  `extract` unpacks `exefs/` and `romfs/` (and `control.nacp` beside them) with the player's keys, and `prepare` runs `launcher/prepare.py` with the release's Python (the Recomp Launcher's setup
   step). `OPENJAMBOREE_SHOT=<file.png>|<page>[|<tab>|<focus id>]` draws a page to a PNG without opening a window,
   for checking the layout in tests. `update [--undo]` installs the latest release in place, or undoes the last update (Windows,
   release package only; see the Update paragraph above).
@@ -128,6 +130,10 @@ Cutting a release (owner approval needed for the merge and the publish):
   (`recompdata/` in the release folder). It prints `progress <0..1> <text>` lines and prints
   `progress 1 Already built` when the copy, the recompiler and the runtime are unchanged. When only the runtime
   changed, it copies the new runtime without recompiling.
+- `prepare.py` writes everything it prints to `<data>/setup.log` (the run before is `setup.prev.log`): a header with
+  the release, system, Python, who started it (RecompLauncher and its version, the start screen or the command line)
+  and the picked file and size, then each step and every line. An unexpected exception puts its traceback there and
+  ends on "Setup stopped on an unexpected error (...). Please report it with setup.log ...".
 - RecompLauncher before 0.90.0-beta.68 stops a setup step after 5 minutes (beta.64-65 also pass `{data}` unfilled
   and no `RECOMPLAUNCHER_VERSION`). `prepare.py` refuses those at once with an "update RecompLauncher" line, printed
   last because those versions show only the last line: a literal `{data}` before anything is written, and

@@ -631,7 +631,72 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   `prepare.py` imitating beta.64 (`--data={data}`, no version) and beta.67 each stopped in under a second with the
   message as the last line and wrote nothing; imitating beta.70 it went on to the recompile. The start screen builds.
 
+### Bug 33: setup refused a copy only after unpacking it, without saying its version (improved, issue #34)
+
+- Report (issue #34, game713, `.nsp`, Windows 10): "This copy has game code OpenJamboree does not support yet
+  (exefs/main f474d60da145ba0b)". Its package said `0100965017338000 v0 Application, no update`, the same title and
+  title version as the supported copy (display version 1.1.0, `exefs/main` 3d58c3215ca0e8e8). So it is either another
+  build of the base game (Nintendo can replace a base game's code without changing its title version) or a modified
+  copy; the message couldn't tell which, and the player had waited through the 5.3 GB unpack before seeing it.
+- Change: `OpenJamboree info` also prints each game's display version (control.nacp) and the SHA-256 of its
+  `exefs/main`, read from the package without unpacking. `prepare.py` refuses an unknown code at once from those, and
+  every refusal names the version: "Your copy is version X of the game (code ...); OpenJamboree supports 1.1.0 only."
+  followed by "Other versions are not supported yet ..." or, when it says 1.1.0 with other code, "it may be modified or
+  damaged: dump it again". `extract` writes `control.nacp` beside `exefs/` and `romfs/`; for a folder,
+  `control.nacp` or `control/control.nacp` in it is read.
+- Checks: `info` on the owner's `.nsp` printed version 1.1.0 and code 3d58c321... in 1 s. With the supported list
+  emptied, `prepare` refused that `.nsp` in 1 s with the new message and wrote nothing; with the real list it went on
+  to unpack (with `control.nacp`, read back as 1.1.0) and recompile. The 1.0.0-style and unknown-version messages were
+  checked as text.
+- Open: which version game713's copy is. Asked on the issue; supporting another base build would need its code
+  checked against the port's version-specific fixes.
+
+### Bug 34: crash 3 s after start on an AMD RX 9070 (diagnostics added, cause open)
+
+- Report (issue #32, game713's log): complete dump (24 folders, 1539 files, same `main` size), AMD Radeon RX 9070,
+  driver 26.11.2, OpenGL 4.6. About 30 ms after a DMA copy at 2.88 s: `Crash at host pc=00007ffd28634047, access to
+  000000000001001b`, no game thread and no game function, so it was on a runtime thread inside a DLL, most likely the
+  AMD OpenGL driver. Their log also shows `shader_thread=0`. AMD graphics have never been tested here.
+- Change: the crash report names the program file and offset (`in atio6axx.dll +...`), says whether it was a game
+  or a runtime thread, and what the OpenGL thread was running (the queued call and the GPU thread's wait). A crash in
+  a known graphics driver DLL tells the player "The game crashed inside the graphics driver (<dll>). Update the
+  graphics driver ..." instead of only "invalid memory access". `SWR_CRASH_TEST=driver` reproduces one (section 4).
+- Check (background, RTX 4060 Ti): `SWR_CRASH_TEST=driver` logged `in nvoglv64.dll +6f0a89, on a runtime thread`,
+  `OpenGL thread: ... (glGetIntegerv)`, and the driver message.
+- Open: the cause. Needs a log from this build on the AMD card, or AMD hardware to test on. Asked on the issue.
+- Also added for the next report (owner's list, 2026-12-04), see section 3 "Diagnostics for bug reports": the log
+  header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
+  untested graphics note and the opt-in crash dump.
+
 ## 3. Features added
+
+- Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
+  - Log header (`main.c` `log_header`): `system:` Windows build (and Wine), CPU, threads and RAM; `build:` the
+    OpenJamboree release, game version and code from `openjamboree_build.json`; `started by:` RecompLauncher and its
+    version or not; `settings changed from the defaults:` every `.ini` value that differs, without paths or names.
+  - The previous run's log is kept as `<name>.prev.log` (`plat.c`), so starting again after a crash keeps its log.
+  - `prepare.py` writes `<data>/setup.log` (and keeps `setup.prev.log`), with a header, each step and every line,
+    and the traceback of an unexpected error.
+  - Start screen **Report a problem** opens the issue form with `version`, `gpu` (the game log's `OpenGL:` line, else
+    Windows' first display adapter) and `windows` filled in from the link, and shows the log in Explorer
+    (`Jamboree.log`, else `setup.log`). The form explains `Jamboree.prev.log`, `setup.log` and crash dumps.
+  - The video driver's own error and warning messages (GL debug output, notifications switched off at the driver):
+    the first 20 errors and high or medium warnings go in the log, performance notes are only counted (NVIDIA sends
+    "shader recompiled based on GL state" all the time), and the crash report gives the count and the last one.
+    `SWR_GL_DEBUG=0` turns it off.
+  - On graphics that aren't NVIDIA the log says it is untested, and the player gets a one-time note (a message box
+    on its own thread that doesn't stop the game, once per graphics card, never in background tests).
+  - `crash_dump=1` (`[Debug]`, off by default) writes `crash_<date>.dmp` next to the log on a crash: a minidump with
+    the threads' stacks and registers and the program files loaded, no heap and none of the game's memory. It is
+    the fallback when the log can't explain a crash; every crash report without it says how to turn it on.
+  - Checks (background, RTX 4060 Ti): the header read `Windows 10.0 build 26300, 13th Gen Intel(R) Core(TM)
+    i7-13700F, 24 threads, 31.8 GB RAM`, `OpenJamboree dev, game 1.1.0 (code 3d58c3215ca0e8e8)` and the changed
+    settings; a second run kept the first as `Jamboree.prev.log`; a normal run logged no driver noise once
+    performance notes were only counted; `SWR_CRASH_TEST=driver` with `crash_dump=1` wrote a 168 KB dump and logged
+    it; `setup.log` held the whole refused-copy run and, for a simulated exception, its traceback and the plain last
+    line. The untested-graphics note couldn't be seen on NVIDIA; the report form's values were checked against the
+    registry and log (`NVIDIA GeForce RTX 4060 Ti/PCIe/SSE2, 4.6.0 NVIDIA 610.88`, `Windows 11 26H2 (build 26300)`)
+    without opening the browser.
 
 - Hotkeys tab in the F1 menu (`settings_ui.c`): the function key actions (screenshot, FPS limit, trace, record,
   full resolution capture, fast-forward, normal speed, Pro Controller / one Joy-Con, fullscreen), each with its key.
@@ -727,6 +792,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | `SWR_SHP_MIN_SOURCE=N` | NVIDIA auto mode: send skippable compiles to helper processes only from N bytes of GLSL. The default is 0, so every skippable compile goes to a helper. The old behavior was 49152 |
 | `SWR_CMP_LOG=1` | logs shader worker jobs. `try binary` is a cache attempt. Completion labels distinguish binary loads from source compiles |
 | `SWR_IPC_LOG=1` | logs every IPC call and result except hid/audio/nvdrv |
+| `SWR_GL_DEBUG=0` | turns off logging the video driver's own error and warning messages (on by default) |
+| `SWR_CRASH_TEST=driver` | right after OpenGL starts, passes the driver a bad pointer, to check the crash report names the driver DLL and the OpenGL call (bug 34) |
 | `SWR_TRACE_DYN=lo-hi,clo-chi` (hex) | logs each function in `[lo,hi)` the first time it's called through the dispatch table from a return address in `[clo,chi)` (calls between modules, e.g. `boot.nro` → main, main → sdk) |
 | `SWR_OPEN_CONTEXT_USER=1` | acc:u0 131 answers with the user again (pre-bug-4 behaviour) |
 | `SWR_BRX_DUMP=1` | with `no LDC found`, lists the 64 instructions before the BRX |
@@ -931,6 +998,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
+0. AMD: get a log from a build with bug 34's crash report from game713 (RX 9070), or test on AMD hardware, to find
+   the driver crash 3 s in. Find out which version game713's `.nsp` is (bug 33, issue #34).
 1. Owner check M13 on the cold-cache fix (bug 29). Then recheck the older first-entry gaps on the other boards
    (section 9) and the Galleria `bd05` stall with the fix. Compare Raceway with the volcano board in both launch orders.
 2. Remaining cold-load black areas: why skipped materials leave black silhouettes rather than nothing

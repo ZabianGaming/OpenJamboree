@@ -32,6 +32,7 @@ public sealed class Meta
     public IFileSystem Files;            // the package's partition, where its NCAs are
     public string Package;               // the file it came from
     public string ProgramNca;            // "<id>.nca" of the program content, or null
+    public string ControlNca;            // "<id>.nca" of the control content (control.nacp: name, display version), or null
     public string Display => $"{TitleId:x16} v{Version} {Type}";
 }
 
@@ -106,6 +107,7 @@ public static class Dump
                     var m = new Meta { TitleId = cnmt.TitleId, Version = cnmt.TitleVersion.Version, Type = cnmt.Type, Files = fs, Package = path };
                     foreach (var ce in cnmt.ContentEntries)
                         if (ce.Type == ContentType.Program) m.ProgramNca = Convert.ToHexString(ce.NcaId).ToLowerInvariant() + ".nca";
+                        else if (ce.Type == ContentType.Control) m.ControlNca = Convert.ToHexString(ce.NcaId).ToLowerInvariant() + ".nca";
                     list.Add(m);
                 }
             } catch (Exception ex) when (IsKeyProblem(ex)) {
@@ -115,6 +117,42 @@ public static class Dump
         }
         if (list.Count == 0) throw new SetupError(Path.GetFileName(path) + " has no game in it (no content meta). Is it a Switch game package?");
         return list;
+    }
+
+    /// <summary>control.nacp of a game or update, or null when it has none or it can't be read.</summary>
+    public static byte[] ReadNacp(KeySet keys, Meta m)
+    {
+        try {
+            var nca = m.ControlNca == null ? null : OpenNca(keys, m.Files, m.ControlNca);
+            if (nca == null) return null;
+            var fs = nca.OpenFileSystem(NcaSectionType.Data, IntegrityCheckLevel.None);
+            using var f = new UniqueRef<IFile>();
+            if (fs.OpenFile(ref f.Ref, "/control.nacp".ToU8Span(), OpenMode.Read).IsFailure()) return null;
+            using var ms = new MemoryStream();
+            f.Get.AsStream().CopyTo(ms);
+            return ms.ToArray();
+        } catch (Exception) { return null; }
+    }
+
+    /// <summary>The version the game shows (control.nacp), like "1.1.0", or null.</summary>
+    public static string DisplayVersion(byte[] nacp)
+    {
+        if (nacp == null || nacp.Length < 0x3070) return null;
+        var v = System.Text.Encoding.UTF8.GetString(nacp, 0x3060, 0x10).TrimEnd((char)0);
+        return v.Length > 0 ? v : null;
+    }
+
+    /// <summary>SHA-256 of the game's exefs/main, read from the package without unpacking anything else, or null.</summary>
+    public static string MainSha256(KeySet keys, Meta m)
+    {
+        try {
+            var nca = m.ProgramNca == null ? null : OpenNca(keys, m.Files, m.ProgramNca);
+            if (nca == null) return null;
+            var code = nca.OpenFileSystem(NcaSectionType.Code, IntegrityCheckLevel.None);
+            using var f = new UniqueRef<IFile>();
+            if (code.OpenFile(ref f.Ref, "/main".ToU8Span(), OpenMode.Read).IsFailure()) return null;
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f.Get.AsStream())).ToLowerInvariant();
+        } catch (Exception) { return null; }
     }
 
     /// <summary>The game (Application) and its newest update (Patch) among the picked packages.</summary>
@@ -148,6 +186,9 @@ public static class Dump
             long codeBytes = Size(code), dataBytes = Size(data), total = codeBytes + dataBytes, done = 0;
             Copy(code, exefs, ref done, total, "Unpacking the game code", report);
             Copy(data, romfs, ref done, total, "Unpacking the game data", report);
+            // the game's version for setup's messages (control.nacp next to exefs/ and romfs/, like a hand-made dump)
+            var nacp = ReadNacp(keys, patch ?? app);
+            if (nacp != null) File.WriteAllBytes(Path.Combine(outDir, "control.nacp"), nacp);
         } catch (Exception ex) when (IsKeyProblem(ex)) {
             throw new SetupError("Your prod.keys can't decrypt the game. Dump prod.keys again from your Switch, after updating " +
                                  "its system to the version the game needs.", 3);
