@@ -28,6 +28,7 @@ Last updated 2026-12-04. Keep this table current with every change (see `AGENTS.
 | Load hitches | OpenGL texture preparation is faster (bug 26). On NVIDIA, cold shader compiles no longer stall the OpenGL thread (bug 29). The older 2.7-7.2 s first-entry gaps on other boards (section 9) need a recheck. Individual compressed 2D upload timings can now be logged on the OpenGL queue |
 | Raceway first load | **fixed on the tested NVIDIA driver** (bug 29): with both shader caches empty, the longest frame gap fell from 4.2 s to 0.56-0.57 s and the board is complete about 5 s after entry instead of 11 s. The ground can still be black for about 1 s while its programs compile. The board looks unchanged with warm caches |
 | Save dates | **fixed** (bug 6): parties were dated 12/31/1969 |
+| Incomplete game data | **reported** (bug 31): a romfs missing the game's top-level entries is named at startup and in the closing message instead of a bare svcBreak |
 | Mode list backdrop | not reproduced: the gray panel seen there is the game's own Offline Data dialog |
 | Reading the user's dump in place | works (`game_dump=`), nothing copied |
 | Start screen, setup from a `.nsp`/`.xci`, Recomp Launcher | `OpenJamboree.exe` (start screen: Play, Settings, Game files, Tools) and `recomplauncher.json` build the game from the player's own `.nsp`/`.xci` and `prod.keys`, or an unpacked folder (section 5). The start screen updates itself in place (Update, Undo). Windows release package only so far; Linux packaging and a real Recomp Launcher install are still to do |
@@ -594,6 +595,23 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - Fix: the counter counts images put on the screen (window swaps), the same figure as "window swaps/s" in the
   log's performance line. Frame generation's extra images count too, since they reach the screen.
 - Check (background test): the counter read 61, 30, 90, 64 and 96 FPS at the 60, 30, 90, 120 and unlimited limits.
+
+### Bug 31: incomplete game data closed the game with only "svcBreak" (fixed, issue #32)
+
+- Report (issue #32, v1.0.2 started from RecompLauncher): the game closed with code 1 after 7 s. The log tail shows
+  the game open its romfs, read the header and the four tables at 0x50, 0x5c, 0xb0 and 0x6e4, then call
+  `IApplicationFunctions` cmd 22 (SetTerminateResult) with 0x2a2 (2162-0001) and svcBreak.
+- Cause: the romfs folder was not the game's whole data. The runtime builds the tables from the folder, so the
+  offsets give its shape: dir hash 3 slots (2 folders), dir table 0x54 bytes (one subfolder, a 33-36 character
+  name), file hash 397 slots (about 390-397 files). A complete copy has 24 folders and 1539 files. The game misses a
+  file it needs and stops itself; nothing said why.
+- Fix: `romfs_check` (`runtime/svc_fs.c`) checks the top-level entries every copy of a known game has (for
+  Jamboree `Archive`, `movie`, `nro`, `stream`, `boot.nbinit`, `ac.nx.archiveconfig`). When any is missing, the log
+  warns at startup with the folder and file counts, and the svcBreak closing message names what's missing and says
+  to set the game up again. Complete data is unaffected; unknown games and `romfs.bin` images are not checked.
+- Check (background tests): a romfs with only `Archive` and `nro` (junctions to the owner's dump) reproduced the
+  report exactly (same reads, SetTerminateResult 0x2a2, svcBreak at 2 s) and closed with the new message listing
+  `movie, stream, boot.nbinit, ac.nx.archiveconfig`. The complete dump loaded without the warning and ran 25 s.
 
 ## 3. Features added
 
