@@ -1,5 +1,10 @@
 OpenJamboree (unreleased)
 
+- RecompLauncher: Easy Setup asks for prod.keys as a file for this game (RecompLauncher 0.95 no longer keeps one
+  for every game), and offers title.keys too, only needed when an .nsp has no ticket. A folder pick asks for
+  neither.
+- RecompLauncher: Easy Setup checks that the picked game is Super Mario Party Jamboree by its title ID
+  (0100965017338000), which also gives the game the launcher's Verified Copies mark.
 - Incomplete game data: when the game's romfs is missing parts (a wrong folder, a half unpacked package), the
   game now says what is missing and to set the game up again, instead of closing with "svcBreak" (issue #32).
 
