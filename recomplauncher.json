@@ -21,6 +21,14 @@
       "formats": [{ "type": "file", "extensions": ["keys"] }]
     },
     {
+      "id": "update",
+      "role": "update",
+      "label": "The game's 1.1.0 update (.nsp)",
+      "help": "Only if your game is version 1.0.0, the launch build: OpenJamboree needs the 1.1.0 code. Dump the update from your own Switch.",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["nsp"], "requires": ["keys"] }]
+    },
+    {
       "id": "title-keys",
       "label": "Nintendo Switch title.keys",
       "help": "Only needed if your NSPs lack their tickets.",
@@ -31,7 +39,7 @@
   ],
   "prepare": {
     "program": ["OpenJamboree.exe", "OpenJamboree"],
-    "args": ["prepare", "--game={input:game}", "--keys={input:keys}", "--title-keys={input:title-keys}", "--data={data}"],
+    "args": ["prepare", "--game={input:game}", "--keys={input:keys}", "--title-keys={input:title-keys}", "--update={input:update}", "--data={data}"],
     "label": "Building the game from your copy (10 to 30 minutes the first time; downloads the compiler once, about 100 MB)",
     "done": ["{data}/game/openjamboree_build.json"],
     "keeps_copy": true

@@ -668,6 +668,36 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
   untested graphics note and the opt-in crash dump.
 
+### Bug 35: players with the launch build (1.0.0) couldn't set up (fixed: setup applies the 1.1.0 update)
+
+- Evidence (RecompLauncher reviews of 1.0.2, 2026-12-04, from before the new logs): both "Plays great" reviews say
+  they had to install the 1.1.0 update first ("precisa do update 1.1.0", "Install game v1.1.0 update! Perfect!").
+  Four "Won't run" reviews: "It does not get the NSP" (RTX 4080 SUPER), "Won't run with both the NSP and XCI, nor
+  extracted folders, prompts me for the prod.keys" (RTX 4070), "An error occurred while opening, SVC Error", and
+  "Game won't boot ... something was trying to write to somewhere it shouldn't" (Radeon RX 9070 XT, the crash report's
+  invalid memory access). Issue #34's unknown code `f474d60da145ba0b` fits the same story.
+- Cause: the port is made for the code 1.1.0. The owner's copy is a later base game that already has it (title
+  version 0, display 1.1.0), so setup only ever accepted that and threw updates away (`--base-only`). Copies of the
+  launch build (1.0.0) get 1.1.0 from an update, so every one of them was refused, with or without the update. Issue
+  #32's romfs (2 folders, about 395 files) also looks like an update's romfs unpacked on its own (an update only
+  carries the changed files).
+- Fix: setup reads the code of the base game and of every update in the picked files (`info`), builds from the base
+  alone when its code is known, else applies the update whose code is known (base + update, `--patch-version`), and
+  only then refuses, saying what to add ("Your copy is version 1.0.0 ... Add the game's 1.1.0 update ..." or "the
+  update in your files is 2.4.0 ... add the 1.1.0 update itself"). Code is also known by its NSO build ID
+  (`5a7a5826...`). The start screen has "Add the 1.1.0 update..." under a picked file, and `recomplauncher.json` an
+  optional `update` input (`--update=`), valid against the launcher's schema (0 errors).
+- Checks: the owner's 1.1.0 `.nsp` still goes straight through (base only). With a stand-in for the unpack tool that
+  reported a 1.0.0 base: no update refused with the add-the-update message; a 1.1.0 update (the owner's code) was
+  applied (`--patch-version=65536` with both files); a 2.4.0 update alone was refused; 1.1.0 and 2.4.0 together picked
+  1.1.0. The Game files page was drawn with the new row (`OPENJAMBOREE_SHOT`).
+- Open: no real 1.0.0 copy or 1.1.0 update here, so the update's code is assumed to match the 1.1.0 base's (same
+  display version); if it differs, setup refuses it with the version named and the log says why. Players whose
+  console only has the newest update (2.x) can't get 1.1.0 from the eShop anymore; that needs the 2.x code supported
+  (issue #24). The RTX "won't run" reviews most likely were 1.0.0 copies; the keys prompt for folders came from the
+  launcher's shared keys, replaced by per-game keys in 1.0.3 (#35). The RX 9070 XT review is the same crash as issue
+  #32 (bug 34): AMD remains untested.
+
 ## 3. Features added
 
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):

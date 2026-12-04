@@ -42,8 +42,10 @@ by release: [`docs/CHANGELOG.txt`](docs/CHANGELOG.txt).
 - Windows 10/11 x64 and a GPU with OpenGL 4.3 or newer, 4.6 recommended (tested on an NVIDIA RTX 4060 Ti). Keep the
   graphics driver up to date. About 15 GB free.
 - Your own Super Mario Party Jamboree, dumped from your own Switch: the base game as a `.nsp` or `.xci` together with
-  your `prod.keys`, or an unpacked folder with `exefs/` and `romfs/`. The port is made for the game as sold (its code
-  reads 1.1.0, title version 0). Leave updates out: their code is different and isn't supported yet.
+  your `prod.keys`, or an unpacked folder with `exefs/` and `romfs/`. The port needs the game's **1.1.0** code. Newer
+  copies of the game are 1.1.0 already. If yours is **1.0.0** (the launch build), add its **1.1.0 update** as well
+  (Game files: "Add the 1.1.0 update", or a file with the update inside): setup builds from both. Later updates
+  (2.x) have different code and aren't supported yet.
 
 ## Setup
 
