@@ -13,6 +13,12 @@ OpenJamboree (unreleased)
   the message says which version of the game it is (issue #34).
 - Crashes: when the game crashes inside the graphics driver it says so and names the driver file, and the log
   records the file, the thread and the OpenGL call, so driver crashes (issue #32, AMD) can be tracked down.
+- Bug reports: Tools > Report a problem fills in your OpenJamboree version, graphics card and Windows, and shows
+  the log to attach. The log starts with the PC, the build and the settings you changed; the run before is kept as
+  Jamboree.prev.log; setup writes recompdata/setup.log; the video driver's own warnings are logged.
+- Crash dumps: crash_dump=1 under [Debug] in Jamboree.ini writes a small crash_*.dmp on a crash, for reports the
+  log alone can't explain (off by default).
+- AMD and Intel graphics: the game says once that they haven't been tested yet, and that reports help.
 
 OpenJamboree 1.0.2 (2026-12-01) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 

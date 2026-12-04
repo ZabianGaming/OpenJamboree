@@ -151,13 +151,21 @@ likely to want:
 | `key_*` | the hotkeys (see above) |
 | `lsfg=1` | frame generation with your own copy of Lossless Scaling (its `Lossless.dll` is read at run time, never included or copied) |
 | `log=1` | 2 = log everything (for bug reports) |
+| `crash_dump=0` | 1 = when the game crashes, also write a small `crash_*.dmp` (call stacks and program files, none of the game's memory) next to the log. Only when a bug report asks for it |
 
 ## If something goes wrong
 
-- Report it with **Tools > Report a problem** on the start screen, which opens the
-  [bug report form](https://github.com/ZabianGaming/OpenJamboree/issues/new?template=bug_report.yml), and attach
-  `recompdata/game/Jamboree.log` (**Tools > Open the game's log**). The F5 trace goes to
-  `recompdata/game/captures/`, and `performance.txt` summarizes slow frames.
+- Report it with **Tools > Report a problem** on the start screen. It opens the
+  [bug report form](https://github.com/ZabianGaming/OpenJamboree/issues/new?template=bug_report.yml) with your
+  OpenJamboree version, graphics card and Windows filled in, and shows the log in Explorer to attach:
+  - `recompdata/game/Jamboree.log` for the game (**Tools > Open the game's log**). Starting the game again keeps the
+    run before as `Jamboree.prev.log`, so a crash's log survives one restart.
+  - `recompdata/setup.log` for an install that failed (`setup.prev.log` is the attempt before).
+  - A `crash_*.dmp` only when asked: set `crash_dump=1` under `[Debug]` in `Jamboree.ini` and make it crash again.
+
+  The F5 trace goes to `recompdata/game/captures/`, and `performance.txt` summarizes slow frames.
+- AMD and Intel graphics haven't been tested yet. The game says so once on those cards; reports with the log help
+  get them working.
 - If the F1 menu has no Hotkeys tab, the game is running an older runtime: build the game again from **Game files**.
 - The game can't find its data: the dump was moved or deleted. Pick it again in **Game files** and press **Build
   again**.

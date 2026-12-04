@@ -663,9 +663,40 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   graphics driver ..." instead of only "invalid memory access". `SWR_CRASH_TEST=driver` reproduces one (section 4).
 - Check (background, RTX 4060 Ti): `SWR_CRASH_TEST=driver` logged `in nvoglv64.dll +6f0a89, on a runtime thread`,
   `OpenGL thread: ... (glGetIntegerv)`, and the driver message.
-- Open: the cause. Needs a log from this build on the AMD card, or AMD hardware to test on.
+- Open: the cause. Needs a log from this build on the AMD card, or AMD hardware to test on. Asked on the issue.
+- Also added for the next report (owner's list, 2026-12-04), see section 3 "Diagnostics for bug reports": the log
+  header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
+  untested graphics note and the opt-in crash dump.
 
 ## 3. Features added
+
+- Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
+  - Log header (`main.c` `log_header`): `system:` Windows build (and Wine), CPU, threads and RAM; `build:` the
+    OpenJamboree release, game version and code from `openjamboree_build.json`; `started by:` RecompLauncher and its
+    version or not; `settings changed from the defaults:` every `.ini` value that differs, without paths or names.
+  - The previous run's log is kept as `<name>.prev.log` (`plat.c`), so starting again after a crash keeps its log.
+  - `prepare.py` writes `<data>/setup.log` (and keeps `setup.prev.log`), with a header, each step and every line,
+    and the traceback of an unexpected error.
+  - Start screen **Report a problem** opens the issue form with `version`, `gpu` (the game log's `OpenGL:` line, else
+    Windows' first display adapter) and `windows` filled in from the link, and shows the log in Explorer
+    (`Jamboree.log`, else `setup.log`). The form explains `Jamboree.prev.log`, `setup.log` and crash dumps.
+  - The video driver's own error and warning messages (GL debug output, notifications switched off at the driver):
+    the first 20 errors and high or medium warnings go in the log, performance notes are only counted (NVIDIA sends
+    "shader recompiled based on GL state" all the time), and the crash report gives the count and the last one.
+    `SWR_GL_DEBUG=0` turns it off.
+  - On graphics that aren't NVIDIA the log says it is untested, and the player gets a one-time note (a message box
+    on its own thread that doesn't stop the game, once per graphics card, never in background tests).
+  - `crash_dump=1` (`[Debug]`, off by default) writes `crash_<date>.dmp` next to the log on a crash: a minidump with
+    the threads' stacks and registers and the program files loaded, no heap and none of the game's memory. It is
+    the fallback when the log can't explain a crash; every crash report without it says how to turn it on.
+  - Checks (background, RTX 4060 Ti): the header read `Windows 10.0 build 26300, 13th Gen Intel(R) Core(TM)
+    i7-13700F, 24 threads, 31.8 GB RAM`, `OpenJamboree dev, game 1.1.0 (code 3d58c3215ca0e8e8)` and the changed
+    settings; a second run kept the first as `Jamboree.prev.log`; a normal run logged no driver noise once
+    performance notes were only counted; `SWR_CRASH_TEST=driver` with `crash_dump=1` wrote a 168 KB dump and logged
+    it; `setup.log` held the whole refused-copy run and, for a simulated exception, its traceback and the plain last
+    line. The untested-graphics note couldn't be seen on NVIDIA; the report form's values were checked against the
+    registry and log (`NVIDIA GeForce RTX 4060 Ti/PCIe/SSE2, 4.6.0 NVIDIA 610.88`, `Windows 11 26H2 (build 26300)`)
+    without opening the browser.
 
 - Hotkeys tab in the F1 menu (`settings_ui.c`): the function key actions (screenshot, FPS limit, trace, record,
   full resolution capture, fast-forward, normal speed, Pro Controller / one Joy-Con, fullscreen), each with its key.
@@ -761,6 +792,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | `SWR_SHP_MIN_SOURCE=N` | NVIDIA auto mode: send skippable compiles to helper processes only from N bytes of GLSL. The default is 0, so every skippable compile goes to a helper. The old behavior was 49152 |
 | `SWR_CMP_LOG=1` | logs shader worker jobs. `try binary` is a cache attempt. Completion labels distinguish binary loads from source compiles |
 | `SWR_IPC_LOG=1` | logs every IPC call and result except hid/audio/nvdrv |
+| `SWR_GL_DEBUG=0` | turns off logging the video driver's own error and warning messages (on by default) |
 | `SWR_CRASH_TEST=driver` | right after OpenGL starts, passes the driver a bad pointer, to check the crash report names the driver DLL and the OpenGL call (bug 34) |
 | `SWR_TRACE_DYN=lo-hi,clo-chi` (hex) | logs each function in `[lo,hi)` the first time it's called through the dispatch table from a return address in `[clo,chi)` (calls between modules, e.g. `boot.nro` → main, main → sdk) |
 | `SWR_OPEN_CONTEXT_USER=1` | acc:u0 131 answers with the user again (pre-bug-4 behaviour) |

@@ -130,6 +130,10 @@ Cutting a release (owner approval needed for the merge and the publish):
   (`recompdata/` in the release folder). It prints `progress <0..1> <text>` lines and prints
   `progress 1 Already built` when the copy, the recompiler and the runtime are unchanged. When only the runtime
   changed, it copies the new runtime without recompiling.
+- `prepare.py` writes everything it prints to `<data>/setup.log` (the run before is `setup.prev.log`): a header with
+  the release, system, Python, who started it (RecompLauncher and its version, the start screen or the command line)
+  and the picked file and size, then each step and every line. An unexpected exception puts its traceback there and
+  ends on "Setup stopped on an unexpected error (...). Please report it with setup.log ...".
 - RecompLauncher before 0.90.0-beta.68 stops a setup step after 5 minutes (beta.64-65 also pass `{data}` unfilled
   and no `RECOMPLAUNCHER_VERSION`). `prepare.py` refuses those at once with an "update RecompLauncher" line, printed
   last because those versions show only the last line: a literal `{data}` before anything is written, and

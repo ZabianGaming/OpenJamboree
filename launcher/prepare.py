@@ -38,11 +38,44 @@ def release():
 PY = sys.executable
 
 
+# setup.log in <data>: everything this run printed, so a failed install leaves a file to attach to a bug report (the
+# setup window and RecompLauncher only show the last lines). The previous run's stays as setup.prev.log.
+_setup_log = None
+_last_step = None
+
+
+def log_line(line):
+    if _setup_log:
+        try: _setup_log.write(line + '\n'); _setup_log.flush()
+        except OSError: pass
+
+
+def open_setup_log(data, a):
+    global _setup_log
+    try:
+        os.makedirs(data, exist_ok=True)
+        p, q = os.path.join(data, 'setup.log'), os.path.join(data, 'setup.prev.log')
+        if os.path.isfile(p): os.replace(p, q)
+        _setup_log = open(p, 'w', encoding='utf-8')
+    except OSError: return
+    import platform, datetime
+    by = ('RecompLauncher ' + os.environ.get('RECOMPLAUNCHER_VERSION', '(version not given)')) if os.environ.get('RECOMPLAUNCHER') == '1' \
+        else 'the start screen' if os.environ.get('OPENJAMBOREE_START_SCREEN') == '1' else 'the command line'
+    log_line('OpenJamboree setup, release %s, %s' % (release(), datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
+    log_line('system: %s, Python %s, started by %s' % (platform.platform(), platform.python_version(), by))
+    game = a.game or '(none: rebuild from the kept copy)'
+    log_line('game: %s%s' % (game, ' (%d bytes)' % os.path.getsize(a.game) if a.game and os.path.isfile(a.game) else ''))
+
+
 def progress(f, text):
+    global _last_step
     print('progress %.3f %s' % (max(0.0, min(1.0, f)), text), flush=True)
+    if text != _last_step: _last_step = text; log_line('step: ' + text)
 
 
-def say(m): print(m, flush=True)
+def say(m):
+    print(m, flush=True)
+    log_line(m)
 
 
 def fail(msg):
@@ -200,6 +233,7 @@ def main():
     check_launcher(a.data, False)
 
     data = os.path.abspath(a.data)
+    open_setup_log(data, a)
     dump = os.path.join(data, 'dump')
     games = os.path.join(data, 'game')
     marker = os.path.join(games, 'openjamboree_build.json')
@@ -316,4 +350,14 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException as e:
+        # an error nobody planned for: the whole traceback goes to setup.log, the reason to the player (last line)
+        import traceback
+        for line in traceback.format_exc().splitlines(): log_line(line)
+        print(traceback.format_exc(), file=sys.stderr, flush=True)
+        fail('Setup stopped on an unexpected error (%s: %s). Please report it with setup.log from the recompdata folder.'
+             % (type(e).__name__, e))

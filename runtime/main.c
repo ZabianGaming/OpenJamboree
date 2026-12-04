@@ -13,6 +13,7 @@ const char* g_runtime_version=SWR_RUNTIME_VERSION;
 #include "rt.h"
 #include "audio.h"
 #include <sys/stat.h>
+#include <time.h>
 static int g_opt_null_trap;   /* null_trap= in the ini */
 
 const SwrModule* g_mod;
@@ -23,6 +24,7 @@ volatile int g_quit;
 int g_frames;
 int g_opt_diag=0;
 int g_opt_docked=0, g_opt_lang=1, g_opt_res=1, g_opt_fps=1, g_opt_vsync=0, g_opt_drs=0;
+int g_opt_crash_dump=0;   /* crash_dump=1: write crash_*.dmp on a crash (plat_crash_dump) */
 float g_opt_resf=1.0f; int g_opt_shadows=1; int g_opt_cmp_low=1; int g_opt_shader_thread=1; int g_opt_drv_excl=-1; int g_opt_shader_proc=-1; u32 g_loop_limit=16384; int g_opt_resdyn=0; int g_opt_prof=0; float g_opt_resmin=0.6f; int g_opt_aniso=0; int g_opt_show_fps=0;
 static char g_hints_path[1200];
 
@@ -225,6 +227,14 @@ void crash_report(void* host_pc, void* fault, int sig){
   if(plat_addr_module((u64)(size_t)host_pc,mod,sizeof mod,&moff))
     logf_(0,"  in %s +%llx, %s\n",mod,(unsigned long long)moff,t? "on a game thread" : "on a runtime thread (GPU, audio or window)");
   { extern void glq_stall_report(char*,size_t); char g[256]; glq_stall_report(g,sizeof g); logf_(0,"  OpenGL thread: %s\n",g); }
+  { extern void gl_driver_messages(char*,size_t); char g[400]; gl_driver_messages(g,sizeof g); logf_(0,"  video driver messages: %s\n",g); }
+  /* the fallback when the log can't explain a crash: a small crash dump, only when the player turned it on */
+  if(g_opt_crash_dump){ char dp[1300]; time_t now=time(NULL); struct tm* lt=localtime(&now); char ts[32]="";
+    if(lt) strftime(ts,sizeof ts,"%Y%m%d_%H%M%S",lt);
+    snprintf(dp,sizeof dp,"%scrash_%s.dmp",g_exedir,ts);
+    if(plat_crash_dump(dp)) logf_(0,"  crash dump written: crash_%s.dmp (attach it with this log)\n",ts);
+    else logf_(0,"  the crash dump could not be written\n"); }
+  else logf_(0,"  if this log doesn't explain the crash: set crash_dump=1 under [Debug] in %s.ini, make it crash again, and attach the crash_*.dmp it writes next to this log\n",g_exename);
   save_hints();
   { static const char* const drv[]={"atio","atig","amdx","amdvlk","nvogl","nvoglv","ig9icd","ig11icd","ig12icd","igxelp","iglhx","opengl32"};
     for(size_t i=0;mod[0] && i<sizeof drv/sizeof drv[0];i++) if(!strncasecmp(mod,drv[i],strlen(drv[i])))
@@ -266,6 +276,7 @@ static void ini_apply(const char* k, const char* v){
     else if(!strcmp(k,"fps_limit")){ g_opt_fps=atoi(v); if(g_opt_fps!=30 && g_opt_fps<60 && g_opt_fps!=0) g_opt_fps=60; }
     else if(!strcmp(k,"resolution")){ g_opt_resf=(float)atof(v); if(g_opt_resf<0.25f) g_opt_resf=0.25f; if(g_opt_resf>4) g_opt_resf=4; }
     else if(!strcmp(k,"shadows")) g_opt_shadows=atoi(v);
+    else if(!strcmp(k,"crash_dump")) g_opt_crash_dump=atoi(v)!=0;
     else if(!strcmp(k,"anisotropic_filtering")){ int a=atoi(v); g_opt_aniso= a>=16? 16 : a>=8? 8 : a>=4? 4 : a>=2? 2 : 0; }
     else if(!strcmp(k,"show_fps")) g_opt_show_fps=atoi(v)!=0;
     else if(!strcmp(k,"fps_target")){ /* 30/20: draw every 2nd/3rd frame at normal game speed, 120: frame generation x2 */
@@ -379,6 +390,7 @@ static const IniOpt INI_DBG[]={
   {"log","1","Log detail: 1 = normal, 2 = everything (slow)"},
   {"diag","0","1 = automatic diagnostic dumps (F5 always works)"},
   {"profile","0","1 = write profile.txt every 10 seconds (CPU profiler)"},
+  {"crash_dump","0","1 = when the game crashes, also write a small crash dump (crash_*.dmp: call stacks and the program files\n;   loaded, none of the game's memory). Only for a bug report the .log alone can't explain; attach it with the .log"},
   {NULL,NULL,NULL}};
 
 static const IniOpt INI_GAME[]={
@@ -574,6 +586,30 @@ static void resolve_dump(void){
   fatal("No game dump found.\n\nThis program has no game data of its own. Extract YOUR copy of the game (exefs and romfs, see README.md) and "
         "pick that folder when asked, or set game_dump= in %s.ini.",g_exename); }
 
+/* a "key": "value" string from a small JSON file, or "" */
+static void json_str(const char* js, const char* key, char* o, size_t n){
+  o[0]=0; char k[64]; snprintf(k,sizeof k,"\"%s\"",key); const char* p=strstr(js,k); if(!p) return;
+  p=strchr(p+strlen(k),':'); if(!p) return; p++; while(*p==' ') p++; if(*p!='"') return; p++;
+  size_t i=0; while(*p && *p!='"' && i+1<n) o[i++]=*p++; o[i]=0; }
+
+/* the log header: the PC, what was built from which copy, who started it and the settings that differ from the
+   defaults. Bug reports start from the .log, so everything needed to tell setups apart is in its first lines */
+static void log_header(void){
+  { char si[320]; plat_system_info(si,sizeof si); LOG("system: %s\n",si); }
+  { char p[1300]; snprintf(p,sizeof p,"%sopenjamboree_build.json",g_exedir); FILE* f=fopen(p,"rb");
+    if(f){ char js[4096]; size_t n=fread(js,1,sizeof js-1,f); js[n]=0; fclose(f);
+      char rel[64], ver[32], code[80]; json_str(js,"release",rel,sizeof rel); json_str(js,"version",ver,sizeof ver); json_str(js,"main_sha256",code,sizeof code);
+      LOG("build: OpenJamboree %s, game %s (code %.16s)\n",rel[0]? rel : "?",ver[0]? ver : "?",code[0]? code : "?"); } }
+  { const char* rl=getenv("RECOMPLAUNCHER"); const char* rv=getenv("RECOMPLAUNCHER_VERSION"); int by_rl= rl && !strcmp(rl,"1");
+    LOG("started by: %s%s\n",by_rl? "RecompLauncher " : "the start screen or directly",by_rl? (rv? rv : "(version not given)") : ""); }
+  { char ch[1024]=""; size_t L=0; int nc=0;
+    for(int s=0;INI_SECS[s].title;s++) for(const IniOpt* o=INI_SECS[s].o;o->key;o++){
+      if(!strcmp(o->key,"game_dump") || !strcmp(o->key,"keyboard_text") || strstr(o->key,"path")) continue;   /* paths and names */
+      const char* v=ini_get(o->key,o->def); if(!strcmp(v,o->def)) continue;
+      if(L<sizeof ch-80) L+=snprintf(ch+L,sizeof ch-L,"%s%s=%s",nc? ", " : "",o->key,v);
+      nc++; }
+    LOG("settings changed from the defaults: %s\n",nc? ch : "none"); } }
+
 int swr_main(int argc, char** argv){
   split_path(argv[0]);
   char ini[1400];
@@ -588,6 +624,7 @@ int swr_main(int argc, char** argv){
   pm_init(&g_vt_m);
   g_vt_mi=1;
   LOG("SwitchRecomp - %s (runtime %s, built %s)\n",g_exename,SWR_RUNTIME_VERSION,__DATE__);
+  log_header();
   extern int g_edenvk_want, gpu_nvn_wanted(void);
   g_speed_available=!g_edenvk_want && !gpu_nvn_wanted();
   const char* speed_option=getenv("SWR_SPEED");
