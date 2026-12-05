@@ -7,6 +7,9 @@ OpenJamboree (unreleased)
 - AMD and other non-NVIDIA graphics: a guard against a possible cause of the crash a few seconds after start
   (issue #32). Drawing never reads vertices or indices through a missing buffer, and the first draws check which
   buffer the driver has bound and fix it if wrong. The log says when either happens.
+- AMD graphics: the crash about 3 seconds after start (RX 9070, RX 7800 XT; issue #32) happened in AMD's driver
+  while reading results back from the GPU. Outside NVIDIA those reads now use a different method (mapping the
+  buffer), which should get past it.
 
 OpenJamboree 1.0.3 (2026-12-03) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 

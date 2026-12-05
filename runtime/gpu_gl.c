@@ -280,6 +280,23 @@ static void gl_level_dims(GLenum target, GLuint id, int level, u32* w, u32* h, u
   if(target==GL_TEXTURE_3D || target==GL_TEXTURE_2D_ARRAY || target==GL_TEXTURE_CUBE_MAP_ARRAY) glGetTexLevelParameteriv(q,level,GL_TEXTURE_DEPTH,&D);
   *w= W>0? (u32)W : 0; *h= H>0? (u32)H : 0; *d= D>0? (u32)D : 1; }
 
+/* the first n bytes of the buffer bound to target, into dst (docs/JAMBOREE_PORT.md, bug 34). The AMD Windows driver
+   (RX 9070, RX 7800 XT, Adrenalin 26.11.2) crashed inside glGetBufferSubData on the first compute readback, reading
+   address 0x1001b. Outside NVIDIA the buffer is mapped for reading and copied instead (glMapBufferRange), and
+   glGetBufferSubData is only the fallback if the map fails. SWR_GL_READBACK=map or =get picks one on any card */
+static void gl_buf_read(GLenum target, size_t n, void* dst){
+  static int mode=-1; static PFNGLMAPBUFFERRANGEPROC map; static PFNGLUNMAPBUFFERPROC unmap;
+  if(mode<0){ const char* e=getenv("SWR_GL_READBACK"); const char* v=(const char*)glGetString(GL_VENDOR);
+    map=(PFNGLMAPBUFFERRANGEPROC)backend_gl_proc("glMapBufferRange"); unmap=(PFNGLUNMAPBUFFERPROC)backend_gl_proc("glUnmapBuffer");
+    mode= e? !strcmp(e,"map") : !(v && strstr(v,"NVIDIA"));
+    if(mode && (!map || !unmap)) mode=0;
+    LOG("gpu: buffers are read back with %s%s\n",mode? "glMapBufferRange" : "glGetBufferSubData",e? " (SWR_GL_READBACK)" : ""); }
+  if(!n) return;
+  if(mode){ void* p=map(target,0,(GLsizeiptr)n,GL_MAP_READ_BIT);
+    if(p){ memcpy(dst,p,n); unmap(target); return; }
+    static int said; if(said++<4) LOG("gpu: mapping a buffer to read it back failed (%x), glGetBufferSubData instead\n",glGetError()); }
+  glGetBufferSubData(target,0,(GLsizeiptr)n,dst); }
+
 /* a texture level into client memory. the driver writes into a pack buffer (twice the size we expect, plus some),
    never into our memory: the AMD Windows driver wrote past the end of the client buffer even with glGetnTexImage's
    size (a 500x273 texture in MKW broke the heap). only the bytes we asked for are then copied out. returns 1 if read */
@@ -295,7 +312,7 @@ static int gl_teximage_n(GLenum tg, int level, GLenum fmt, GLenum type, size_t c
   while(glGetError()!=GL_NO_ERROR){}
   p(tg,level,fmt,type,(GLsizei)cap,(void*)0);
   int ok= glGetError()==GL_NO_ERROR;
-  if(ok) glGetBufferSubData(GL_PIXEL_PACK_BUFFER,0,(GLsizeiptr)cap,px);
+  if(ok) gl_buf_read(GL_PIXEL_PACK_BUFFER,cap,px);
   glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
   if(getenv("SWR_TIC")){ u8* q=malloc(cap*2+(1u<<20)); size_t nz1=0,nz2=0,df=0; p(tg,level,fmt,type,(GLsizei)cap,q); GLenum e=glGetError();
     for(size_t k=0;k<cap;k++){ nz1+=((u8*)px)[k]!=0; nz2+=q[k]!=0; df+=((u8*)px)[k]!=q[k]; } LOG("TIC %x l%d fmt %x type %x cap %zu ok %d err %x nzpbo %zu nzcli %zu diff %zu\n",tg,level,fmt,type,cap,ok,e,nz1,nz2,df); free(q); }
@@ -4731,7 +4748,7 @@ static void cs_complete(int wait){
     if(wait && g_cs_nincs){ static int nl; if(nl<sw2_cap(4)){ nl++; LOG("gpu: compute results still not back after 4 s, letting %d held fence write(s) go\n",g_cs_nincs); } cs_release_held(); }
     return; }
   if(p_ds) p_ds(g_cs_fl.fence); g_cs_fl.fence=0;
-  u8* tmp=cs_tmp(g_cs_fl.used); glBindBuffer(GL_COPY_READ_BUFFER,g_cs_fl.buf); glGetBufferSubData(GL_COPY_READ_BUFFER,0,g_cs_fl.used,tmp);
+  u8* tmp=cs_tmp(g_cs_fl.used); glBindBuffer(GL_COPY_READ_BUFFER,g_cs_fl.buf); gl_buf_read(GL_COPY_READ_BUFFER,g_cs_fl.used,tmp);
   cs_apply(tmp,g_cs_fl.p,g_cs_fl.n); g_cs_fl.n=0; g_cs_fl.used=0; g_cs_any= g_cs_npend>0; if(!g_cs_any){ g_cs_lo=~0ull; g_cs_hi=0; }
   /* submits that finished while this was in flight only count as done now, the game waits on them before reading */
   cs_release_held(); }
@@ -4797,7 +4814,7 @@ void cs_flush_pending(void){
   cs_complete(1);
   if(!g_cs_npend){ g_cs_any=0; g_cs_lo=~0ull; g_cs_hi=0; return; }
   glMemoryBarrier(0x00000200 /* GL_BUFFER_UPDATE_BARRIER_BIT */); glBindBuffer(GL_COPY_READ_BUFFER,g_cs_stage);
-  u8* tmp=cs_tmp(g_cs_stage_used); glGetBufferSubData(GL_COPY_READ_BUFFER,0,g_cs_stage_used,tmp);
+  u8* tmp=cs_tmp(g_cs_stage_used); gl_buf_read(GL_COPY_READ_BUFFER,g_cs_stage_used,tmp);
   cs_apply(tmp,g_cs_pend,g_cs_npend);
   g_cs_npend=0; g_cs_stage_used=0; g_cs_any=0; g_cs_lo=~0ull; g_cs_hi=0; }
 
