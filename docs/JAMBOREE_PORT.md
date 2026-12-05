@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-04. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-05. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -651,7 +651,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - Open: which version game713's copy is. Asked on the issue; supporting another base build would need its code
   checked against the port's version-specific fixes.
 
-### Bug 34: crash 3 s after start on an AMD RX 9070 (diagnostics added, cause open)
+### Bug 34: crash 3 s after start on AMD graphics (cause found in the compute readback; fix to be confirmed)
 
 - Report (issue #32, game713's log): complete dump (24 folders, 1539 files, same `main` size), AMD Radeon RX 9070,
   driver 26.11.2, OpenGL 4.6. About 30 ms after a DMA copy at 2.88 s: `Crash at host pc=00007ffd28634047, access to
@@ -677,6 +677,24 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   (background, RTX 4060 Ti, `SWR_VA_CHECK=1`, 45 s through the intro, 11755 draws): no mismatch found and no
   attribute without a buffer; frame rate the same as with `SWR_VA_CHECK=0` in the same folder. If an AMD log shows
   either message, that's the cause; if AMD still crashes with neither, the cause is elsewhere.
+- Second report (issue #32, pretoleane, 2026-12-05, a 1.0.3 log): AMD Radeon RX 7800 XT, Adrenalin 26.11.2,
+  Windows 10, default settings (`shader_thread` on, so not that). The same crash: the same address `0x1001b` and the
+  same instruction (host pc ending `...4047` in both logs), now reported as `in atio6axx.dll +714047, on a runtime
+  thread` and `OpenGL thread: ... in a batch for 38 ms (call at runtime+acf00), the GPU thread waits on it for 38 ms
+  (glGetBufferSubData)`. `runtime+acf00` in the 1.0.3 release runtime is `q_sync_ex`, the queued synchronous call, so
+  the driver crashed inside `glGetBufferSubData`. "video driver messages: none": the driver reported nothing first.
+- Which readback: three places call `glGetBufferSubData` (compute results in flight `cs_complete`, the pending
+  compute results `cs_flush_pending`, texture reads `gl_teximage_n`). A background run that logged each one showed the
+  first readback of the game is `cs_complete` (269312 bytes of compute results) at about 3 s, beside the same
+  `dma: lin->lin ... remap=1(34444)` clear seen right before both AMD crashes. So the AMD driver crashes on the first
+  read back of compute results, not on a draw; the vertex input guard above doesn't cover it.
+- Fix (2026-12-05): every buffer readback goes through `gl_buf_read`. Outside NVIDIA it maps the buffer for reading
+  (`glMapBufferRange`, `GL_MAP_READ_BIT`), copies the bytes and unmaps it, a different path in the driver;
+  `glGetBufferSubData` stays the fallback if the map fails (logged) and the path on NVIDIA. The log says which is used
+  (`gpu: buffers are read back with ...`); `SWR_GL_READBACK=map` or `=get` picks one on any card (section 4). Check
+  (background, RTX 4060 Ti, 65 s through the intro flyover with each): `map` and `get` both drew the flyover right at
+  57-60 FPS, no map failure logged. Not confirmed on AMD: if it still crashes there, the crash report will name
+  `glMapBufferRange` or the next call, and the next step is to stop reading compute results back on AMD at all.
 - Also added for the next report (owner's list, 2026-12-04), see section 3 "Diagnostics for bug reports": the log
   header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
   untested graphics note and the opt-in crash dump.
@@ -840,6 +858,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | `SWR_CMP_LOG=1` | logs shader worker jobs. `try binary` is a cache attempt. Completion labels distinguish binary loads from source compiles |
 | `SWR_IPC_LOG=1` | logs every IPC call and result except hid/audio/nvdrv |
 | `SWR_GL_DEBUG=0` | turns off logging the video driver's own error and warning messages (on by default) |
+| `SWR_GL_READBACK=map` / `=get` | how buffers are read back from the GPU (compute results, texture reads; bug 34): mapping them (`glMapBufferRange`, the default outside NVIDIA) or `glGetBufferSubData` (the default on NVIDIA) |
 | `SWR_VA_CHECK=1` / `=0` | the vertex input check (bug 34): asks the driver which vertex and index buffer is bound as each draw is set up, and binds the right one if not. On by default for the first 20000 checks on non-NVIDIA cards; `1` checks every draw on any card, `0` never |
 | `SWR_CRASH_TEST=driver` | right after OpenGL starts, passes the driver a bad pointer, to check the crash report names the driver DLL and the OpenGL call (bug 34) |
 | `SWR_TRACE_DYN=lo-hi,clo-chi` (hex) | logs each function in `[lo,hi)` the first time it's called through the dispatch table from a return address in `[clo,chi)` (calls between modules, e.g. `boot.nro` → main, main → sdk) |
@@ -1047,9 +1066,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-0. AMD: get a log from a build with bug 34's crash report and vertex input check from game713 (RX 9070), or test
-   on AMD hardware, to find the driver crash 3 s in. A `gpu: vertex input check` or `no buffer could be made` line
-   confirms the buffer lead. Find out which version game713's `.nsp` is (bug 33, issue #34).
+0. AMD: a log from the next release on an AMD card (game713's RX 9070 or pretoleane's RX 7800 XT, issue #32) to
+   confirm the mapped readback gets past the crash 3 s in (bug 34). If it still crashes, the crash report names the
+   call; then try without compute readback on AMD. Find out which version game713's `.nsp` is (bug 33, issue #34).
 1. Owner check M13 on the cold-cache fix (bug 29). Then recheck the older first-entry gaps on the other boards
    (section 9) and the Galleria `bd05` stall with the fix. Compare Raceway with the volcano board in both launch orders.
 2. Remaining cold-load black areas: why skipped materials leave black silhouettes rather than nothing
