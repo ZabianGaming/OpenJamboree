@@ -664,6 +664,19 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 - Check (background, RTX 4060 Ti): `SWR_CRASH_TEST=driver` logged `in nvoglv64.dll +6f0a89, on a runtime thread`,
   `OpenGL thread: ... (glGetIntegerv)`, and the driver message.
 - Open: the cause. Needs a log from this build on the AMD card, or AMD hardware to test on. Asked on the issue.
+- Lead (2026-12-04): the address read, `0x1001b`, is tiny and odd, far from any memory the game or runtime has. That
+  is what a driver does when a draw's vertex attribute or index read has no buffer behind it: it takes the offset
+  into the buffer for a memory address. In `gpu_gl.c` that could happen if `buf_cached` gives back no buffer (it
+  returns 0 when its staging copy can't grow) and the attribute is still set up, or if the buffer bound when an
+  attribute is set isn't the one we made. Not confirmed: nothing showed it on NVIDIA.
+- Guard (2026-12-04): a vertex attribute whose buffer couldn't be made is turned off (a constant 0,0,0,1) and an
+  indexed draw without its index buffer is skipped, each logged (`gpu: vertex attribute N: no buffer could be made
+  ...`). A check asks the driver which buffer is bound each time an attribute is set up and before each indexed draw,
+  binds ours again if it differs and logs it (`gpu: vertex input check: ...`). Each check waits for the GL thread, so
+  it runs only for the first 20000 checks and only on non-NVIDIA cards (`SWR_VA_CHECK`, section 4). Check
+  (background, RTX 4060 Ti, `SWR_VA_CHECK=1`, 45 s through the intro, 11755 draws): no mismatch found and no
+  attribute without a buffer; frame rate the same as with `SWR_VA_CHECK=0` in the same folder. If an AMD log shows
+  either message, that's the cause; if AMD still crashes with neither, the cause is elsewhere.
 - Also added for the next report (owner's list, 2026-12-04), see section 3 "Diagnostics for bug reports": the log
   header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
   untested graphics note and the opt-in crash dump.
@@ -827,6 +840,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | `SWR_CMP_LOG=1` | logs shader worker jobs. `try binary` is a cache attempt. Completion labels distinguish binary loads from source compiles |
 | `SWR_IPC_LOG=1` | logs every IPC call and result except hid/audio/nvdrv |
 | `SWR_GL_DEBUG=0` | turns off logging the video driver's own error and warning messages (on by default) |
+| `SWR_VA_CHECK=1` / `=0` | the vertex input check (bug 34): asks the driver which vertex and index buffer is bound as each draw is set up, and binds the right one if not. On by default for the first 20000 checks on non-NVIDIA cards; `1` checks every draw on any card, `0` never |
 | `SWR_CRASH_TEST=driver` | right after OpenGL starts, passes the driver a bad pointer, to check the crash report names the driver DLL and the OpenGL call (bug 34) |
 | `SWR_TRACE_DYN=lo-hi,clo-chi` (hex) | logs each function in `[lo,hi)` the first time it's called through the dispatch table from a return address in `[clo,chi)` (calls between modules, e.g. `boot.nro` → main, main → sdk) |
 | `SWR_OPEN_CONTEXT_USER=1` | acc:u0 131 answers with the user again (pre-bug-4 behaviour) |
@@ -1033,8 +1047,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-0. AMD: get a log from a build with bug 34's crash report from game713 (RX 9070), or test on AMD hardware, to find
-   the driver crash 3 s in. Find out which version game713's `.nsp` is (bug 33, issue #34).
+0. AMD: get a log from a build with bug 34's crash report and vertex input check from game713 (RX 9070), or test
+   on AMD hardware, to find the driver crash 3 s in. A `gpu: vertex input check` or `no buffer could be made` line
+   confirms the buffer lead. Find out which version game713's `.nsp` is (bug 33, issue #34).
 1. Owner check M13 on the cold-cache fix (bug 29). Then recheck the older first-entry gaps on the other boards
    (section 9) and the Galleria `bd05` stall with the fix. Compare Raceway with the volcano board in both launch orders.
 2. Remaining cold-load black areas: why skipped materials leave black silhouettes rather than nothing

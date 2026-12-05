@@ -2715,6 +2715,27 @@ static VbC* vbc[2048];
 static u64 g_vbc_bytes, g_vbc_n;   /* what the buffer cache holds (driver memory) */
 /* write-watch generation per 64K block; untouched ranges skip the reread/hash */
 static u32* g_cgen; static int g_ww=-1; static u64 st_ww_skip; static int g_va_inval;
+/* vertex input check (docs/JAMBOREE_PORT.md, bug 34): asks the driver which buffer is bound before each vertex
+   attribute and index draw is set up, so a draw can never read through an offset with no buffer behind it (the
+   driver then takes the offset for a memory address: the RX 9070 crash read 0x1001b). Each check waits for the GL
+   thread, so outside NVIDIA it runs for the first VA_CHECK_AUTO checks; SWR_VA_CHECK=1 always, =0 never */
+enum { VA_CHECK_AUTO=20000 };
+static int g_va_check=-1; static u32 g_va_checks, g_va_bad;
+static int va_check_on(void){
+  if(g_va_check<0){ const char* e=getenv("SWR_VA_CHECK"); const char* v=(const char*)glGetString(GL_VENDOR);
+    g_va_check= e? (atoi(e)? 2 : 0) : (v && !strstr(v,"NVIDIA"))? 1 : 0;
+    if(g_va_check) LOG("gpu: vertex input checks on (%s; SWR_VA_CHECK=0 turns them off)\n",g_va_check==2? "SWR_VA_CHECK=1" : "first draws, graphics card not NVIDIA"); }
+  if(g_va_check==1 && g_va_checks>=VA_CHECK_AUTO){ g_va_check=0; LOG("gpu: vertex input checks done (%u checks, %u fixed)\n",g_va_checks,g_va_bad); }
+  return g_va_check; }
+/* the buffer the driver has bound to target is want: if not, bind it and say so */
+static void va_check_bound(GLenum target, GLenum binding, GLuint want, const char* what, int i){
+  GLint got=-1; g_va_checks++; glGetIntegerv(binding,&got);
+  if((GLuint)got==want) return;
+  if(g_va_bad++<20) LOG("gpu: vertex input check: %s %d had buffer %d bound instead of %u, bound again\n",what,i,got,want);
+  glBindBuffer(target,want); }
+static void va_none(const char* what, int i, u64 start, u64 len){
+  static int said; if(said++<20) LOG("gpu: %s %d: no buffer could be made for %llx (+%llx), %s\n",what,i,(unsigned long long)start,(unsigned long long)len,
+    i>=0? "attribute off" : "draw skipped"); }
 static void ww_touch(u64 cpu);
 
 static void ww_mark(u64 off){ if(off<AS_SIZE) g_cgen[off>>16]=g_submit_epoch; }
@@ -3359,6 +3380,8 @@ void r3d_draw_gl(GpuChannel* ch, int indexed, u32 topology, u32 first, u32 count
     u64 len= lim>=start? lim-start+1 : 0; if(len>64u<<20) len=64u<<20;
     if(!len) { trace_note("  attr %d: buffer %u at %llx has no length (limit %llx), attribute off\n",i,buf,(unsigned long long)start,(unsigned long long)lim); VA_OFF(i); continue; }
     GLuint vbid=buf_cached(GL_ARRAY_BUFFER,start,len);
+    /* no buffer: never point an attribute at nothing (the driver would read the offset as an address) */
+    if(!vbid){ va_none("vertex attribute",i,start,len); VA_OFF(i); memset(va_key[i],0,sizeof va_key[i]); if(!va_const[i]){ glVertexAttrib4f(i,0,0,0,1); va_const[i]=1; } continue; }
     u32 cnt=attr_count(size), bits=attr_bits(size);
     GLenum gt; GLboolean norm= ty==1||ty==2;
     if(size==0x30) gt= ty==1? GL_INT_2_10_10_10_REV : GL_UNSIGNED_INT_2_10_10_10_REV;
@@ -3372,6 +3395,7 @@ void r3d_draw_gl(GpuChannel* ch, int indexed, u32 topology, u32 first, u32 count
     if(!(va_en&(1u<<i))){ glEnableVertexAttribArray(i); va_en|=1u<<i; }
     va_const[i]=0;
     if(memcmp(va_key[i],key,sizeof key)){ memcpy(va_key[i],key,sizeof key);
+      if(va_check_on()) va_check_bound(GL_ARRAY_BUFFER,GL_ARRAY_BUFFER_BINDING,vbid,"vertex attribute",i);
       if(ty==3||ty==4) glVertexAttribIPointer(i,cnt,gt,stride,(void*)(size_t)off);
       else glVertexAttribPointer(i,gcnt,gt,norm,stride,(void*)(size_t)off);
       glVertexAttribDivisor(i,div); }
@@ -3406,8 +3430,11 @@ void r3d_draw_gl(GpuChannel* ch, int indexed, u32 topology, u32 first, u32 count
       glBufferData(GL_ELEMENT_ARRAY_BUFFER,(GLsizeiptr)nq*24,idx,GL_STREAM_DRAW); free(idx);
       glDrawElementsInstancedBaseVertexBaseInstance(GL_TRIANGLES,nq*6,GL_UNSIGNED_INT,0,instances,(GLint)base_vertex,base_instance);
     } else {
-      buf_cached(GL_ELEMENT_ARRAY_BUFFER,ia+(u64)first*isz,(u64)count*isz);   /* just this draw's range */
-      glDrawElementsInstancedBaseVertexBaseInstance(mode,count,it,(void*)0,instances,(GLint)base_vertex,base_instance);
+      GLuint ib=buf_cached(GL_ELEMENT_ARRAY_BUFFER,ia+(u64)first*isz,(u64)count*isz);   /* just this draw's range */
+      if(!ib) va_none("index buffer",-1,ia,(u64)count*isz);   /* with no buffer the driver would read indices from address 0 */
+      else {
+        if(va_check_on()) va_check_bound(GL_ELEMENT_ARRAY_BUFFER,GL_ELEMENT_ARRAY_BUFFER_BINDING,ib,"index buffer",-1);
+        glDrawElementsInstancedBaseVertexBaseInstance(mode,count,it,(void*)0,instances,(GLint)base_vertex,base_instance); }
     }
   } else {
     if(topology==7){ u32 nq=count/4; u32* idx=malloc((size_t)nq*24+4); for(u32 k=0;k<nq;k++){ u32 b=first+k*4; u32 t6[6]={b,b+1,b+2,b,b+2,b+3}; memcpy(idx+k*6,t6,24); }
