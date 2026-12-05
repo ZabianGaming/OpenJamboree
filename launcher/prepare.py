@@ -151,9 +151,14 @@ def nacp_version(root):
     return None
 
 
-def unsupported(code, version, had_update=False):
+def unsupported(code, version, had_update=False, folder=False):
     """the reason a copy's code is refused, with what to do about it"""
-    if version and older_than_supported(version):
+    if version and older_than_supported(version) and folder:
+        # an update can't be added to an unpacked folder: setup applies it while unpacking a package
+        why = ('A folder can\'t take an update: pick your game\'s .nsp or .xci instead, and add the game\'s %s update '
+               '(start screen: Game files, "Add the %s update"; RecompLauncher: the update row), or unpack the game '
+               'again with the %s update applied, and set up again.' % (SUPPORTED, SUPPORTED, SUPPORTED))
+    elif version and older_than_supported(version):
         why = ('Add the game\'s %s update, dumped from your Switch: pick it as the update file (start screen: Game '
                'files, "Add the %s update"; RecompLauncher: the update row), or use a file that has it inside, and set up '
                'again.' % (SUPPORTED, SUPPORTED))
@@ -303,6 +308,8 @@ def main():
     tool = None
     unpack = ['--base-only']   # what extract applies: the base game alone, or a given update
     packages = [a.game] + ([a.update] if a.update and not folder else [])
+    if a.update and folder:
+        say('Note: the update file is not used with a folder (an update is applied while unpacking a .nsp/.xci).')
     if a.game and not folder:
         tool = setup_tool()
         args = [tool, 'info', '--keys=' + a.keys] + (['--title-keys=' + a.title_keys] if a.title_keys else []) + packages
@@ -381,7 +388,7 @@ def main():
     h = sha256(main_bin)
     ver = known_code(h, nso_build_id(main_bin))
     if not ver:
-        fail(unsupported(h, nacp_version(root)))
+        fail(unsupported(h, nacp_version(root), folder=bool(folder)))
     say('Game code: %s' % ver)
 
     # 4) recompile (GCC: the first build takes 10 to 30 minutes; the C it writes is kept for later builds)

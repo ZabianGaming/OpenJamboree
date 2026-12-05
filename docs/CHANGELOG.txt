@@ -2,7 +2,8 @@ OpenJamboree (unreleased)
 
 - Setup: copies of the launch build (game version 1.0.0) work with the game's 1.1.0 update. Setup checks the base
   game and any update in your files, builds from both when the update has the 1.1.0 code, and otherwise says what to
-  add. Game files has "Add the 1.1.0 update...", and RecompLauncher an optional update row.
+  add. Game files has "Add the 1.1.0 update...", and RecompLauncher an optional update row. An unpacked 1.0.0
+  folder is told to use the .nsp/.xci with the update instead, since an update can't be added to a folder.
 
 OpenJamboree 1.0.3 (2026-12-03) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 

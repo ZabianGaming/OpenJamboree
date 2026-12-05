@@ -691,6 +691,10 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   reported a 1.0.0 base: no update refused with the add-the-update message; a 1.1.0 update (the owner's code) was
   applied (`--patch-version=65536` with both files); a 2.4.0 update alone was refused; 1.1.0 and 2.4.0 together picked
   1.1.0. The Game files page was drawn with the new row (`OPENJAMBOREE_SHOT`).
+- Folders: an update is applied while unpacking a package, so a picked folder can't take one. A 1.0.0 folder is
+  refused with "A folder can't take an update: pick your game's .nsp or .xci instead, and add the game's 1.1.0
+  update ..., or unpack the game again with the 1.1.0 update applied", and an update passed with a folder is noted
+  as not used.
 - Open: no real 1.0.0 copy or 1.1.0 update here, so the update's code is assumed to match the 1.1.0 base's (same
   display version); if it differs, setup refuses it with the version named and the log says why. Players whose
   console only has the newest update (2.x) can't get 1.1.0 from the eShop anymore; that needs the 2.x code supported
