@@ -118,9 +118,13 @@ Cutting a release (owner approval needed for the merge and the publish):
   (the game's `.ini`, `Ini.cs`), Game files (the build), Tools (save backup, shortcut, folders, update check, report)
   and Quit, an update card from GitHub's latest release, and the game files' state. `--play` starts the game
   directly (passing any further arguments to it); when `RECOMPLAUNCHER=1` it waits and exits with the game's code, and
-  the start screen hides its update check. `info` lists the games and updates in a `.nsp`/`.xci`, with each one's display version (`version <id> <x.y.z>`, from
-  its control.nacp) and the SHA-256 of its `exefs/main` (`code <id> <hash>`), read without unpacking. `prepare.py` refuses
-  an unsupported code from those lines in about a second, before the 5 GB unpack, and names the copy's version.
+  the start screen hides its update check. `info` lists the games and updates in one or more `.nsp`/`.xci`, with each one's display version
+  (`version <id> <title version> <x.y.z>`, from its control.nacp) and its code (`code <id> <title version> <sha256 of
+  exefs/main> <NSO build id>`), read without unpacking (an update carries its whole exefs). `prepare.py` decides from
+  those lines in about a second, before the 5 GB unpack: a base game with known code is built alone; otherwise an
+  update in the picked files (`--game`, plus `--update` for a separate update file) whose code is known is applied
+  (`extract --patch-version=<n>`); otherwise it refuses and names the version and what to add. Code is known by
+  `KNOWN_MAIN` (file SHA-256) or `KNOWN_BUILD_ID` (the NSO module ID, the same code however it was packed).
   `extract` unpacks `exefs/` and `romfs/` (and `control.nacp` beside them) with the player's keys, and `prepare` runs `launcher/prepare.py` with the release's Python (the Recomp Launcher's setup
   step). `OPENJAMBOREE_SHOT=<file.png>|<page>[|<tab>|<focus id>]` draws a page to a PNG without opening a window,
   for checking the layout in tests. `update [--undo]` installs the latest release in place, or undoes the last update (Windows,

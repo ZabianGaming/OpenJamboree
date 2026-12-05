@@ -142,8 +142,10 @@ public static class Dump
         return v.Length > 0 ? v : null;
     }
 
-    /// <summary>SHA-256 of the game's exefs/main, read from the package without unpacking anything else, or null.</summary>
-    public static string MainSha256(KeySet keys, Meta m)
+    /// <summary>The SHA-256 of a game's or update's exefs/main and its build ID (the NSO header's module ID, which
+    /// names the code build however the file is packed), read from the package without unpacking anything else.
+    /// An update carries its whole exefs, so its code is read from the update alone. Null when it can't be read.</summary>
+    public static (string sha256, string buildId)? MainCode(KeySet keys, Meta m)
     {
         try {
             var nca = m.ProgramNca == null ? null : OpenNca(keys, m.Files, m.ProgramNca);
@@ -151,7 +153,12 @@ public static class Dump
             var code = nca.OpenFileSystem(NcaSectionType.Code, IntegrityCheckLevel.None);
             using var f = new UniqueRef<IFile>();
             if (code.OpenFile(ref f.Ref, "/main".ToU8Span(), OpenMode.Read).IsFailure()) return null;
-            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f.Get.AsStream())).ToLowerInvariant();
+            using var ms = new MemoryStream();
+            f.Get.AsStream().CopyTo(ms);
+            var b = ms.GetBuffer().AsSpan(0, (int)ms.Length);
+            string id = b.Length >= 0x60 && b[0] == 'N' && b[1] == 'S' && b[2] == 'O' && b[3] == '0'
+                ? Convert.ToHexString(b.Slice(0x40, 0x20)).ToLowerInvariant() : "-";
+            return (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b)).ToLowerInvariant(), id);
         } catch (Exception) { return null; }
     }
 
