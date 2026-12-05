@@ -1,4 +1,4 @@
-OpenJamboree (unreleased)
+OpenJamboree 1.0.4 (2026-12-05) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 - Setup: copies of the launch build (game version 1.0.0) work with the game's 1.1.0 update. Setup checks the base
   game and any update in your files, builds from both when the update has the 1.1.0 code, and otherwise says what to
