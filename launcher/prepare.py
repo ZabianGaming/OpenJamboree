@@ -19,11 +19,34 @@ DEPS = os.path.join(HERE, 'deps')                                    # what setu
 WIN = os.name == 'nt'
 GAME = 'Jamboree'
 TITLE = '0100965017338000'
-# exefs/main of each game version this port builds. The base game as sold (title version 0, shown as 1.1.0) is the one
-# the port is made for; updates change the code, and the port's version-specific fixes don't fit them yet.
+# exefs/main of each game version this port builds: the port is made for the game's code 1.1.0. Newer copies of the
+# base game already have it (title version 0, shown as 1.1.0); older ones (1.0.0, the launch build) get it from the
+# 1.1.0 update, which setup then applies. Later updates (2.x) change the code, and the port's version-specific fixes
+# don't fit them yet. Known by the file's SHA-256 or by the NSO build ID (the same code however the file was packed).
 KNOWN_MAIN = {
     '3d58c3215ca0e8e8c13d2150fc075f3a944e11a201f012d466ae5c0502884af8': '1.1.0',
 }
+KNOWN_BUILD_ID = {
+    '5a7a58268e5f214883526141dbe4bf2ed2ccc691': '1.1.0',
+}
+SUPPORTED = '1.1.0'
+
+
+def known_code(sha, build_id):
+    """the game version this port builds for a given exefs/main, or None"""
+    return KNOWN_MAIN.get(sha or '') or KNOWN_BUILD_ID.get((build_id or '')[:40])
+
+
+def nso_build_id(path):
+    try:
+        with open(path, 'rb') as f: h = f.read(0x60)
+        return h[0x40:0x60].hex() if h[:4] == b'NSO0' else None
+    except OSError: return None
+
+
+def older_than_supported(version):
+    try: return tuple(int(x) for x in version.split('.')[:3]) < tuple(int(x) for x in SUPPORTED.split('.'))
+    except (AttributeError, ValueError): return False
 # bump when what the build makes changes in a way the file hashes below don't see
 BUILD_VERSION = 1
 
@@ -128,17 +151,26 @@ def nacp_version(root):
     return None
 
 
-def unsupported(code, version):
+def unsupported(code, version, had_update=False, folder=False):
     """the reason a copy's code is refused, with what to do about it"""
-    supported = ', '.join(sorted(set(KNOWN_MAIN.values())))
-    if version and version in KNOWN_MAIN.values():
+    if version and older_than_supported(version) and folder:
+        # an update can't be added to an unpacked folder: setup applies it while unpacking a package
+        why = ('A folder can\'t take an update: pick your game\'s .nsp or .xci instead, and add the game\'s %s update '
+               '(start screen: Game files, "Add the %s update"; RecompLauncher: the update row), or unpack the game '
+               'again with the %s update applied, and set up again.' % (SUPPORTED, SUPPORTED, SUPPORTED))
+    elif version and older_than_supported(version):
+        why = ('Add the game\'s %s update, dumped from your Switch: pick it as the update file (start screen: Game '
+               'files, "Add the %s update"; RecompLauncher: the update row), or use a file that has it inside, and set up '
+               'again.' % (SUPPORTED, SUPPORTED))
+        if had_update: why = 'The update you added isn\'t %s. ' % SUPPORTED + why
+    elif version == SUPPORTED:
         why = ('It says it is version %s but its code is different, so it may be modified or damaged: dump it again from '
                'your Switch.' % version)
     else:
-        why = ('Other versions are not supported yet. If yours has an update in it, dump the base game without the '
-               'update.')
-    return ('Your copy is version %s of the game (code %s); OpenJamboree supports %s only. %s'
-            % (version or '(unknown)', code[:16], supported, why))
+        why = ('Other versions are not supported yet. If yours has a newer update in it (2.x), dump the base game and the '
+               '%s update instead.' % SUPPORTED)
+    return ('Your copy is version %s of the game (code %s); OpenJamboree needs %s. %s'
+            % (version or '(unknown)', (code or '?')[:16], SUPPORTED, why))
 
 
 def recomp_progress(line):
@@ -228,6 +260,7 @@ def main():
     ap.add_argument('--game', help='the game: a .nsp or .xci, or a folder with exefs/ and romfs/')
     ap.add_argument('--keys', help='prod.keys (needed for a .nsp or .xci)')
     ap.add_argument('--title-keys', help='title.keys (only if the package has no ticket; next to prod.keys is found by itself)')
+    ap.add_argument('--update', help='the game\'s %s update (.nsp), for a base game older than %s' % (SUPPORTED, SUPPORTED))
     ap.add_argument('--data', default=os.environ.get('RECOMPLAUNCHER_DATA') or os.path.join(HERE, 'recompdata'))
     a = ap.parse_args()
     check_launcher(a.data, False)
@@ -261,6 +294,9 @@ def main():
         if not a.keys: fail('A .nsp or .xci needs your prod.keys too. Pick prod.keys, dumped from your own Switch.')
         if not os.path.isfile(a.keys): fail('Your prod.keys file is missing: %s' % a.keys)
         source = {'package': [os.path.basename(a.game), os.path.getsize(a.game), int(os.path.getmtime(a.game))]}
+        if a.update:
+            if not os.path.isfile(a.update): fail('Your update file is missing: %s' % a.update)
+            source['update'] = [os.path.basename(a.update), os.path.getsize(a.update), int(os.path.getmtime(a.update))]
     elif os.path.isfile(os.path.join(dump, 'exefs', 'main')) or old.get('source', {}).get('folder'):
         source = old.get('source') or {'kept': True}   # rebuild from what the last setup kept (keeps_copy)
         if source.get('folder'):
@@ -270,9 +306,13 @@ def main():
         fail('Pick your game: the .nsp or .xci file (with prod.keys), or a folder with exefs/ and romfs/.')
 
     tool = None
+    unpack = ['--base-only']   # what extract applies: the base game alone, or a given update
+    packages = [a.game] + ([a.update] if a.update and not folder else [])
+    if a.update and folder:
+        say('Note: the update file is not used with a folder (an update is applied while unpacking a .nsp/.xci).')
     if a.game and not folder:
         tool = setup_tool()
-        args = [tool, 'info', '--keys=' + a.keys] + (['--title-keys=' + a.title_keys] if a.title_keys else []) + [a.game]
+        args = [tool, 'info', '--keys=' + a.keys] + (['--title-keys=' + a.title_keys] if a.title_keys else []) + packages
         p = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace')
         if p.returncode: fail((p.stdout + p.stderr).strip().splitlines()[-1] if (p.stdout + p.stderr).strip() else 'Your game file could not be read.')
         metas = [l.split() for l in p.stdout.splitlines() if l.startswith('meta ')]
@@ -280,15 +320,32 @@ def main():
         if not any(m[1] == TITLE for m in apps):
             other = ', '.join(m[1] for m in apps) or 'no game'
             fail('That file is another game (%s). Pick Super Mario Party Jamboree (%s).' % (other, TITLE))
-        if any(m[3] == 'Patch' for m in metas):
-            say('Note: the update inside this file is not used. OpenJamboree is built from the game as sold (1.1.0).')
         say('Copy checked: %s' % ', '.join('%s v%s %s' % (m[1], m[2], m[3]) for m in metas))
-        # the base game's code, read from the package: refuse an unsupported one now, not after unpacking 5 GB
+        # the code of the base game and of each update, read from the packages: pick what to build from now, and refuse
+        # an unsupported copy before unpacking 5 GB
         lines = p.stdout.splitlines()
-        ver = next((l.split(None, 2)[2] for l in lines if l.startswith('version ' + TITLE + ' ')), None)
-        code = next((l.split()[2] for l in lines if l.startswith('code ' + TITLE + ' ')), None)
+        disp = {(l.split()[1], l.split()[2]): l.split(None, 3)[3] for l in lines if l.startswith('version ') and len(l.split()) >= 4}
+        codes = {(l.split()[1], l.split()[2]): l.split()[3:5] for l in lines if l.startswith('code ') and len(l.split()) >= 5}
+        app = next(m for m in apps if m[1] == TITLE)
+        patch_id = '%016x' % (int(TITLE, 16) | 0x800)
+        patches = sorted((m for m in metas if m[3] == 'Patch' and m[1] == patch_id), key=lambda m: int(m[2]))
+        ver = disp.get((TITLE, app[2]))
         if ver: say('Game version: %s' % ver)
-        if code and code not in KNOWN_MAIN: fail(unsupported(code, ver))
+        base_code = codes.get((TITLE, app[2]))
+        if base_code and known_code(*base_code):
+            if patches: say('Note: the update in your files is not used: your base game already has the %s code.' % SUPPORTED)
+        elif base_code:
+            good = [m for m in patches if codes.get((patch_id, m[2])) and known_code(*codes[(patch_id, m[2])])]
+            if not good:
+                if not patches: fail(unsupported(base_code[0], ver))
+                upd = ', '.join(disp.get((patch_id, m[2])) or 'v' + m[2] for m in patches)
+                fail('Your game is version %s and the update in your files is %s; OpenJamboree needs the %s code. Add the '
+                     "game's %s update itself (not a newer one), dumped from your Switch, and set up again."
+                     % (ver or '(unknown)', upd, SUPPORTED, SUPPORTED))
+            use = good[-1]
+            unpack = ['--patch-version=' + use[2]]
+            say('Game version: %s with the %s update (v%s): building from the base game and that update.'
+                % (ver or '?', disp.get((patch_id, use[2])) or SUPPORTED, use[2]))
 
     root = folder or dump
     main_bin = os.path.join(root, 'exefs', 'main')
@@ -324,14 +381,14 @@ def main():
         if os.path.isdir(dump): shutil.rmtree(dump)
         os.makedirs(data, exist_ok=True)
         run([tool, 'extract', '--keys=' + a.keys] + (['--title-keys=' + a.title_keys] if a.title_keys else [])
-            + ['--title=' + TITLE, '--base-only', '--out=' + dump, a.game], 'Unpacking the game', scale=(0.06, 0.30))
+            + ['--title=' + TITLE] + unpack + ['--out=' + dump] + packages, 'Unpacking the game', scale=(0.06, 0.30))
     if not os.path.isfile(main_bin): fail('The game code (exefs/main) is missing after unpacking. Pick your game again.')
 
     # 3) the code is the one this port knows
     h = sha256(main_bin)
-    ver = KNOWN_MAIN.get(h)
+    ver = known_code(h, nso_build_id(main_bin))
     if not ver:
-        fail(unsupported(h, nacp_version(root)))
+        fail(unsupported(h, nacp_version(root), folder=bool(folder)))
     say('Game code: %s' % ver)
 
     # 4) recompile (GCC: the first build takes 10 to 30 minutes; the C it writes is kept for later builds)

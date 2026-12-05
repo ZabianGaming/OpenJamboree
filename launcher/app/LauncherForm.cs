@@ -44,6 +44,8 @@ public sealed class LauncherForm : Form
 
     // Game files
     string pickGame, pickKeys, foundGame;
+    string pickUpdate = "";   // the game's 1.1.0 update (.nsp), for a base game older than 1.1.0
+    bool PickHasUpdate => pickUpdate.Length > 0 && File.Exists(pickUpdate);
     Process running;
     bool cancelled, showLog;
     double prog;
@@ -74,6 +76,7 @@ public sealed class LauncherForm : Form
         state = Paths.LoadState();
         pickGame = state.GetValueOrDefault("game", "");
         pickKeys = state.GetValueOrDefault("keys", "");
+        pickUpdate = state.GetValueOrDefault("update", "");
         if (pickKeys.Length == 0 || !File.Exists(pickKeys)) pickKeys = FindKeys() ?? pickKeys;
         if (pickGame.Length == 0) Task.Run(FindGame);
 
@@ -354,13 +357,20 @@ public sealed class LauncherForm : Form
 
         // 1. the game
         Ui.Text_(g, "1   Your game", Ui.F(18, true), Ui.Text, x, 240);
-        Ui.Text_(g, ".nsp or .xci of the base game (without its update), or a folder with exefs and romfs", Ui.F(14), Ui.Text2, x + 30, 268);
+        Ui.Text_(g, ".nsp or .xci of the base game, or a folder with exefs and romfs", Ui.F(14), Ui.Text2, x + 30, 268);
         PathBox(g, new RectangleF(x, 296, cw - 300, 40), pickGame, "Nothing picked yet");
         Button(g, "gamefile", new RectangleF(x + cw - 290, 296, 140, 40), "Choose file…", false, () => PickFile(true), !Busy, 14);
         Button(g, "gamefolder", new RectangleF(x + cw - 140, 296, 140, 40), "Choose folder…", false, PickFolder, !Busy, 14);
         if (pickGame.Length == 0 && foundGame != null) {
             Ui.Text_(g, "Found on this PC: " + Path.GetFileName(foundGame), Ui.F(14), Ui.Text2, x + 30, 346);
             Link(g, "usefound", x + 40 + Ui.Width(g, "Found on this PC: " + Path.GetFileName(foundGame), Ui.F(14)), 344, "Use it", () => { pickGame = foundGame; SaveState(); Invalidate(); }, 14);
+        } else if (PickIsFile) {
+            // a base game older than 1.1.0 (the launch build) needs the 1.1.0 update: setup checks which one it is
+            string ut = PickHasUpdate ? "Update: " + Path.GetFileName(pickUpdate) : "Game version 1.0.0? Add its 1.1.0 update too.";
+            Ui.Text_(g, ut, Ui.F(14), Ui.Text2, x + 30, 346);
+            float lx = x + 40 + Ui.Width(g, ut, Ui.F(14));
+            if (PickHasUpdate) Link(g, "noupdate", lx, 344, "Remove", () => { pickUpdate = ""; progText = null; SaveState(); Invalidate(); }, 14);
+            else Link(g, "addupdate", lx, 344, "Add the 1.1.0 update…", PickUpdate, 14);
         }
 
         // 2. the keys
@@ -413,6 +423,19 @@ public sealed class LauncherForm : Form
         progText = null; SaveState(); Invalidate();
     }
 
+    void PickUpdate()
+    {
+        if (Busy) return;
+        using var d = new OpenFileDialog {
+            Filter = "The game's update (*.nsp)|*.nsp|All files|*.*", CheckFileExists = true,
+            Title = "The 1.1.0 update of Super Mario Party Jamboree (.nsp)",
+        };
+        if (File.Exists(pickUpdate)) d.InitialDirectory = Path.GetDirectoryName(pickUpdate);
+        else if (File.Exists(pickGame)) d.InitialDirectory = Path.GetDirectoryName(pickGame);
+        if (d.ShowDialog(this) != DialogResult.OK) return;
+        pickUpdate = d.FileName; progText = null; SaveState(); Invalidate();
+    }
+
     void PickFolder()
     {
         using var d = new FolderBrowserDialog { Description = "The folder that holds exefs and romfs", UseDescriptionForTitle = true };
@@ -435,6 +458,7 @@ public sealed class LauncherForm : Form
         if (!update) {   // an update rebuilds from what the last setup kept, without asking for the copy again
             if (pickGame.Length > 0) args.Add("--game=" + pickGame);
             if (PickIsFile) args.Add("--keys=" + pickKeys);
+            if (PickIsFile && PickHasUpdate) args.Add("--update=" + pickUpdate);
         }
         var t = new Thread(() => {
             int code = Prepare.Run(args, line => BeginInvoke(() => OnLine(line)), p => { running = p; BeginInvoke(Invalidate); }, fromStartScreen: true);
@@ -699,7 +723,7 @@ public sealed class LauncherForm : Form
         } catch { return null; }
     }
 
-    void SaveState() { state["game"] = pickGame; state["keys"] = pickKeys; Paths.SaveState(state); }
+    void SaveState() { state["game"] = pickGame; state["keys"] = pickKeys; state["update"] = pickUpdate; Paths.SaveState(state); }
 
     static string FindKeys()
     {
