@@ -928,8 +928,10 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   byte-identical plain and compact entries and verified disk fallback for an appended entry. A background
   Raceway run loaded the 56 MiB pack in 17 ms, served 240 of 240 pack hits from RAM in the first board-entry
   texture report, and recorded a 423 ms longest present gap after the archive opened.
-- The matching disk control was blocked by an active game session. The RAM run verifies the storage path.
-  A same-build comparison is still needed to quantify the frame-time effect.
+- The same-build disk control completed after other game sessions closed. The first report with board
+  texture activity recorded 27 ms for 251 disk-path pack hits and 21 ms for 240 RAM hits. The longest
+  present gaps in the first 20 seconds after archive open were 349 ms on the disk path and 423 ms with
+  RAM preload. The pair verifies disk bypass while showing that the remaining gap needs further profiling.
 
 ## 3. Features added
 
@@ -1194,7 +1196,7 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
   with both loaded. See bug 46 for the conditions and individual results.
 - 2026-12-06, background Vulkan Raceway with an ASTC pack in RAM on RTX 4060 Ti: the copied checkpoint
   opened the board and the runner closed with exit code 0. The first entry texture report served all 240
-  pack hits from RAM. See bug 47 for the profiling result and pending disk control.
+  pack hits from RAM. The same-build disk control also completed. See bug 47 for the comparison.
 - 2026-12-06, background Vulkan Minigame Bay on RTX 4060 Ti: the copied Minigame Bay save reached Free Play, selected
   Lumber Tumble, played a round and returned to the Free Play results menu. Several scenes rendered partially black
   while shaders translated. Later captures showed the bridge and water during the round. The missing-target counter
@@ -1304,9 +1306,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): run the same-build disk control for Raceway's RAM preload, then profile
-  pool preparation and time outside command replay. Extend prewarming checks to more scenes and investigate
-  finding shader records at setup.
+- Native renderer (`feat/vulkan-nvn`): profile pool preparation and time outside command replay during
+  Raceway entry. Keep ASTC preload optional while comparing under repeatable I/O load. Extend prewarming
+  checks to more scenes and investigate finding shader records at setup.
   Expand Vulkan minigame coverage, check descriptor arrays and cube-view mismatches, compare movie timing against
   OpenGL, and test the Legion Go (AMD).
 
