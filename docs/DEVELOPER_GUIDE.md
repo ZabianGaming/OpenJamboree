@@ -79,6 +79,19 @@ Plan, status and the full setup are in `docs/PLAN_NATIVE_GPU.md`.
 versions). The live shader translator (`tools/nxshader/nxs_live.py`) runs with the game and needs the .NET 10 runtime;
 set `SWR_PYTHON` to `deps/python/python.exe`. Pick the renderer with `renderer=vulkan` under `[Graphics]` in the
 game's `.ini`. Windows F7 and `run.ps1 -ShotList` save the source PNG on Vulkan and OpenGL.
+
+To prewarm a Vulkan replay from a previous run's local shader dumps, run this from the repo root while the
+destination replay is closed:
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_live.py --prewarm --dump _work/previous/Jamboree_nvn/cache/dumps --cache _work/next/Jamboree_nvn/cache
+```
+
+The command takes a snapshot of complete `.ctl`/`.code` pairs and reports how many shaders it reused, translated,
+or failed to prepare. It returns nonzero if there are no complete pairs or any translation fails. For an isolated
+replay, use its normal cache path or set `NXRT_SHADER_CACHE` to the absolute path of the prepared cache before invoking
+`run.ps1`. Shaders outside the capture set still translate during play. Keep shader dumps and caches local.
+
 `NXRT_VK_SHOT=600,1800` with `NXRT_VK_SHOT_DIR=<dir>` schedules Vulkan PNGs by present number.
 Set `NXRT_VK_SHOT_WINDOW=1` to also save the scaled, letterboxed window image beside each source PNG.
 In background runs, post Q+E together for L+R at the title. Release builds don't include Vulkan yet.

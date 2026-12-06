@@ -53,6 +53,12 @@ Use `run.ps1 -ShotList` on a background Windows Vulkan replay to verify the F7 p
 `NXRT_VK_SHOT_WINDOW=1`, the runner collects the full-resolution source PNG and the scaled companion stays in
 `captures`. Recheck the same F7 schedule on OpenGL.
 
+For shader prewarm changes, run `nxs_live.py --prewarm` on a captured dump folder into an empty local cache. Repeat
+the command and check that it reuses every entry. In the test cache, remove one SPIR-V file and make another
+entry's chain stale. Repeat and check that both entries are republished. For the visual check, run a copied
+Raceway or Minigame Bay checkpoint with cold and prewarmed caches and compare skipped shaders and the first
+fully rendered scene at the same gameplay milestone.
+
 ## Level 1: unit tests
 
 ```sh

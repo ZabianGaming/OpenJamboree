@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. See bugs 36–42 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Captured shaders can be prewarmed locally. See bugs 36–43 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -823,7 +823,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   Live shader translation published the board shaders and the 116-second capture showed the course, kart, dice and HUD.
 - With the shaders cached, the same copied save reached a visible course by the frame-4900 capture at about 87 seconds,
   with zero missing-shader skips up to that point. The warm replay still skipped 16 draws per frame for missing targets.
-  Shader pretranslation remains the follow-up for the first-entry black picture.
+  The prewarm command in bug 43 is ready for a paired cold and prewarmed replay.
 
 ### Bug 41: Vulkan skipped draws with empty color slots (fixed)
 
@@ -842,6 +842,19 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   for the source PNG when Vulkan also writes a scaled companion.
 - The background runner captured two PNGs at 8 and 24 seconds on each renderer. Both Vulkan source PNGs matched their
   1280×720 window companions byte for byte. The build without the NVN layer fell back to OpenGL and saved both F7 PNGs.
+
+### Bug 43: published Vulkan metadata could keep an incomplete shader from being rebuilt (fixed)
+
+- The live worker skipped every shader with a published JSON file, even when the SPIR-V file was missing or
+  the metadata named an older translator chain. It now checks both files against the current chain and checks
+  the SPIR-V header before reusing an entry.
+- The same checks support `nxs_live.py --prewarm`, which fills a local cache from captured shader pairs
+  before launch. The developer guide documents the command and replay setup.
+- An offline run prepared all 1,153 captured shaders in about 129 seconds. The SPIR-V bytes and parsed reflection
+  matched the existing local cache for every shader. A repeat reused all 1,153 in about half a second. Removing one
+  module, marking another entry stale, and corrupting a module and a JSON file caused exactly four entries to be
+  rebuilt. A live-worker smoke test translated a pair that appeared after startup and exited with its parent.
+  The paired gameplay replay is pending.
 
 ## 3. Features added
 
@@ -1198,7 +1211,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): investigate shader pretranslation for cold board and minigame entry.
+- Native renderer (`feat/vulkan-nvn`): compare cold and prewarmed board and minigame replays, then investigate
+  extracting shader records at setup for fresh installs.
   Expand Vulkan minigame coverage, check descriptor arrays and cube-view mismatches, compare movie timing against
   OpenGL, and test the Legion Go (AMD).
 

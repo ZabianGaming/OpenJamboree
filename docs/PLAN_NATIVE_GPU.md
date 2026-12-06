@@ -90,9 +90,9 @@ Upstream runtime files changed since 0.4.1 are small safety fixes only (`gpu.c`,
    against the OpenGL build. The empty NvRmSync from `nvnSyncGetNvRmSyncNVX` means nothing paces the decoder on the GPU
    side.
 3. **AMD test** on the owner's Legion Go (Radeon 780M). Same build; it has Lenovo's driver 25.10.20.
-4. **Shaders at setup instead of while playing.** All shader binaries are in the game's files; translate them during
-   `OpenJamboree.exe prepare`, ship a filled cache, and keep the live translator only as a fallback. Removes the skipped
-   draws and the 0.5-3 s pop-in.
+4. **Shaders at setup instead of while playing.** The local `nxs_live.py --prewarm` command prepares captured shaders
+   before a replay. Compare cold and prewarmed runs of the same course and minigame. For a fresh install, locate and
+   translate the game's shader records during `OpenJamboree.exe prepare` and keep the live translator for misses.
 5. **Ship it.** Bundle .NET 10 (or a self-contained `dmsh_xlate`), SPIRV-Tools, and build `libnvn.a` in
    `launcher/make_release.ps1`; a `renderer` choice in the start screen settings; `renderer=vulkan` as the default once
    it matches OpenGL. README, release notes and NOTICE then.

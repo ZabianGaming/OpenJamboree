@@ -73,13 +73,22 @@ class Cache:
     def lookup(self, key, chain=None):
         """the runtime's lookup: (spv, meta) when vk/<key> exists and was made by the current chain, else None"""
         base = os.path.join(self.root, 'vk', key)
-        if not (os.path.exists(base + '.spv') and os.path.exists(base + '.json')): return None
-        meta = json.load(open(base + '.json', encoding='utf-8'))
-        if chain is None:
-            cp = os.path.join(self.root, 'vk', 'CHAIN')
-            chain = open(cp).read().strip() if os.path.exists(cp) else None
-        if meta.get('cache', {}).get('chain') != chain: return None
-        return open(base + '.spv', 'rb').read(), meta
+        try:
+            if chain is None:
+                with open(os.path.join(self.root, 'vk', 'CHAIN'), encoding='utf-8') as f:
+                    chain = f.read().strip()
+            with open(base + '.json', encoding='utf-8') as f:
+                meta = json.load(f)
+            identity = meta.get('cache') if isinstance(meta, dict) else None
+            if not chain or not isinstance(identity, dict) or identity.get('chain') != chain:
+                return None
+            with open(base + '.spv', 'rb') as f:
+                spv = f.read()
+        except (OSError, ValueError):
+            return None
+        if len(spv) < 20 or len(spv) % 4 or spv[:4] != bytes.fromhex('03022307'):
+            return None
+        return spv, meta
 
     def gc(self):
         """drop the inner entries that no published shader refers to: → (files removed, bytes freed)"""

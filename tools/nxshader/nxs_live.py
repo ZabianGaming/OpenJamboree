@@ -10,8 +10,11 @@ every one found in a batch with one run of nxnative's translator (dmsh_xlate: Ry
 Switch 2 Ampere code itself), applies the same edits and reflection as nxshader.py and publishes into the cache. The game
 never waits: a draw whose shader is not there yet is skipped until it arrives.
 
-  nxs_live.py --dump DIR --cache DIR [--xlate DIR] [--dotnet dotnet] [--facts shader_facts.tsv] [--parent PID]"""
+Use --prewarm to translate an existing dump folder once before launching the game.
+
+  nxs_live.py --dump DIR --cache DIR [--xlate DIR] [--dotnet dotnet] [--facts shader_facts.tsv] [--parent PID | --prewarm]"""
 import argparse, json, os, shutil, struct, sys, tempfile, time, traceback
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -67,41 +70,105 @@ def parent_alive(pid):
     return bool(ok) and code.value == 259   # STILL_ACTIVE
 
 
+def dump_keys(dump, done=(), failed=()):
+    """Return shader keys with both files present, ignoring unrelated files."""
+    directory = Path(dump)
+    keys = []
+    for name in os.listdir(dump):
+        if len(name) != 20 or not name.endswith('.ctl'):
+            continue
+        key = name[:-4]
+        if key in done or key in failed or any(c not in '0123456789abcdef' for c in key):
+            continue
+        if (directory / name).is_file() and (directory / (key + '.code')).is_file():
+            keys.append(key)
+    return sorted(keys)
+
+
+def translate_batch(builder, keys, say):
+    start = time.monotonic()
+    try:
+        results = builder.make(keys)
+    except Exception:
+        say(traceback.format_exc())
+        results = {}
+    done, failed = set(), set()
+    for key in keys:
+        result = results.get(key, {})
+        if result.get('status') == 'ok':
+            done.add(key)
+        else:
+            failed.add(key)
+            say(f"{key}: {result.get('status', 'failed')} {result.get('error', '')}")
+    say(f'{len(done)} translated in {time.monotonic() - start:.2f} s ({len(failed)} failed)')
+    return done, failed
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dump', required=True); ap.add_argument('--cache', required=True)
     ap.add_argument('--xlate', default=os.path.join(HERE, 'xlate_bin')); ap.add_argument('--dotnet', default='dotnet')
-    ap.add_argument('--facts'); ap.add_argument('--parent', type=int, default=0); ap.add_argument('--batch', type=int, default=48)
+    ap.add_argument('--facts')
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument('--parent', type=int, default=0)
+    mode.add_argument('--prewarm', action='store_true', help='translate existing dump pairs once and exit')
+    ap.add_argument('--batch', type=int, default=48)
     a = ap.parse_args()
+    if a.batch <= 0:
+        ap.error('--batch must be positive')
+    if a.prewarm and not os.path.isdir(a.dump):
+        ap.error('--prewarm requires an existing dump directory')
+    if a.prewarm:
+        N.below_normal()
     os.makedirs(a.dump, exist_ok=True); os.makedirs(os.path.join(a.cache, 'vk'), exist_ok=True)
     log = open(os.path.join(a.cache, 'nxs_live.log'), 'a', buffering=1)
-    say = lambda s: log.write(time.strftime('%H:%M:%S ') + s + '\n')
+    def say(message):
+        log.write(time.strftime('%H:%M:%S ') + message + '\n')
+        if a.prewarm:
+            print(message, flush=True)
     try: xl = F.Translator(a.xlate, a.dotnet)
-    except Exception as e: say('no translator: %s (.NET 10 runtime installed?)' % e); return 1
+    except Exception as e:
+        say('no translator: %s (.NET 10 runtime installed?)' % e)
+        log.close()
+        return 1
     cache = C.Cache(a.cache)
     w = tempfile.mkdtemp(prefix='nxs_live_')
-    b = N.Builder(DumpCorpus(a.dump, a.facts), cache, xl, w, validate=False)
-    cache.set_chain(b.chain)
-    say('ready: translator %s, chain %s, dumps %s' % (xl.id, b.chain, a.dump))
-    done = set(k[:-5] for k in os.listdir(os.path.join(a.cache, 'vk')) if k.endswith('.json'))
-    failed = set()
     try:
-        while True:
-            if a.parent and not parent_alive(a.parent): break
-            keys = sorted(f[:-4] for f in os.listdir(a.dump) if f.endswith('.ctl') and len(f) == 20)
-            todo = [k for k in keys if k not in done and k not in failed and os.path.exists(os.path.join(a.dump, k + '.code'))]
-            if not todo: time.sleep(0.05); continue
-            time.sleep(0.03)   # the shaders of one pipeline arrive together: one translator run for them
+        b = N.Builder(DumpCorpus(a.dump, a.facts), cache, xl, w, validate=False)
+        cache.set_chain(b.chain)
+        say('ready: translator %s, chain %s, dumps %s' % (xl.id, b.chain, a.dump))
+        keys = dump_keys(a.dump)
+        done = {key for key in keys if cache.lookup(key, b.chain) is not None}
+        failed = set()
+        if a.prewarm:
+            if not keys:
+                say('prewarm: no complete shader dump pairs found')
+                return 1
+            reuse = len(done)
+            todo = [key for key in keys if key not in done]
             for i in range(0, len(todo), a.batch):
-                part = todo[i:i + a.batch]; t0 = time.time()
-                try: out = b.make(part)
-                except Exception: say(traceback.format_exc()); out = {k: {'status': 'failed'} for k in part}
-                ok = [k for k, r in out.items() if r.get('status') == 'ok']
-                for k, r in out.items():
-                    if r.get('status') == 'ok': done.add(k)
-                    else: failed.add(k); say('%s: %s %s' % (k, r.get('status'), r.get('error', '')))
-                say('%d translated in %.2f s (%d failed)' % (len(ok), time.time() - t0, len(part) - len(ok)))
-    finally: shutil.rmtree(w, ignore_errors=True)
+                translated, errors = translate_batch(b, todo[i:i + a.batch], say)
+                done.update(translated)
+                failed.update(errors)
+            say(f'prewarm: {len(keys)} shader dumps, {reuse} reused, {len(done) - reuse} translated, {len(failed)} failed')
+            return int(bool(failed))
+        while True:
+            if a.parent and not parent_alive(a.parent):
+                break
+            todo = dump_keys(a.dump, done, failed)
+            if not todo:
+                time.sleep(0.05)
+                continue
+            time.sleep(0.03)
+            for i in range(0, len(todo), a.batch):
+                if a.parent and not parent_alive(a.parent):
+                    return 0
+                translated, errors = translate_batch(b, todo[i:i + a.batch], say)
+                done.update(translated)
+                failed.update(errors)
+    finally:
+        shutil.rmtree(w, ignore_errors=True)
+        log.close()
     return 0
 
 
