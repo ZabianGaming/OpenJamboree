@@ -4678,6 +4678,21 @@ void gpu_gl_dump_rts(void){ if(!g_gl) return; Work k; memset(&k,0,sizeof k); k.k
 typedef struct { u64 addr; u32 off, size, moff; } CsPend;
 static GLuint g_cs_stage; static u32 g_cs_stage_cap, g_cs_stage_used; static int g_cs_npend;
 static CsPend g_cs_pend[256];
+static const u8* g_cs_stage_map;   /* g_cs_stage's persistent mapping, NULL = read back by a driver call */
+
+/* bug 34: the AMD Windows driver (RX 9070, RX 7800 XT, Adrenalin 26.11.2) crashed at the same spot in both
+   glGetBufferSubData (1.0.3) and glMapBufferRange (1.0.4) on the first read of a staging buffer the GPU had copied
+   compute results into. Outside NVIDIA the staging buffers are now mapped once when they are made (glBufferStorage,
+   persistent and coherent) and read with a plain memcpy after their fence has signaled: no driver call on the read.
+   SWR_CS_READBACK=persistent or =call picks one on any card */
+static int g_cs_pmap=-1; static PFNGLBUFFERSTORAGEPROC p_cs_bs; static PFNGLMAPBUFFERRANGEPROC p_cs_map;
+static int cs_pmap_on(void){
+  if(g_cs_pmap<0){ const char* e=getenv("SWR_CS_READBACK"); const char* v=(const char*)glGetString(GL_VENDOR);
+    p_cs_bs=(PFNGLBUFFERSTORAGEPROC)backend_gl_proc("glBufferStorage"); p_cs_map=(PFNGLMAPBUFFERRANGEPROC)backend_gl_proc("glMapBufferRange");
+    g_cs_pmap= e? !strcmp(e,"persistent") : !(v && strstr(v,"NVIDIA"));
+    if(g_cs_pmap && (!p_cs_bs || !p_cs_map || !p_fs || !p_cws || !p_ds)) g_cs_pmap=0;
+    LOG("gpu: compute results are read back %s%s\n",g_cs_pmap? "from persistently mapped buffers" : "by a driver call",e? " (SWR_CS_READBACK)" : ""); }
+  return g_cs_pmap; }
 
 /* only the words a dispatch stored to go back to guest memory, like on hw. the rest of the bound range is a copy from
    dispatch time and the cpu may have written there since, copying it all back undid those writes a frame late. the
@@ -4685,7 +4700,7 @@ static CsPend g_cs_pend[256];
 
 /* the readback is async: at the end of every submit the staging copy gets a fence and we pick it up when it's
    signaled. only a real read of that memory (draw, texture, DMA, another compute) has to wait */
-static struct { GLuint buf; u32 cap, used; GLsync fence; int n; CsPend p[256]; } g_cs_fl;   /* in flight */
+static struct { GLuint buf; u32 cap, used; GLsync fence; int n; const u8* map; CsPend p[256]; } g_cs_fl;   /* in flight */
 
 static u64 g_cs_lo=~0ull, g_cs_hi;   /* bounds of everything pending/in flight, for a quick reject */
 static u64 g_cs_fl_t0;   /* when the copy in flight was kicked */
@@ -4748,7 +4763,9 @@ static void cs_complete(int wait){
     if(wait && g_cs_nincs){ static int nl; if(nl<sw2_cap(4)){ nl++; LOG("gpu: compute results still not back after 4 s, letting %d held fence write(s) go\n",g_cs_nincs); } cs_release_held(); }
     return; }
   if(p_ds) p_ds(g_cs_fl.fence); g_cs_fl.fence=0;
-  u8* tmp=cs_tmp(g_cs_fl.used); glBindBuffer(GL_COPY_READ_BUFFER,g_cs_fl.buf); gl_buf_read(GL_COPY_READ_BUFFER,g_cs_fl.used,tmp);
+  u8* tmp=cs_tmp(g_cs_fl.used);
+  if(g_cs_fl.map) memcpy(tmp,g_cs_fl.map,g_cs_fl.used);   /* the fence signaled: the copy is in the mapping */
+  else { glBindBuffer(GL_COPY_READ_BUFFER,g_cs_fl.buf); gl_buf_read(GL_COPY_READ_BUFFER,g_cs_fl.used,tmp); }
   cs_apply(tmp,g_cs_fl.p,g_cs_fl.n); g_cs_fl.n=0; g_cs_fl.used=0; g_cs_any= g_cs_npend>0; if(!g_cs_any){ g_cs_lo=~0ull; g_cs_hi=0; }
   /* submits that finished while this was in flight only count as done now, the game waits on them before reading */
   cs_release_held(); }
@@ -4813,8 +4830,13 @@ void gpu_gl_stall_report(void){
 void cs_flush_pending(void){
   cs_complete(1);
   if(!g_cs_npend){ g_cs_any=0; g_cs_lo=~0ull; g_cs_hi=0; return; }
-  glMemoryBarrier(0x00000200 /* GL_BUFFER_UPDATE_BARRIER_BIT */); glBindBuffer(GL_COPY_READ_BUFFER,g_cs_stage);
-  u8* tmp=cs_tmp(g_cs_stage_used); gl_buf_read(GL_COPY_READ_BUFFER,g_cs_stage_used,tmp);
+  glMemoryBarrier(0x00000200|0x00004000 /* BUFFER_UPDATE | CLIENT_MAPPED_BUFFER */);
+  u8* tmp=cs_tmp(g_cs_stage_used);
+  if(g_cs_stage_map){ /* no fence on the pending copy yet: one now, wait for it, then the mapping has it */
+    GLsync f=p_fs(GL_SYNC_GPU_COMMANDS_COMPLETE,0); GLenum r= f? p_cws(f,GL_SYNC_FLUSH_COMMANDS_BIT,4000000000ull) : GL_WAIT_FAILED;
+    if(f) p_ds(f); if(r!=GL_ALREADY_SIGNALED && r!=GL_CONDITION_SATISFIED) glFinish();
+    memcpy(tmp,g_cs_stage_map,g_cs_stage_used); }
+  else { glBindBuffer(GL_COPY_READ_BUFFER,g_cs_stage); gl_buf_read(GL_COPY_READ_BUFFER,g_cs_stage_used,tmp); }
   cs_apply(tmp,g_cs_pend,g_cs_npend);
   g_cs_npend=0; g_cs_stage_used=0; g_cs_any=0; g_cs_lo=~0ull; g_cs_hi=0; }
 
@@ -4825,11 +4847,11 @@ static void cs_kick_async(void){
   if(sync){ cs_flush_pending(); return; }
   cs_complete(1);   /* one in flight at a time */
   if(g_cs_fl.fence){ if(p_ds) p_ds(g_cs_fl.fence); g_cs_fl.fence=0; g_cs_fl.n=0; cs_release_held(); }   /* timed out: drop it, don't leak it */
-  glMemoryBarrier(0x00000200);
-  GLuint b=g_cs_fl.buf; u32 c=g_cs_fl.cap;
-  g_cs_fl.buf=g_cs_stage; g_cs_fl.cap=g_cs_stage_cap; g_cs_fl.used=g_cs_stage_used; g_cs_fl.n=g_cs_npend; memcpy(g_cs_fl.p,g_cs_pend,sizeof(CsPend)*g_cs_npend);
+  glMemoryBarrier(0x00000200|0x00004000 /* BUFFER_UPDATE | CLIENT_MAPPED_BUFFER */);
+  GLuint b=g_cs_fl.buf; u32 c=g_cs_fl.cap; const u8* bm=g_cs_fl.map;
+  g_cs_fl.buf=g_cs_stage; g_cs_fl.cap=g_cs_stage_cap; g_cs_fl.map=g_cs_stage_map; g_cs_fl.used=g_cs_stage_used; g_cs_fl.n=g_cs_npend; memcpy(g_cs_fl.p,g_cs_pend,sizeof(CsPend)*g_cs_npend);
   g_cs_fl.fence=p_fs(GL_SYNC_GPU_COMMANDS_COMPLETE,0); g_cs_fl_t0=plat_ns(); glFlush();
-  g_cs_stage=b; g_cs_stage_cap=c;   /* the other staging buffer (0 = create on next use) */
+  g_cs_stage=b; g_cs_stage_cap=c; g_cs_stage_map=bm;   /* the other staging buffer (0 = create on next use) */
   g_cs_npend=0; g_cs_stage_used=0; g_cs_any=1; }
 
 /* gmem_ptr/gmem_read on the GPU thread hit memory a compute wrote that didn't land yet, pull it now */
@@ -4862,7 +4884,15 @@ static void cs_stage_push(GLuint src, u32 size, u64 addr, GLuint wmb, u32 wbase)
   u32 need=g_cs_stage_used+dsz+mb;
   if(!g_cs_stage || need>g_cs_stage_cap){ /* growing: read back what's pending first */
     cs_flush_pending(); u32 nc=g_cs_stage_cap? g_cs_stage_cap*2 : (1u<<20); while(nc<dsz+mb) nc*=2;
-    if(!g_cs_stage) glGenBuffers(1,&g_cs_stage); glBindBuffer(GL_COPY_WRITE_BUFFER,g_cs_stage); glBufferData(GL_COPY_WRITE_BUFFER,nc,NULL,GL_DYNAMIC_READ); g_cs_stage_cap=nc; }
+    /* a new buffer each time: a persistently mapped one has fixed storage, and what it held was just read back */
+    if(g_cs_stage) glDeleteBuffers(1,&g_cs_stage); g_cs_stage_map=NULL;
+    glGenBuffers(1,&g_cs_stage); glBindBuffer(GL_COPY_WRITE_BUFFER,g_cs_stage);
+    if(cs_pmap_on()){ const GLbitfield fl=GL_MAP_READ_BIT|GL_MAP_PERSISTENT_BIT|GL_MAP_COHERENT_BIT;
+      p_cs_bs(GL_COPY_WRITE_BUFFER,nc,NULL,fl); g_cs_stage_map=(const u8*)p_cs_map(GL_COPY_WRITE_BUFFER,0,nc,fl);
+      if(!g_cs_stage_map){ LOG("gpu: mapping the compute staging buffer failed (%x), reading back by a driver call\n",glGetError()); g_cs_pmap=0;
+        glDeleteBuffers(1,&g_cs_stage); glGenBuffers(1,&g_cs_stage); glBindBuffer(GL_COPY_WRITE_BUFFER,g_cs_stage); } }
+    if(!g_cs_stage_map) glBufferData(GL_COPY_WRITE_BUFFER,nc,NULL,GL_DYNAMIC_READ);
+    g_cs_stage_cap=nc; }
   glBindBuffer(GL_COPY_READ_BUFFER,src); glBindBuffer(GL_COPY_WRITE_BUFFER,g_cs_stage);
   glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,0,g_cs_stage_used,size);
   if(wmb){ glBindBuffer(GL_COPY_READ_BUFFER,wmb); glCopyBufferSubData(GL_COPY_READ_BUFFER,GL_COPY_WRITE_BUFFER,(GLintptr)wbase*4,g_cs_stage_used+dsz,mb); }
