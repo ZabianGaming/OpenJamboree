@@ -96,7 +96,8 @@ update the launcher straight away instead of failing with "Its setup step took t
 Each controller is its own player for local multiplayer, in the order they connect: the first is player 1 (which
 also has the keyboard), the next player 2, and so on. A controller keeps its player while it stays connected.
 `multi_controller=0` in the `.ini` makes every controller play as player 1.
-Button prompts follow player 1's controller on OpenGL. A confirms the
+Button prompts on OpenGL follow the controller used last, so on the board they show the layout of the player whose
+turn it is (all players share one set of prompts, so they show one layout at a time). A confirms the
 selected Dice Block or balloon destination, X opens Look Around and Y opens Board. `pad_buttons=1` in the `.ini`
 forces Switch positions on any controller.
 

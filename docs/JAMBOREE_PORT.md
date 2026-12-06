@@ -714,6 +714,19 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
   untested graphics note and the opt-in crash dump.
 
+### Bug 37: button prompts showed player 1's controller layout for every player (fixed: they follow the player who pressed last)
+- Symptom (owner, after bug 36): with player 1 on a Switch controller and player 2 on an Xbox controller, the
+  four-dot prompts kept the Switch positions on player 2's turn.
+- Cause: the prompt swap (bug 11) works on the game's shared button icon font sheets, which every player's prompts
+  use. With one controller per player, `win_gamepads_poll` took the icon layout from player 1's gamepad only.
+- Fix: the icons follow the gamepad pressed last (`active_pad` in `runtime/pad_win32.c`); on the board that is the
+  player whose turn it is, from their first press. They pass to another player only after the one who has them has
+  been idle for 1 s, so players pressing together in minigames don't re-upload the icon sheet every frame. Log:
+  `input: button icons follow player N (Xbox|Nintendo layout)`. Limit: one shared sheet means one layout on screen at
+  a time; a prompt shown before the turn player presses anything still has the previous player's layout. Showing
+  each player's layout on their own prompts at once would need the game's turn/player data at draw time.
+- Check: builds; background runs ignore real pads, so the mixed-controller check is part of owner check M20.
+
 ### Bug 36: several controllers all played as player 1 (fixed: one controller per player)
 - Symptom (owner): with two or more controllers paired, the game treated them as one player. Every pad drove
   controller 1, so local multiplayer needed one shared controller.
@@ -931,7 +944,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | (F5 trace) | line draws also list the line widths, the shader stage registers and the first 16 vertices' float attributes; every draw lists the provoking vertex |
 | `SWR_AUDIO_STALL_AT=<s>` | test: pause the Windows audio device once after s seconds, to check that a stalled device doesn't freeze the game (bug 20) |
 | `SWR_VIRTUAL_PADS=N` | test: players 2..N+1 get a connected controller that presses nothing, also in background mode, to check local multiplayer without controllers (bug 36) |
-| (log) `input:` / `hid: controller N` | which gamepad became which player, disconnects, the players-with-a-controller mask, and npads No2-No8 connecting and leaving (bug 36) |
+| (log) `input:` / `hid: controller N` | which gamepad became which player, disconnects, the players-with-a-controller mask, npads No2-No8 connecting and leaving (bug 36), and which player's layout the button icons show (bug 37) |
 | `SWR_SINGLE_JOYCON=1` / `SWR_NO_SINGLE_JOYCON=1` | start controller 1 as one Joy-Con / never switch to it (bug 19) |
 | `SWR_TRACE_FN_EVERY=N` | with `SWR_TRACE_FN`, also log every Nth call with the 0x60 bytes its first argument points to (sensor states). `SWR_TRACE_FN` now also logs each new return address after the first 8 calls |
 | (log) `hid:` | controller applet calls with their arguments and caller chain, single Joy-Con mode on/off, Joy-Con hold type |
@@ -1106,7 +1119,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M13 | First load after a shader cache reset | After the next playtest update, start a new Roll 'em Raceway party and hover new characters. Is there a freeze, and how long do black areas last? | pending |
 | M19 | Hotkeys tab (F1) | Open F1, go to Hotkeys, change a key with Enter and with Left / Right, and with a controller (A, then a key). Does the new key work after closing the menu and after restarting the game? Is the swap clear when you pick a key another action uses? | pending |
 | M18 | Start screen and Recomp Launcher | Run `OpenJamboree.exe` in the project folder: does Play start the game with your saves? Try Settings (change a value, check it in game), Tools (back up saves, shortcut) and Game files (Build again shows progress), with the mouse, keys and a controller. F11 toggles fullscreen. Then add the release to the Recomp Launcher from a folder (Developer tools): does Easy Setup ask for the game and keys, build, and play? | pending |
-| M20 | Several controllers (bug 36) | Pair two to four controllers and start the game. Is each one its own player (check the log's `input: gamepad ... player N` lines), in the order they connected? Start a party with as many players: does each controller move its own character and play its own minigame side? Unplug and replug player 2's controller: does it come back as player 2? With `multi_controller=0`, do all controllers play as player 1 again? | pending |
+| M20 | Several controllers (bug 36) | Pair two to four controllers and start the game. Is each one its own player (check the log's `input: gamepad ... player N` lines), in the order they connected? Start a party with as many players: does each controller move its own character and play its own minigame side? Unplug and replug player 2's controller: does it come back as player 2? With `multi_controller=0`, do all controllers play as player 1 again? With a Switch and an Xbox controller: on each player's turn, after their first press, do the four-dot prompts show their own controller's positions (bug 37)? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
