@@ -793,12 +793,17 @@ vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, cons
         b->reg = (int16_t)vj_int(vj_get(nv, "reg"), 0); b->bank = (uint8_t)vj_int(vj_get(nv, "bank"), 0);
         b->kind = !strcmp(k, "support") ? VKB_SUPPORT : !strcmp(k, "cbuf") ? VKB_CBUF : !strcmp(k, "c1") ? VKB_C1 : !strcmp(k, "drvcb") ? VKB_DRV : !strcmp(k, "sbuf") ? VKB_SBUF :
                   !strcmp(k, "tex") ? VKB_TEX : !strcmp(k, "tbuf") ? VKB_TBUF : !strcmp(k, "img") ? VKB_IMG : !strcmp(k, "ubo_ptr") ? VKB_UBOP : !strcmp(k, "sbuf_ubo") ? VKB_SBUF_UBO : VKB_UNKNOWN;
+        if (!strcmp(k, "tex_ubo") &&
+            (b->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || b->type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE))
+            b->kind = VKB_TEX_UBO;
         if (b->kind == VKB_UNKNOWN) { static int n; if (n++ < 16) VKRED("shader %s binding %u: kind %s is not replayed yet (bound as empty)", key, b->binding, k); }
         b->rw = vj_true(vj_get(nv, "rw")); b->c0_off = (uint16_t)vj_int(vj_get(nv, "c0_offset"), 0);
-        if (b->kind == VKB_SBUF_UBO) b->c0_off = (uint16_t)vj_int(vj_get(nv, "off"), 0);   // where in uniform slot reg the buffer's address and size are
+        if (b->kind == VKB_SBUF_UBO || b->kind == VKB_TEX_UBO) b->c0_off = (uint16_t)vj_int(vj_get(nv, "off"), 0);
         const vj *sm = vj_get(nv, "sampler");
         if (sm) { const char *sk = vj_str(vj_get(sm, "kind"), ""); b->samp_reg = (int16_t)vj_int(vj_get(sm, "reg"), 0);
-            b->samp_kind = !strcmp(sk, "samp_tex") ? VKB_SAMP_TEX : !strcmp(sk, "samp") ? VKB_SAMP_SLOT : !strcmp(sk, "samp_id") ? VKB_SAMP_ID : VKB_SAMP_NONE; }
+            b->samp_kind = !strcmp(sk, "samp_tex") ? VKB_SAMP_TEX : !strcmp(sk, "samp") ? VKB_SAMP_SLOT :
+                           !strcmp(sk, "samp_id") ? VKB_SAMP_ID : !strcmp(sk, "samp_ubo") ? VKB_SAMP_UBO : VKB_SAMP_NONE;
+            b->samp_off = (uint16_t)vj_int(vj_get(sm, "off"), 0); }
         else if (b->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) { b->samp_kind = VKB_SAMP_TEX; b->samp_reg = b->reg; }
         vkspv_img im; b->vtype = VK_IMAGE_VIEW_TYPE_2D;
         if (!vkspv_image_of(w, nw, b->binding, &im) && im.is_image) { b->dim = im.dim; b->vtype = view_type(im.dim, im.arrayed); b->ct = im.ct; b->depth = im.depth; b->ms = im.ms; b->dref = im.dref; b->plain = im.plain; }

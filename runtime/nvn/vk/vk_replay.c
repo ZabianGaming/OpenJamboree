@@ -615,6 +615,29 @@ typedef struct { float v; VkImage img; vk_alloc mem; VkImageView view[4]; } dcmp
 static dcmp_twin g_dct[8]; static int g_ndct;
 static vk_hmap g_dct_of = {8};   // texture serial → its value + 1 (0: not read yet)
 static int read_u32(uint64_t a, uint32_t *v);
+static uint32_t ubo_handle(int st, int slot, uint16_t off) {
+    if (slot < 0 || slot >= 16) return 0;
+    const p_bind_buf *u = &S->ubo[st][slot];
+    uint32_t handle = 0;
+    if (u->addr && (uint64_t)off + sizeof handle <= u->size && u->addr <= UINT64_MAX - off)
+        read_u32(u->addr + off, &handle);
+    return handle;
+}
+
+static int bound_sampler(int st, const vks_bind *b, uint64_t texture_handle) {
+    uint64_t handle = texture_handle;
+    switch (b->samp_kind) {
+    case VKB_SAMP_ID: return b->samp_reg;
+    case VKB_SAMP_SLOT:
+        handle = b->samp_reg >= 0 && b->samp_reg < 128 ? S->samp[st][b->samp_reg] : 0;
+        break;
+    case VKB_SAMP_UBO:
+        if (b->kind != VKB_TEX_UBO || b->samp_reg != b->reg || b->samp_off != b->c0_off)
+            handle = ubo_handle(st, b->samp_reg, b->samp_off);
+        break;
+    }
+    return (int)((handle >> 20) & 0xfff);
+}
 static VkImageView dcmp_view(vkt_image *im, VkImageViewType vt) {
     int vi = vt == VK_IMAGE_VIEW_TYPE_2D ? 0 : vt == VK_IMAGE_VIEW_TYPE_2D_ARRAY ? 1 : vt == VK_IMAGE_VIEW_TYPE_CUBE ? 2 : vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY && g_vk.f10.imageCubeArray ? 3 : -1;
     if (vi < 0) return VK_NULL_HANDLE;
@@ -791,7 +814,7 @@ static VkDescriptorBufferInfo ubo_info(const p_bind_buf *u) {
 // g_bver[st] moves with every bind record that changes stage st's uniform, storage, texture, sampler or image slots or the push constants; the set is also
 // made again for another shader, another submission slot (its descriptor pool goes with the slot), another queue's state, a texture (de)registration,
 // a memory pool coming or going, or another base instance (c0 holds it). Shaders whose set depends on more never reuse: storage buffers or images the
-// shader writes (each use notes a write-back), storage buffers whose address is read from guest memory (VKB_SBUF_UBO), and anything unknown
+// shader writes (each use notes a write-back), bindings that dereference live guest uniform buffers, and anything unknown
 static uint64_t g_bver[6];
 static uint64_t g_n_set_reused;
 static struct { const vks_shader *sh; const void *rs; uint64_t ver, seq; LONG regen; uint32_t pgen, binst; VkDescriptorSet ds; } g_lset[6];
@@ -799,7 +822,8 @@ static int set_reusable(const vks_shader *sh) {
     if (!sh->ds_reuse) {
         int ok = 1;
         for (int i = 0; i < sh->nb && ok; i++) { const vks_bind *b = &sh->b[i];
-            if (b->rw || b->kind == VKB_IMG || b->kind == VKB_SBUF_UBO || b->kind == VKB_UNKNOWN || b->count != 1) ok = 0; }
+            if (b->rw || b->kind == VKB_IMG || b->kind == VKB_SBUF_UBO || b->kind == VKB_TEX_UBO ||
+                b->samp_kind == VKB_SAMP_UBO || b->kind == VKB_UNKNOWN || b->count != 1) ok = 0; }
         ((vks_shader *)sh)->ds_reuse = ok ? 1 : 2;
     }
     return sh->ds_reuse == 1;
@@ -911,10 +935,9 @@ static VkDescriptorSet write_set_(const vks_shader *sh, int st, int *swrites) {
             x->pBufferInfo = o; break; }
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE: {
             VkDescriptorImageInfo *o = &ii[nw]; *o = (VkDescriptorImageInfo){R0.samp, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            if (b->kind == VKB_TEX) {
-                uint64_t h = tex_slot_h(st, (unsigned)b->reg);
-                int tid = (int)(h & 0xfffff), sid = b->samp_kind == VKB_SAMP_SLOT ? (b->samp_reg >= 0 && b->samp_reg < 128 ? (int)((S->samp[st][b->samp_reg] >> 20) & 0xfff) : 0)
-                                                  : b->samp_kind == VKB_SAMP_ID ? b->samp_reg : (int)((h >> 20) & 0xfff);
+            if (b->kind == VKB_TEX || b->kind == VKB_TEX_UBO) {
+                uint64_t h = b->kind == VKB_TEX_UBO ? ubo_handle(st, b->reg, b->c0_off) : tex_slot_h(st, (unsigned)b->reg);
+                int tid = (int)(h & 0xfffff), sid = bound_sampler(st, b, h);
                 vkt_image *im;
                 o->imageView = tex_view_m(tid, b, &o->imageLayout, &im);
                 o->sampler = samp_get_m(sid);
@@ -1246,11 +1269,15 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
            P.hd && S->ds.dt, P.hd && S->ds.dw, (int)S->ds.df, P.hs && S->ds.st, (int)S->poly.cull, (int)S->poly.front, vp.x, vp.y, vp.width, vp.height, sc.offset.x, sc.offset.y, sc.extent.width, sc.extent.height, b);
         for (int s = 0; s < 5; s++) if (sh[s]) for (int i = 0; i < sh[s]->nb; i++) {
             const vks_bind *bb = &sh[s]->b[i];
-            if (bb->kind == VKB_TEX || bb->kind == VKB_TBUF || bb->kind == VKB_IMG) { uint64_t h = bb->kind == VKB_IMG ? S->img[s][bb->reg] : tex_slot_h(s, (unsigned)bb->reg); vkt_reg r; int tid = (int)(h & 0xfffff);
+            if (bb->kind == VKB_TEX || bb->kind == VKB_TEX_UBO || bb->kind == VKB_TBUF || bb->kind == VKB_IMG) {
+                uint64_t h = bb->kind == VKB_TEX_UBO ? ubo_handle(s, bb->reg, bb->c0_off) :
+                             bb->kind == VKB_IMG ? S->img[s][bb->reg] : tex_slot_h(s, (unsigned)bb->reg);
+                vkt_reg r; int tid = (int)(h & 0xfffff), sid = bound_sampler(s, bb, h);
                 int ok = tid > 0 && vkt_reg_copy(tid, &r); vkt_image *im = ok ? vkt_by_serial(r.t.serial) : NULL;
-                samp_par sp = {0}; int sok = vkt_samp_copy((int)((h >> 20) & 0xfff), &sp);
+                samp_par sp = {0}; int sok = vkt_samp_copy(sid, &sp);
                 if (sok) PD("    sampler min%d mag%d wrap%d,%d,%d lod %g..%g bias %g aniso %g cmp %d/%d red %d", sp.minf, sp.magf, sp.ws, sp.wt, sp.wr, sp.lod_min, sp.lod_max, sp.lod_bias, sp.aniso, sp.cmp_mode, sp.cmp_func, sp.reduction);
-                PD("  st%d b%u %s slot%d tid=%d sid=%d %s ser%llu fmt%#x %ux%ux%u tgt%d lv%u view%d/%d %s", s, bb->binding, bb->kind == VKB_TEX ? "tex" : bb->kind == VKB_TBUF ? "tbuf" : "img", bb->reg, tid, (int)((h >> 20) & 0xfff),
+                PD("  st%d b%u %s slot%d tid=%d sid=%d %s ser%llu fmt%#x %ux%ux%u tgt%d lv%u view%d/%d %s", s, bb->binding,
+                   bb->kind == VKB_TEX_UBO ? "tex_ubo" : bb->kind == VKB_TEX ? "tex" : bb->kind == VKB_TBUF ? "tbuf" : "img", bb->reg, tid, sid,
                    ok ? "" : "(none)", ok ? (unsigned long long)r.t.serial : 0ull, ok ? r.t.d.format : 0, ok ? r.t.d.width : 0, ok ? r.t.d.height : 0, ok ? r.t.d.depth : 0, ok ? r.t.d.target : 0, ok ? r.t.d.levels : 0,
                    (int)bb->vtype, ok && r.has_view ? (int)r.v.target : -1, im ? (im->cls == VKT_STORAGE ? "storage" : "gpu") : "-");
                 if (ok) PD("    storage pool %p +%#llx mem %p flags %#x layout %d size %#llx image %p", (const void *)r.t.pool, (unsigned long long)r.t.off, (const void *)r.t.mem, r.t.d.flags, r.t.has_layout, (unsigned long long)r.t.L.size, (void *)im); }

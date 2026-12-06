@@ -44,9 +44,9 @@ Why:
 | Opening movie | plays (NVDEC/VIC frames into the NVN texture) |
 | Title screen | reached after about 3 minutes, 393 draws a frame |
 | Texture quality | title logo and player-count textures verified with Tegra X1 GOB order |
-| Title backdrop | black on Vulkan, animated sky and balloons on OpenGL (port notes bug 39) |
+| Title backdrop | animated sky, balloons and characters render on Vulkan (port notes bug 39) |
 | Input past the title | posted Q+E (L+R) advances to player count in background mode |
-| Menus, boards, minigames | Mario Party's Offline Data menu reached; board entry and minigames still need checking |
+| Menus, boards, minigames | Offline Data and first-turn Roll 'em Raceway dice roll reached; cold board entry and minigames still need checking |
 | Vulkan window screenshots | five 1280×720 pairs matched byte for byte; resizing produced a 984×661 letterboxed window PNG |
 | Window closing at the end of a test | baseline and both updated builds exited with code 0 on `WM_CLOSE` |
 | AMD (owner's Legion Go) | not tried yet |
@@ -77,24 +77,22 @@ Upstream runtime files changed since 0.4.1 are small safety fixes only (`gpu.c`,
 | 6 | Movie frozen after 4 decode jobs; subtitles kept going | a sync from `nvnSyncInitializeFromNvRmSyncNVX` was left unfenced, so `nvnSyncWait` on it timed out forever | made signaled (`fenced=1, fence=0`); the runtime runs NVDEC/VIC jobs at submit, so the work is already done |
 | 7 | Striped text, logo and menu textures | Vulkan inherited Switch 2's in-GOB byte order for Switch 1 surfaces. Offset bits 5 and 6 were exchanged, rearranging 16-byte runs inside each 512-byte GOB | initialize NVN texture I/O using the runtime's existing GOB selection, shared with OpenGL and VIC |
 | 8 | `NXRT_VK_SHOT_WINDOW=1` wrote only the source PNG | the producer waited for swapchain readback before enqueueing the present it needed | carry the window screenshot path with the queued present and read back its scaled swapchain image on the present thread |
+| 9 | Black title and Offline Data backdrops | replay left sampled-image bindings empty when reflection specified a handle in a uniform buffer | read scalar texture and sampler handles from the bound uniform ranges and resolve them through the existing descriptor path |
 
 ## 6. Next steps (in order)
 
-1. **Title backdrop.** Compare the warm-cache title passes with OpenGL and find the first target that loses the 3D
-   backdrop. The foreground logo and prompt render, and replay reports zero missing shaders around the capture.
-2. **Menus and a board.** The playtest route is in `docs/JAMBOREE_PORT.md` (section 7 and the `-Keys` example near
-   the top). Expect more missing NVN entries (log: `unknown name`, `NVN stub called`) and unreplayed bindings (log:
-   `[RED] ... not replayed`): `tex_ubo` bindings and 32-element array bindings already show up at startup. The
-   background replay showed a black frame with the skip prompt after player count, then reached Offline Data around
-   99 seconds. Trace that transition against OpenGL and use an isolated save for board entry.
-3. **Movie pacing.** Check the 60 FPS opening movie's duration and audio sync
+1. **Boards and minigames.** Compare a warm Roll 'em Raceway resume with the first-entry shader translation captured
+   in bug 40. Roughly 16 draws per frame still skip for missing targets after the initial shaders are ready. Trace
+   those draws and check a minigame in an isolated replay. A 32-element binding and cube-view mismatch warnings
+   also remain open.
+2. **Movie pacing.** Check the 60 FPS opening movie's duration and audio sync
    against the OpenGL build. The empty NvRmSync from `nvnSyncGetNvRmSyncNVX` means nothing paces the decoder on the GPU
    side.
-4. **AMD test** on the owner's Legion Go (Radeon 780M). Same build; it has Lenovo's driver 25.10.20.
-5. **Shaders at setup instead of while playing.** All shader binaries are in the game's files; translate them during
+3. **AMD test** on the owner's Legion Go (Radeon 780M). Same build; it has Lenovo's driver 25.10.20.
+4. **Shaders at setup instead of while playing.** All shader binaries are in the game's files; translate them during
    `OpenJamboree.exe prepare`, ship a filled cache, and keep the live translator only as a fallback. Removes the skipped
    draws and the 0.5-3 s pop-in.
-6. **Ship it.** Bundle .NET 10 (or a self-contained `dmsh_xlate`), SPIRV-Tools, and build `libnvn.a` in
+5. **Ship it.** Bundle .NET 10 (or a self-contained `dmsh_xlate`), SPIRV-Tools, and build `libnvn.a` in
    `launcher/make_release.ps1`; a `renderer` choice in the start screen settings; `renderer=vulkan` as the default once
    it matches OpenGL. README, release notes and NOTICE then.
 

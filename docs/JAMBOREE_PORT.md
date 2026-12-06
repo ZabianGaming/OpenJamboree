@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title logo and menu textures render correctly. Posted Q+E advances from the title, and a background run reached Mario Party's Offline Data menu. The title backdrop is still black. See bugs 36–39 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. The Roll 'em Raceway resume reached a first-turn dice roll after live shader translation. See bugs 36–40 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -804,13 +804,25 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   window, using standard bilinear presentation. Resizing the off-screen window produced a 984×661 window capture
   paired with its 1280×720 source.
 
-### Bug 39: Vulkan title screen has a black backdrop (open)
+### Bug 39: Vulkan title and Offline Data screens have black backdrops (fixed)
 
 - Evidence: on the same Windows PC, a background OpenGL run shows the animated sky and balloons behind the title logo.
   The Vulkan source and window captures show the corrected logo and button prompt over black. Vulkan replay around
   the capture reports one skipped draw per frame, with zero skips attributed to missing shaders, pipelines or targets.
-- Cause still open. Startup logs report unreplayed `tex_ubo` and 32-element array bindings. Compare the title render
-  targets pass by pass to determine whether those bindings affect the backdrop.
+- The title readbacks showed sparse color in the 1152×648 scene target and an all-black target after composition.
+  The composition shaders' reflection supplied scalar `tex_ubo` and `samp_ubo` bindings, which were left empty.
+- Replay now reads reflected handles from their bound uniform-buffer slots and byte offsets, checking the range before
+  each read. It resolves the texture and sampler through the usual descriptor path and rebuilds sets whose handles can
+  change in place. The animated title and Offline Data backdrops returned on the same RTX 4060 Ti. Array bindings and
+  cube-view mismatch warnings remain open.
+
+### Bug 40: Vulkan Raceway shows its HUD over black during first-entry shader translation (open)
+
+- In a background resume with the board's shader cache cold, the Roll 'em Raceway archive opened at 78 seconds.
+  At 87 seconds the board showed the turn HUD over black while replay was still skipping hundreds of draws per frame.
+  Live shader translation published the board shaders and the 116-second capture showed the course, kart, dice and HUD.
+- Missing-shader skips had stopped accumulating by the later capture. Replay still skipped roughly 16 draws per
+  frame for missing targets. Compare a warm resume and trace those draws to assess the remaining rendering gaps.
 
 ## 3. Features added
 
@@ -1056,6 +1068,12 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
   replay showed a black picture with the skip prompt, then reached Mario Party's Offline Data menu around 99 seconds.
   Baseline and both rebuilt test processes closed normally. OpenGL also reached player count and exited with code 0,
   and its title capture confirmed the missing Vulkan backdrop. See bugs 36–39.
+- 2026-12-06, background Vulkan bindless follow-up on RTX 4060 Ti: the title sky, balloons and characters rendered.
+  The replay reached Mario Party's Offline Data menu with the blurred scenery behind the selection panel. All four
+  1280×720 source/window capture pairs matched byte for byte and the process exited normally.
+- 2026-12-06, background Vulkan board resume on RTX 4060 Ti: the copied checkpoint entered Roll 'em Raceway.
+  The first CPU turn showed the HUD while shaders translated. A later CPU dice roll showed the track and kart.
+  See bug 40.
 Everything seen in manual and scripted play goes here first, fixed or not, so nothing gets lost.
 
 | Date | Where | What | State |
@@ -1155,8 +1173,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): trace the black title backdrop (bug 39), check the route onto a board, compare
-  movie timing against OpenGL, test the Legion Go (AMD), and translate shaders at setup.
+- Native renderer (`feat/vulkan-nvn`): compare warm and cold board resumes and trace missing render targets (bug 40).
+  Check minigames, descriptor arrays and cube-view mismatches, compare movie timing against OpenGL, test the Legion Go
+  (AMD), and translate shaders at setup.
 
 0. AMD: the mapped readback (1.0.4) still crashed on both cards. A log from a build with fix 2 (persistently mapped
    compute staging, bug 34) from game713 (RX 9070) or pretoleane (RX 7800 XT), issues #32/#47. If it still crashes,
@@ -1194,6 +1213,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
     turn and in an active minigame (F8 cycles 1x, 2x, 4x; `SWR_SPEED` in section 4 starts at a speed).
 
 ## 9. Board coverage
+
+Experimental Vulkan coverage is one Roll 'em Raceway resume from a copied save. The first-turn HUD and later CPU
+dice roll were reached. The cold-entry rendering gap and missing-target skips are tracked as bug 40.
 
 Background Party Rules smoke tests on Switch 1 v1.1.0 with an isolated save. The first pass checked board entry,
 intro dialogue, the turn HUD, spaces and movement. Full parties and later board events remain open.

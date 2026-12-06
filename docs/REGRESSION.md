@@ -40,7 +40,8 @@ The runtime prints the version `0.4.1` in the first line of every game log. A bu
 
 For changes to the experimental Windows Vulkan renderer, build `libnvn.a` and the runtime using
 `docs/PLAN_NATIVE_GPU.md`. In a background run on the Switch 1 build, confirm that the log selects `Tegra X1` GOB
-order, Q+E advances past the title, and the title logo and player-count text have smooth edges. With
+order, Q+E advances past the title, and the title logo and player-count text have smooth edges. Check for the animated
+sky and balloons behind the title logo and the blurred scene behind the Offline Data menu. With
 `NXRT_VK_SHOT_WINDOW=1`, check that a requested present produces both the source PNG and the matching `.window.png`.
 Confirm the background runner reports that the test closed with exit code 0.
 

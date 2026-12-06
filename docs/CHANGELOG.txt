@@ -3,6 +3,7 @@ OpenJamboree (unreleased)
 - Developers: the experimental Vulkan renderer plays the opening movie and reaches the player-count menu. Switch 1
   textures now use the correct byte order, clearing the stripes in the title logo and menu text.
 - Vulkan diagnostics: `NXRT_VK_SHOT_WINDOW=1` captures the scaled window image for the same frame as the source PNG.
+- Vulkan renders the animated title and Offline Data backdrops by resolving textures stored in shader uniform buffers.
 
 OpenJamboree 1.0.5 (2026-12-06) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 

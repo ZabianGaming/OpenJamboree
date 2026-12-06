@@ -10,15 +10,15 @@ extern "C" {
 #endif
 
 enum { VKS_VS = 0, VKS_FS = 1, VKS_GS = 2, VKS_TCS = 3, VKS_TES = 4, VKS_CS = 5 };   // NVNshaderStage
-enum { VKB_SUPPORT = 1, VKB_CBUF, VKB_C1, VKB_DRV, VKB_SBUF, VKB_TEX, VKB_TBUF, VKB_IMG, VKB_UBOP, VKB_SBUF_UBO, VKB_UNKNOWN };
-enum { VKB_SAMP_NONE = 0, VKB_SAMP_TEX, VKB_SAMP_SLOT, VKB_SAMP_ID };   // where a combined image sampler's sampler comes from
+enum { VKB_SUPPORT = 1, VKB_CBUF, VKB_C1, VKB_DRV, VKB_SBUF, VKB_TEX, VKB_TBUF, VKB_IMG, VKB_UBOP, VKB_SBUF_UBO, VKB_UNKNOWN, VKB_TEX_UBO };
+enum { VKB_SAMP_NONE = 0, VKB_SAMP_TEX, VKB_SAMP_SLOT, VKB_SAMP_ID, VKB_SAMP_UBO };
 enum { VKS_CT_FLOAT = 0, VKS_CT_UINT, VKS_CT_INT };
 
 typedef struct {
     uint32_t binding, count; VkDescriptorType type;
     uint8_t kind, samp_kind, rw, bank;
     int16_t reg, samp_reg;     // NVN slot (uniform / storage / texture / image), sampler slot or ID
-    uint16_t c0_off;           // storage buffers: the c0 byte of their address (nxs_refl.py c0_offset)
+    uint16_t c0_off, samp_off; // byte offsets of reflected pointers or handles inside a uniform buffer
     // the image the shader declares (SPIR-V OpTypeImage): view type, sampled type, depth comparison, multisample
     VkImageViewType vtype; uint8_t ct, depth, ms, dim;
     uint8_t dref, plain;   // the shader samples it with a depth comparison (OpImage*Dref*), and without one
