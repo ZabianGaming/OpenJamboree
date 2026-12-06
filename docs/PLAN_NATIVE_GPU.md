@@ -172,9 +172,10 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
 
 ### 6.2 Iteration order
 
-1. **Finish the Raceway investigation.** Identify the loading jobs behind the first wait and sample where
-   the game thread spends CPU time in the later pause. Test targeted changes against the 286 ms diagnostics-off
-   warm reference (port notes, bug 49).
+1. **Finish the Raceway investigation.** Focused traces identified the recurring thread that releases the
+   early wait and found later work in game CPU code and Vulkan texture staging. Follow the worker back to its
+   loading work and narrow the game CPU hotspots. Compare targeted changes with repeatable diagnostics-off
+   runs and verify another board and Minigame Bay (port notes, bugs 49–50).
 2. **Broaden scene coverage.** Match Vulkan and OpenGL at the same gameplay landmarks, investigate the
    Raceway crowd and the descriptor-array and cube-view warnings, and check movie pacing before the full
    party and minigame sweep.
@@ -194,6 +195,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | Date | Rough progress | Verified this iteration | Remaining focus |
 | --- | ---: | --- | --- |
 | 2026-12-06 | ~35% (35/100) | Baseline from the isolated NVIDIA build, first-turn Raceway, Lumber Tumble results and repeatable warm loading measurements. See [port notes, bugs 36–49](JAMBOREE_PORT.md#bug-36-native-renderer-renderervulkan-bring-up). | Follow the two Raceway pauses, then broaden gameplay and GPU coverage. |
+| 2026-12-06 | ~35% (35/100) | Repeated Raceway traces identified the main wakeup source and game CPU hotspots. Removed a texture scan that the default Vulkan settings cannot use. | Identify the worker's loading work and verify improvements to the visible pauses across scenes. |
 
 ## 7. Setting up (Windows)
 

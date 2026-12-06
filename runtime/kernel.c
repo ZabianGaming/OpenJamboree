@@ -10,6 +10,14 @@ u64 g_title_id = 0x0100000000001000ull;
 u64 g_sysres_size;
 int g_exiting;
 static u64 g_next_tid = 0x50;
+static KThread* g_main;
+static const char* g_focus_path;
+static u64 g_focus_ns;            /* published on the first matching RomFS read */
+
+typedef struct GuestLoadWait {
+  u64 elapsed, waiter_lr, waker_id, waker_entry, waker_lr;
+} GuestLoadWait;
+static __thread GuestLoadWait* g_focus_wait;
 
 #define R_TIMEOUT     0xEA01
 #define R_CANCELLED   0xEC01
@@ -65,7 +73,17 @@ static void waiter_add(KObj* o, KThread* t){
 static void waiter_del(KObj* o, KThread* t){
   for(int i=0;i<o->nwait;i++) if(o->waiters[i]==t){ o->waiters[i]=o->waiters[--o->nwait]; return; } }
 
-static void wake(KThread* t, int result){ t->woken=1; t->wait_result=result; pc_signal(&t->cv); }
+static void wake(KThread* t, int result){
+  if(t->load_wait && !t->woken){
+    KThread* from=kthread_cur();
+    if(from){
+      t->load_wait->waker_id=from->id;
+      t->load_wait->waker_entry=from->entry;
+      t->load_wait->waker_lr=from->cpu.x[30];
+    }
+  }
+  t->woken=1; t->wait_result=result; pc_signal(&t->cv);
+}
 
 static void kobj_signal_nl(KObj* o){ for(int i=0;i<o->nwait;i++) wake(o->waiters[i],0); }
 
@@ -79,7 +97,7 @@ struct TimedWait {
 static TimedWait* timed_waits;
 
 /* Call with the lock held. A zero deadline means an infinite wait. */
-static int sleep_until_nl(KThread* t, u64 end){
+static int wait_for_wake_nl(KThread* t, u64 end){
   if(!end){
     while(!t->woken) pc_wait(&t->cv,&g_klock,-1);
     return 1;
@@ -97,6 +115,18 @@ static int sleep_until_nl(KThread* t, u64 end){
   *wait.link=wait.next;
   if(wait.next) wait.next->link=wait.link;
   return t->woken;
+}
+
+static int sleep_until_nl(KThread* t, u64 end){
+  if(!g_focus_wait) return wait_for_wake_nl(t,end);
+  u64 start=plat_ns();
+  GuestLoadWait note={0}; note.waiter_lr=t->cpu.x[30];
+  t->load_wait=&note;
+  int woke=wait_for_wake_nl(t,end);
+  t->load_wait=NULL;
+  note.elapsed=plat_ns()-start;
+  if(note.elapsed>g_focus_wait->elapsed) *g_focus_wait=note;
+  return woke;
 }
 
 static int sleep_nl(KThread* t, i64 timeout){
@@ -183,6 +213,19 @@ void kernel_init(void){
   pm_init(&g_klock);
   const char* timing=getenv("SWR_GUEST_TIMING");
   g_guest_timing=timing && atoi(timing);
+  g_focus_path=getenv("SWR_GUEST_FOCUS");
+  if(g_focus_path && !*g_focus_path) g_focus_path=NULL;
+}
+
+void guest_focus_file(const char* path){
+  if(!g_focus_path || !strstr(path,g_focus_path)) return;
+  u64 anchor=plat_ns(), before=0;
+  if(!__atomic_compare_exchange_n(&g_focus_ns,&before,anchor,0,__ATOMIC_RELEASE,__ATOMIC_RELAXED)) return;
+  LOG("guest focus: first read of %s\n",path);
+  if(!g_main) return;
+  host_lock();
+  plat_sample_load(__atomic_load_n(&g_main->host,__ATOMIC_ACQUIRE),anchor);
+  host_unlock();
 }
 
 /* Only the current guest thread writes its sample. Nested host calls are charged to the outer call. */
@@ -227,8 +270,6 @@ void guest_timing_present(void){
 }
 
 /* main thread: stack size from npdm, x0=0, x1=own handle */
-static KThread* g_main;
-
 void kernel_run_main(u64 entry, u64 stack_size, int prio, int core){
   stack_size=(stack_size+0xFFF)&~0xFFFull;
   u64 st=mem_find_free(STACK_BASE,STACK_BASE+STACK_SIZE,stack_size+0x2000,0x1000)+0x1000;
@@ -977,8 +1018,19 @@ void swr_svc(CPU* c, u32 imm){
   u64 a0=c->x[0],a1=c->x[1],a2=c->x[2];
   u64 a3=c->x[3];
   u64 start=g_guest_timing ? guest_timing_begin() : 0;
+  GuestLoadWait note={0};
+  u64 focus=g_focus_path && c->thread==g_main && guest_svc_kind(imm)==GT_WAIT ?
+    __atomic_load_n(&g_focus_ns,__ATOMIC_ACQUIRE) : 0;
+  int trace=focus && plat_ns()-focus<3000000000ull && !g_focus_wait;
+  if(trace) g_focus_wait=&note;
   swr_svc_(c,imm);
   if(start) guest_timing_end(start,guest_svc_kind(imm),NULL,imm);
+  if(trace){
+    g_focus_wait=NULL;
+    if(note.elapsed>=1000000ull) LOG("guest focus wait: SVC %#x at %#llx, %.2f ms, result %#x, waker thread %llu entry %#llx LR %#llx\n",
+      imm,(unsigned long long)note.waiter_lr,note.elapsed/1e6,(u32)c->x[0],(unsigned long long)note.waker_id,
+      (unsigned long long)note.waker_entry,(unsigned long long)note.waker_lr);
+  }
   { KThread* t=kthread_cur(); if(t){ u32 k=t->svc_hist_n;
       if(k && t->svc_hist[(k-1)%24].imm==imm && t->svc_hist[(k-1)%24].lr==c->x[30]) t->svc_hist[(k-1)%24].n++;
       else { typeof(&t->svc_hist[0]) h=&t->svc_hist[k%24]; h->imm=imm; h->lr=c->x[30]; h->a[0]=a0; h->a[1]=a1; h->a[2]=a2; h->a[3]=a3; h->n=1; t->svc_hist_n=k+1;

@@ -180,6 +180,7 @@ struct KThread {
   u64 sleep_lr, sleep_n, sleep_x[31];   /* for threads.txt: catches SleepThread polling loops */
   struct { u32 imm, res, n, h0; u64 lr, a[4]; } svc_hist[24]; u32 svc_hist_n;   /* threads.txt: this thread's last SVCs */
   void* host;                  /* host thread handle: the stall dump samples where it runs */
+  struct GuestLoadWait* load_wait; /* active diagnostic record, protected by g_klock */
 };
 
 typedef struct KShmem { KObj o; u64 size; u8* host; u64 gaddr; u32 perm; } KShmem;
@@ -209,6 +210,8 @@ extern int g_guest_timing;
 u64    guest_timing_begin(void);
 void   guest_timing_end(u64 start, GuestTimingKind kind, const char* nvn_name, u32 svc);
 void   guest_timing_present(void);
+void   guest_focus_file(const char* path);
+void   plat_sample_load(void* thread, u64 anchor);
 extern PMutex g_klock;
 extern u64 g_title_id;
 /* Switch 2 titles (04...) are still being brought up: their one-off log lines get a much higher cap, so one run shows

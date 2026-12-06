@@ -94,6 +94,11 @@ For guest timing, rerun the warmed route with `SWR_GUEST_TIMING=1`. After the co
 compare `guest timing:` to the renderer's slow-frame log at the same time. Keep CPU time separate
 from NVN and syscall elapsed time. Repeat with guest timing disabled and confirm the diagnostic is quiet.
 
+For a focused board-load trace, set `SWR_GUEST_FOCUS` to the board archive path as well. Check the log for
+one first-read marker and matching main-thread wait records. On Windows, verify that `load-samples.tsv`
+contains module offsets within the 0.8 to 2.3 second sampling window. Check that a separate run with
+the focus setting unset emits neither the marker nor the sample file.
+
 ## Level 1: unit tests
 
 ```sh

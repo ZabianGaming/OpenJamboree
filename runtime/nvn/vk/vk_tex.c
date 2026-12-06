@@ -265,8 +265,8 @@ static vkt_image *image_create_(const tex_t *t, int cls, int no_bc1) {
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, cf, type, fi->vk, {im->w, im->h, im->depth}, im->levels, im->layers, im->samples,
                             VK_IMAGE_TILING_OPTIMAL, u, VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED};
     vkt_sparse *sp = sparse_want(t, fi, type, u, cf, im->levels, im->layers);
-    im->opaque = 1;
     { static int on = -1; if (on < 0) on = vkc_int("bc1_opaque", 0);   // off: with the prefetch on, some streamed textures (MKW's trackside banners) showed noise or black (docs/HANDOFF NEWEST)
+      im->opaque = on;   // only check staged BC3 alpha when texture creation can use the BC1 hint
       if (on && !no_bc1 && !sp && fi->conv == VKF_ASTC_BC7 && bc1_of(fi->vk) != fi->vk && opaque_hint(t)) {
           fi = bc1_info(fi); im->fi = fi; im->bc1 = 1; ci.format = fi->vk; atomic_fetch_add(&s_bc1_images, 1); } }
     if (sp) { ci.flags |= VK_IMAGE_CREATE_SPARSE_BINDING_BIT | VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT | (g_vk.has.sparse_aliased ? VK_IMAGE_CREATE_SPARSE_ALIASED_BIT : 0); ci.usage = im->usage = u; sp->gpu = !(fi->flags & VKF_COMPRESSED) && !t->has_layout; im->sp = sp; im->rest = VK_IMAGE_LAYOUT_GENERAL; }

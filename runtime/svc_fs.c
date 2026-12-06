@@ -196,6 +196,7 @@ int romfs_read(u64 off, void* dst, u64 size){
     { extern void vp9_note_file(const char* path); vp9_note_file(f->path); }
 #endif
     if(!f->logged){ f->logged=1; LOG("romfs: %s (%.1f KB)\n",f->path+g_romdir_len,(double)f->size/1024.0);
+      guest_focus_file(f->path+g_romdir_len);
       /* SWR_TRACE_ON_FILE=<part of a romfs path>[@ms]: take an F5 trace that long after the file is first read (a
          screen that is hard to reach on time by hand, e.g. the minigame select music SM_BGM_BD00_MGSEL_ROLL@1500) */
       { static const char* e=(const char*)1; if(e==(const char*)1) e=getenv("SWR_TRACE_ON_FILE");

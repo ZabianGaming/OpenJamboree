@@ -340,6 +340,15 @@ inside those calls. Nested calls are charged to the outer call. Other threads ca
 so use these totals to follow the presenting thread and compare the same route with diagnostics off for
 end-to-end measurements.
 
+For a closer look at board entry, set `SWR_GUEST_FOCUS` to a path substring such as
+`/Archive/bd~bd04.nx.bea` and replay from an extracted RomFS. The first matching file read opens a
+three-second window. `guest focus wait:` reports the longest actual kernel wait of at least 1 ms from
+each traced main-thread call, its caller and the thread that woke it, when available. The result is the
+return value of the whole call. A zero waker ID indicates a timeout or a wake without a guest thread.
+On Windows the same trigger writes `load-samples.tsv` beside the executable. It samples the main
+thread from 0.8 to 2.3 seconds after the file read. Join samples to the slow frame by time and symbolize
+the module-relative offsets with the binaries from that replay. Use diagnostics-off runs for player timings.
+
 ## 5. Reading an F5 trace
 
 Background F5 traces retain the draw log, shader files and constant-buffer data. Image dumps

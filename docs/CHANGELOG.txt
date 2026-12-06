@@ -1,5 +1,7 @@
 OpenJamboree (unreleased)
 
+- Developers can trace which threads wake the game during board loading and sample where the main thread spends the later pause.
+- Vulkan skips an unused texture transparency scan with the default texture settings.
 - The Vulkan roadmap now tracks verified milestones and defines what must pass before the default renderer changes.
 - Developers can trace the presenting game thread's CPU time and waits during long gaps between Vulkan frames.
 - Windows playtest builds and background runs now default to the current branch's own game folder.

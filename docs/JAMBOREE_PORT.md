@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. The loader now keeps the Vulkan memory-pool list ordered during board entry. See bugs 36–49 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. The loader now keeps the Vulkan memory-pool list ordered during board entry. See bugs 36–50 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -958,15 +958,33 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   the timed calls, so there is also CPU work to investigate outside those calls.
 - The same build with diagnostics off made it to turn one and recorded a 286 ms longest present gap
   over the first 20 seconds after archive open. Use this control for the visible pause.
-- The new trace identifies the main thread's activity during both pauses. The loading jobs behind its
-  early waits and the code behind the remaining CPU time still need tracing.
+- Two focused follow-up traces identified the same guest worker as the main source of early wakeups.
+  It released 25 and 27 condition waits of at least 1 ms, accounting for 124 and 134 ms, respectively.
+  The late pause used a different worker for the observed address waits. The exact jobs running on those
+  workers still need tracing.
+- Samples during the later pause repeatedly landed in recompiled game code and its vector-instruction
+  helpers, in Windows, and in Vulkan texture staging (bug 50). Samples include blocked threads, so
+  use the independent CPU timer to estimate active work.
+
+### Bug 50: default Vulkan texture uploads still scan for optional BC1 hints (fixed)
+
+- The optional BC1 path uses alpha checks to decide whether an opaque texture can use a smaller format.
+  In both focused Raceway runs, the default BC3 path still spent time in the same opacity scan with BC1 off.
+- Texture creation now enables those upload scans only when the BC1 option uses them. A fixture verified
+  byte-identical BC3 staging with the option on and off, including transparent blocks, and verified that
+  the optional BC1 path still flags a transparent block for fallback.
+- With diagnostics off and identical cache seeds, one matched Raceway pair measured a 291 ms longest
+  present gap in the 20 seconds after archive open before the change and 268 ms after it. The updated
+  build rendered the first-turn sequence. Repeat the timing and check additional scenes before
+  treating the full 23 ms difference as a reliable speedup.
 
 ## 3. Features added
 
 - The Windows playtest builder and background runner select the current branch's dedicated install.
   Existing test folders can still be selected explicitly for isolated runs.
 - Optional load diagnostics report slow RomFS reads and pool setup, Vulkan work outside command replay,
-  and the presenting thread's CPU time, waits and calls during long gaps.
+  and the presenting thread's CPU time, waits and calls during long gaps. The focused trace records
+  wakeup sources and samples the main thread around an archive load.
 
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
   - Log header (`main.c` `log_header`): `system:` Windows build (and Wine), CPU, threads and RAM; `build:` the
@@ -1087,6 +1105,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 | --- | --- |
 | `SWR_LOAD_TIMING=1` | records slow RomFS reads and lock waits (25 ms), NVN pool initialization (5 ms), and Vulkan work outside replay on slow frames |
 | `SWR_GUEST_TIMING=1` | records CPU usage and time in NVN and guest syscalls between the same thread's presents (50 ms or longer) |
+| `SWR_GUEST_FOCUS=<RomFS path substring>` | traces main-thread waits after the first matching extracted RomFS read and samples the main thread on Windows |
 | `SWR_DRAW_SYNC=1` (with `SWR_NO_GLQ=1`) | `glFinish` after every draw, logs each draw and the slow ones |
 | `SWR_TEST_UI_DUMP=1` | 1.5 s after the F1 settings menu opens, saves the whole window as drawn to `captures/settings_window.ppm` |
 | `SWR_TEST_FPS_DUMP=1` | with the FPS counter on, saves the window's top-left corner as drawn to `captures/fps_overlay.ppm`, rewritten each time the counter updates (a desktop capture of the background GL window is black) |
@@ -1246,6 +1265,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-06 | Warm Vulkan Raceway, focused trace and texture staging (RTX 4060 Ti, background) | Two traced runs identified repeat wakeup sources and later game CPU and texture hotspots. One matched diagnostics-off pair measured 291 ms before and 268 ms after. The updated build drew the first-turn sequence and still showed the known black crowd silhouettes. | texture scan fixed (bug 50); repeat timing and investigate the remaining pauses and crowd |
 | 2026-12-06 | Warm Vulkan Raceway, guest timing (RTX 4060 Ti, background) | Both timed replays found about 150 ms of waits just after archive open and a CPU-heavy pause a moment later. The diagnostic-off replay showed the first-turn HUD and player prompt, with a longest entry gap of 286 ms. | two pause sources narrowed down (bug 49) |
 | 2026-12-06 | Warm Vulkan Raceway entry (RTX 4060 Ti, background) | Same route and cache seeds in the controls and updated build. Pool changes fell from about 31 ms to 3 ms on the early entry frame. The course drew through the first-turn sequence. Some black crowd silhouettes appeared in both captures. The longest pause remained about 0.3 s. The updated build also opened the board and exited cleanly with diagnostics off. | ordered registration verified (bug 48); larger pause and crowd rendering still open |
 | 2026-12-03 | Release 1.0.3 (background) | Built from a fresh clone of `main` at a300468 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 16 minutes, wrote `recompdata/setup.log`, and the marker says release `1.0.3`, game 1.1.0. The game booted into the intro movie in background mode, with the new log header (`build: OpenJamboree 1.0.3, game 1.1.0 (code 3d58c3215ca0e8e8)`) and no driver messages. GitHub's `digest` for the uploaded zip matched its local SHA-256 (4778272225b8...), and `OpenJamboree update` from that install reported "You have the latest version (1.0.3)". | works |
@@ -1346,8 +1366,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
-- Native renderer (`feat/vulkan-nvn`): trace which loading jobs release the early warm Raceway waits, and
-  sample CPU work outside the timed calls during the later pause. Keep ASTC preload optional while
+- Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
+  main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.
+  Keep ASTC preload optional while
   comparing under repeatable I/O load. Extend prewarming checks
   to more scenes and investigate finding shader records at setup.
   Expand Vulkan minigame coverage, check descriptor arrays and cube-view mismatches, compare movie timing against
