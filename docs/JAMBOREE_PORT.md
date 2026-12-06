@@ -748,6 +748,27 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   launcher's shared keys, replaced by per-game keys in 1.0.3 (#35). The RX 9070 XT review is the same crash as issue
   #32 (bug 34): AMD remains untested.
 
+### Bug 36: native renderer (renderer=vulkan) bring-up
+
+The goal is to replace the OpenGL GPU emulation with the game's NVN calls drawn directly by Vulkan (no command
+decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Recomp repository has this renderer
+(`runtime/nvn`, `tools/nxshader`); the 0.4.1 release package this port started from left both out.
+- Imported (2026-12-06, branch `feat/vulkan-nvn`): `runtime/nvn`, `tools/nxshader`, `tools/build_nvn.py` and
+  `tools/s2r_paths.py` from upstream 63e385b. The path helpers look in `deps/` first. Local tools in
+  `deps/external`: Vulkan-Headers 1.4.345 (from upstream's Eden deps), glslang 16.6.0 (KhronosGroup release),
+  SPIRV-Tools 2026.4 (conda-forge, sha256 933e40fe...). The translator needs the .NET 10 runtime.
+- Fixes so far: `build_nvn.py` quoted the object list for `ar` (paths with spaces); `nxs_live.py` checked that the game
+  was still running with `os.kill(pid, 0)`, which on Windows sends CTRL_C_EVENT and raised, so the translator quit
+  right after "ready" and nothing was translated: it uses `OpenProcess`/`GetExitCodeProcess` now.
+- First runs (background, RTX 4060 Ti, `renderer=vulkan`): the game takes the NVN path ("NVN taken over ... 746
+  entries"), Vulkan 1.4 comes up and presents at a steady 60 per second. 89 shaders translated (0 failed, about 3 s
+  per batch of 48) and 228 draws a frame reach Vulkan. It stops at the opening movie: the "-/+ Skip" prompt is drawn
+  (its text looks blocky) but the movie stays black and the game doesn't move on, and Enter (+) doesn't skip it. The
+  log has no `video:` line, so the movie decoder (NVDEC/VIC) isn't running in this mode; upstream's glue stubs
+  `vdec_playing()`. The test window also doesn't close by itself at the end.
+- Census (OpenGL, 80 s intro to the Raceway): 537 NVN functions looked up, 200 called; busiest per frame are uniform
+  buffer binds (1000), buffer addresses (528), buffer maps (352), command list calls (345), texture handles (277).
+
 ## 3. Features added
 
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
@@ -1083,6 +1104,11 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
+
+- Native renderer (bug 36, branch `feat/vulkan-nvn`): get the opening movie decoding in `renderer=vulkan` (NVDEC/VIC
+  frames into a Vulkan image) so the game gets past it; then the title screen, menus and a board, checking draws
+  against OpenGL; translate all shaders at setup instead of while playing; bundle or replace the .NET translator;
+  test on the Legion Go (AMD).
 
 0. AMD: the mapped readback (1.0.4) still crashed on both cards. A log from a build with fix 2 (persistently mapped
    compute staging, bug 34) from game713 (RX 9070) or pretoleane (RX 7800 XT), issues #32/#47. If it still crashes,

@@ -54,8 +54,10 @@ on nxnative (https://github.com/seedds/nxnative, MIT, (c) seedds) and pokopia-na
 astc-encoder (Apache-2.0), bc7enc_rdo (MIT or Unlicense), stb_dxt by Sean Barrett (public domain or MIT) and RenderDoc's
 renderdoc_app.h ((c) Baldur Karlsson, MIT), each with its licence text.
 
-Its shaders were translated by tools/nxshader (nxnative's translator built on Ryujinx's, MIT), which this port does
-not include since it ships without the Vulkan renderer.
+Its shaders are translated by tools/nxshader (nxnative's translator built on Ryujinx's, MIT; the prebuilt translator in
+tools/nxshader/xlate_bin carries LICENSE-Ryujinx.txt and LICENSE-nxnative.txt). Both came from the Switch2Recomp
+repository (https://github.com/SwitchRECOMP-Dev/Switch2RECOMP, AGPL v3) for the native renderer work; release builds
+don't include them yet.
 
 Eden renderer (renderer=eden): runtime/edenvk/src contains video_core, shader_recompiler and parts of common from the
 Eden Emulator Project (GPL-3.0-or-later, https://git.eden-emu.dev/eden-emu/eden), which includes code from the yuzu

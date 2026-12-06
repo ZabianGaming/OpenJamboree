@@ -69,6 +69,16 @@ for an isolated install. The script changes only the runtime and its update file
 playtest build command for source-branch builds. Use `tools/dev/build.py <output>` to build an isolated runtime without
 updating a game.
 
+### Native renderer (renderer=vulkan, in development)
+
+`runtime/nvn` (the NVN layer on Vulkan) builds into `build/nvn/libnvn.a` with `deps/python/python.exe tools/build_nvn.py`;
+`switchrecomp.py` links it when that file exists. It needs, in `deps/external`: `deps/Vulkan-Headers/include`,
+`tools/glslang/bin/glslang.exe` and `spirv-tools-build/tools/spirv-opt.exe` (see bug 36 in the port notes for the
+versions). The live shader translator (`tools/nxshader/nxs_live.py`) runs with the game and needs the .NET 10 runtime;
+set `SWR_PYTHON` to `deps/python/python.exe`. Pick the renderer with `renderer=vulkan` under `[Graphics]` in the
+game's `.ini`. `NXRT_VK_SHOT=600,1800` (present numbers) with `NXRT_VK_SHOT_DIR=<dir>` saves PNG screenshots, since
+F7 captures are OpenGL only. Release builds don't include it yet.
+
 ### OpenJamboree release package and Recomp Launcher
 
 `launcher/make_release.ps1 -Version <x.y.z>` builds `dist/OpenJamboree-v<x.y.z>-Windows-x64.zip`: the tracked and new

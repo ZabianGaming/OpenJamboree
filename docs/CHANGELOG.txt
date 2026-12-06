@@ -1,3 +1,8 @@
+OpenJamboree (unreleased)
+
+- Developers: the native Vulkan renderer from Switch2Recomp (renderer=vulkan) is imported for testing. It doesn't
+  get past the opening movie yet and isn't in release builds.
+
 OpenJamboree 1.0.5 (2026-12-06) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 - AMD graphics: the crash about 3 seconds after start was still there in 1.0.4 (issues #32, #47). Outside NVIDIA,
