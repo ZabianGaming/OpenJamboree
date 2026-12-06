@@ -530,6 +530,8 @@ public sealed class LauncherForm : Form
             new Opt("Controls", "mouse_invert", "Mouse direction", "Inverts the mouse for the right stick.", "0", new[] { ("0", "Normal"), ("1", "Inverted X"), ("2", "Inverted Y"), ("3", "Inverted X and Y") }),
             new Opt("Controls", "pad_buttons", "Button layout", "Follow the controller: Xbox A confirms on an Xbox pad. Switch positions: the right button confirms on any pad.", "0",
                     new[] { ("0", "Follow the controller"), ("1", "Switch positions") }),
+            new Opt("Controls", "multi_controller", "Controllers", "One per player: each controller is its own player, in the order they connect. All as player 1: every controller plays for player 1.", "1",
+                    new[] { ("1", "One per player"), ("0", "All as player 1") }),
         },
     };
 

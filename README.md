@@ -93,7 +93,10 @@ update the launcher straight away instead of failing with "Its setup step took t
 ## Controls
 
 **Controllers.** Xbox and Nintendo Switch Pro Controllers work; setup supplies SDL3 for native controller detection.
-Button prompts follow the active controller on OpenGL: press a button or move a stick to switch. A confirms the
+Each controller is its own player for local multiplayer, in the order they connect: the first is player 1 (which
+also has the keyboard), the next player 2, and so on. A controller keeps its player while it stays connected.
+`multi_controller=0` in the `.ini` makes every controller play as player 1.
+Button prompts follow player 1's controller on OpenGL. A confirms the
 selected Dice Block or balloon destination, X opens Look Around and Y opens Board. `pad_buttons=1` in the `.ini`
 forces Switch positions on any controller.
 
@@ -151,6 +154,7 @@ likely to want:
 | `anisotropic_filtering=0` | 0 = the game's setting, 2 / 4 / 8 / 16 = sharper textures at an angle (also F1) |
 | `show_fps=0` | 1 = FPS counter in the top-left corner (also F1) |
 | `pad_buttons=0` | 1 = Switch button positions on any controller |
+| `multi_controller=1` | 1 = one player per controller, 0 = every controller plays as player 1 |
 | `key_*` | the hotkeys (see above) |
 | `lsfg=1` | frame generation with your own copy of Lossless Scaling (its `Lossless.dll` is read at run time, never included or copied) |
 | `log=1` | 2 = log everything (for bug reports) |
