@@ -96,6 +96,8 @@ For Vulkan texture timing, use the first board archive open to align the logs. `
 slow-frame threshold in milliseconds (default 50). The slow-frame line's ASTC joins measure time spent
 finishing queued ASTC work during uploads, including when the replay thread helps run a job. This time is
 part of its texture upload total. Compare it with the five-second ASTC pack report for reads and transcodes.
+The same slow-frame line reports wall time spent walking command lists. That interval includes work done
+during the walk, such as pipeline creation and texture uploads, and can also include blocked time.
 
 `NXRT_VK_SHOT=600,1800` with `NXRT_VK_SHOT_DIR=<dir>` schedules Vulkan PNGs by present number.
 Set `NXRT_VK_SHOT_WINDOW=1` to also save the scaled, letterboxed window image beside each source PNG.

@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Raceway's warmed texture pack shortens its entry hitch. See bugs 36–45 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm texture and pipeline caches shorten Raceway's entry hitch. See bugs 36–46 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -879,7 +879,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - In the first five-second report with board texture traffic, the cold runs logged 200–202 transcodes and
   968–1,015 ms of ASTC join time. The warm runs logged 118–202 pack reads, zero transcodes and 14–15 ms of join
   time in that report. The remaining one-second gaps included up to 230 ms of pipeline creation. The timings
-  leave part of those gaps unaccounted for. Compare matched cold and warm pipeline caches next.
+  leave part of those gaps unaccounted for. See bug 46 for the pipeline-cache comparison.
 - Slow-frame logs now include ASTC join time as part of the texture upload total. The rebuilt runtime logged
   817 ms of ASTC join time within 876 ms of texture uploads on a 1,953 ms cold-pack entry frame.
 
@@ -892,6 +892,29 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   input, screenshots and shutdown. A test fixture relaunched twice, received the scheduled key in its child
   window and exited cleanly when the runner closed that window. A separate fixture saved a scheduled F7 capture
   from a relaunched window. A later Minigame Bay replay relaunched twice, reached the Bay and closed with exit code 0.
+
+### Bug 46: first-use Vulkan pipeline preparation contributes to the Raceway entry hitch (open)
+
+- Four background replays on RTX 4060 Ti used the same runtime, checkpoint, input schedule and prewarmed shader
+  and texture seeds. The driver cache and pipeline list came from an earlier replay on this GPU and driver.
+  The longest present gap was measured in the first 20 seconds after the Raceway archive opened.
+
+  | Seed files | Longest present gap | Pipelines built ahead |
+  | --- | ---: | ---: |
+  | Empty cache | 1,067 ms | 0 |
+  | Driver cache only | 849 ms | 0 |
+  | Pipeline list only | 320 ms | 534 |
+  | Driver cache and pipeline list | 276 ms | 534 |
+
+- With just the driver file, the slowest entry frame logged 10 ms of pipeline creation inside an 855 ms
+  replay-tick interval. In the two runs with the list, 534 of 537 recorded pipelines were built ahead of play.
+  Three entries needed shaders missing from the prepared cache. The in-game translator still handled misses.
+- This is one replay per condition. In this sample, prewarming from the pipeline list gave the larger gain.
+  The largest gap with both files still exceeded a quarter of a second.
+- The rebuilt driver-cache-only replay logged 697 ms in command replay during an 887 ms entry frame, with
+  11 ms of pipeline creation. The following long frame logged 732 ms of command replay out of 754 ms.
+  The replay interval can include texture uploads, pipeline work and waiting within the walk. It gives a
+  narrower scope for profiling the remaining time.
 
 ## 3. Features added
 
@@ -1151,6 +1174,9 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
 - 2026-12-06, four Vulkan Raceway texture-pack replays on RTX 4060 Ti: the course, karts and turn HUD rendered
   on entry with both pack conditions and prewarmed shaders. All four runs exited normally. See bug 44 for
   archive-aligned present gaps and ASTC timings.
+- 2026-12-06, four Vulkan Raceway pipeline-cache replays on RTX 4060 Ti: a seeded pipeline list shortened the
+  entry hitch. The longest present gap fell from 1,067 ms with both seed files absent to 276 ms
+  with both loaded. See bug 46 for the conditions and individual results.
 - 2026-12-06, background Vulkan Minigame Bay on RTX 4060 Ti: the copied Minigame Bay save reached Free Play, selected
   Lumber Tumble, played a round and returned to the Free Play results menu. Several scenes rendered partially black
   while shaders translated. Later captures showed the bridge and water during the round. The missing-target counter
@@ -1260,8 +1286,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): hold Raceway's texture pack warm and compare cold and warm pipeline caches.
-  Verify shader prewarming beyond the Minigame Bay entry route and investigate finding shader records at setup.
+- Native renderer (`feat/vulkan-nvn`): profile hot operations within command replay during the residual Raceway hitch and
+  extend shader and pipeline prewarming checks to more scenes. Investigate finding shader records at setup.
   Expand Vulkan minigame coverage, check descriptor arrays and cube-view mismatches, compare movie timing against
   OpenGL, and test the Legion Go (AMD).
 

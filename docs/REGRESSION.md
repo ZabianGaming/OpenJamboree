@@ -73,6 +73,11 @@ directory selected with `NXRT_VK_ASTC_PACK_DIR`. Leave the cold directory empty 
 caches and the intended number of texture pack entries. Align the results to the board archive opening and compare
 present gaps, slow frames, and ASTC pack activity. ASTC joins are already included in the texture upload time.
 
+For a pipeline-cache comparison, keep the shader and texture seeds fixed and use a separate
+`NXRT_VK_CACHE_DIR` for each replay. Test the empty directory, the saved `pipelines-*.bin` alone,
+`pipelines.tsv` alone, and both files together. Use the same GPU and driver for the binary cache.
+Verify the loaded byte count and the number of pipelines built ahead in the log before comparing the entry gaps.
+
 ## Level 1: unit tests
 
 ```sh
