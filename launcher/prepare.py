@@ -255,6 +255,19 @@ def gamepads():
         subprocess.run([PY, '-u', '-I', os.path.join(HERE, 'tools', 'get_deps.py'), 'sdl3'], cwd=HERE)
 
 
+def finish_setup(root, games, vulkan_archives, status):
+    if vulkan_archives:
+        script = os.path.join(HERE, 'tools', 'nxshader', 'nxs_archive.py')
+        if not os.path.isfile(script):
+            fail('Preparing Vulkan shaders requires the experimental Vulkan development tools.')
+        args = [PY, '-I', script, '--romfs', os.path.join(root, 'romfs'),
+                '--cache', os.path.join(games, GAME + '_nvn', 'cache')]
+        for archive in vulkan_archives:
+            args.extend(('--archive', archive))
+        run(args, 'Preparing Vulkan shaders', scale=(0.97, 0.995))
+    progress(1.0, status)
+
+
 def main():
     ap = argparse.ArgumentParser(description='Builds OpenJamboree from your own copy of the game.')
     ap.add_argument('--game', help='the game: a .nsp or .xci, or a folder with exefs/ and romfs/')
@@ -262,6 +275,8 @@ def main():
     ap.add_argument('--title-keys', help='title.keys (only if the package has no ticket; next to prod.keys is found by itself)')
     ap.add_argument('--update', help='the game\'s %s update (.nsp), for a base game older than %s' % (SUPPORTED, SUPPORTED))
     ap.add_argument('--data', default=os.environ.get('RECOMPLAUNCHER_DATA') or os.path.join(HERE, 'recompdata'))
+    ap.add_argument('--prewarm-vulkan', metavar='ARCHIVE', action='append',
+                    help='prepare Vulkan shaders from this local RomFS archive (repeat for more archives)')
     a = ap.parse_args()
     check_launcher(a.data, False)
 
@@ -359,13 +374,14 @@ def main():
         if old.get('runtime') == rt_hash and os.path.isfile(exe):
             if old.get('release') != release():
                 old['release'] = release(); write_marker(marker, old)
-            progress(1.0, 'Already built'); return
+            finish_setup(root, games, a.prewarm_vulkan, 'Already built')
+            return
         # only the runtime is new (a release that changed nothing in the game code): put it in, no recompile
         shutil.copy2(runtime, exe)
         old['runtime'] = rt_hash
         old['release'] = release()
         write_marker(marker, old)
-        progress(1.0, 'Updated the game runtime')
+        finish_setup(root, games, a.prewarm_vulkan, 'Updated the game runtime')
         return
     check_launcher(a.data, True)
     if os.path.isfile(marker): os.remove(marker)   # a build cut short must never look finished
@@ -403,7 +419,7 @@ def main():
 
     write_marker(marker, {'source': source, 'main_sha256': h, 'version': ver, 'code': code_key, 'runtime': rt_hash,
                           'build': BUILD_VERSION, 'release': release()})
-    progress(1.0, 'Ready')
+    finish_setup(root, games, a.prewarm_vulkan, 'Ready')
 
 
 if __name__ == '__main__':

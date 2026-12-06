@@ -103,6 +103,12 @@ For matched Vulkan replay timings, run `tools/dev/measure-vk-replay.py --archive
 with the bundled Python. Confirm that the named archive opened and each run covers the full measurement
 window. Inspect a matching gameplay landmark before comparing timing results across builds.
 
+For archive-based Vulkan preparation, use an isolated development install and pass `--prewarm-vulkan` to
+`launcher/prepare.py` with a supported archive name. Verify that it works when the executable is current,
+reuses published shaders on a second run, and repairs a deliberately truncated SPIR-V entry. A missing
+archive should fail the shader step while keeping the prepared game usable. Replay from the resulting
+shader cache and check the same first-turn image. Record the texture and pipeline cache conditions.
+
 ## Level 1: unit tests
 
 ```sh

@@ -15,7 +15,8 @@ Why:
   inside AMD's OpenGL driver (`atio6axx.dll`). Vulkan doesn't use that driver.
 - Speed: no command decoding (45,000 to 130,000 GPU methods a frame on the boards today), no guessing which buffers the
   CPU reads, less driver overhead. The owner's Legion Go (Ryzen Z1 Extreme) runs the OpenGL renderer at 30-40 FPS.
-- Stutter: every shader is in the game's files, so they can all be translated at setup (not done yet, see 6).
+- Stutter: the setup tools can translate recognized shader records from the game's archives before play.
+  The first-run milestone covers the remaining shaders, textures and pipelines (see 6).
 
 ## 2. How it works (short)
 
@@ -41,7 +42,7 @@ Why:
 | Build: `libnvn.a`, runtime linked with it | works (Windows, the project's own GCC) |
 | Game takes the NVN path, Vulkan device and swapchain | works (RTX 4060 Ti, Vulkan 1.4) |
 | Live shader translation | works: 147 shaders so far, none failed |
-| Shader prewarming | verified on first-turn Raceway and Minigame Bay entry |
+| Shader prewarming | verified on first-turn Raceway and Minigame Bay entry. Opt-in setup now builds from selected local archives and improves Galleria's first-turn scenery |
 | ASTC texture pack | reduces the Raceway entry hitch to about a second with an empty pipeline cache |
 | Pipeline prewarming | a seeded pipeline list reduces the warm-texture Raceway gap to roughly 0.3 seconds |
 | Board load | Vulkan registers memory pools without a full re-sort. The largest warm Raceway pause still needs investigation |
@@ -181,9 +182,9 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
    party and minigame sweep.
 3. **Exercise AMD early.** Use the same repeatable NVIDIA routes on the Legion Go and a discrete Radeon as
    hardware is available. Keep scene and performance work moving while waiting for hardware.
-4. **Make first run self-contained.** Move shader preparation into normal setup, repeat the cold and warm
-   comparison, and finish the GPU coverage and compatibility checks. Use Minigame Bay's first-use pause
-   and Galleria's missing first-turn scenery as specific checks.
+4. **Make first run self-contained.** Expand the opt-in archive reader's shader coverage, then isolate
+   first-use texture and pipeline costs and make preparation part of normal setup. Use Minigame Bay's
+   first-use pause and Galleria's first-turn scenery as checks, and finish GPU coverage and compatibility.
 5. **Run a packaged preview and prepare the default switch.** Test install, update, fallback and rollback,
    then get owner sign-off for the release.
 
@@ -198,6 +199,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-06 | ~35% (35/100) | Baseline from the isolated NVIDIA build, first-turn Raceway, Lumber Tumble results and repeatable warm loading measurements. See [port notes, bugs 36–49](JAMBOREE_PORT.md#bug-36-native-renderer-renderervulkan-bring-up). | Follow the two Raceway pauses, then broaden gameplay and GPU coverage. |
 | 2026-12-06 | ~35% (35/100) | Repeated Raceway traces identified the main wakeup source and game CPU hotspots. Removed a texture scan that the default Vulkan settings cannot use. | Identify the worker's loading work and verify improvements to the visible pauses across scenes. |
 | 2026-12-06 | ~35% (35/100) | Two paired Raceway comparisons showed overlapping pause times. Bay entry benefited from its own warmed caches. Galleria reached turn one and its scenery appeared as shader translation caught up. | Bring prepared caches into normal setup, verify Galleria's first-turn visuals and continue investigating the warm Raceway pauses. |
+| 2026-12-06 | ~35% (35/100) | Opt-in setup builds shaders from the player's archives. A fresh Galleria replay showed the floor, paths and fountain at the first-turn prompt with an archive-built shader cache. | Prepare the remaining shaders and address cold texture and pipeline work before closing the first-run milestone. |
 
 ## 7. Setting up (Windows)
 

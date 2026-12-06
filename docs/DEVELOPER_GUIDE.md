@@ -84,6 +84,20 @@ versions). The live shader translator (`tools/nxshader/nxs_live.py`) runs with t
 set `SWR_PYTHON` to `deps/python/python.exe`. Pick the renderer with `renderer=vulkan` under `[Graphics]` in the
 game's `.ini`. Windows F7 and `run.ps1 -ShotList` save the source PNG on Vulkan and OpenGL.
 
+An experimental setup option prepares Vulkan shaders from the player's extracted archives. It uses bundled
+Python 3.14, the shader translator, .NET 10 and SPIRV-Tools. Run it with an isolated development install's
+`--data` path while the game is closed.
+
+```powershell
+deps/python/python.exe launcher/prepare.py --game <game-folder> --data <development-install> --prewarm-vulkan bd~bd05.nx.bea --prewarm-vulkan bd~bd00.nx.bea
+```
+
+Repeat `--prewarm-vulkan` for each desired archive under `romfs/Archive`. On an existing prepared install you
+can omit `--game`. The setup flag also runs when the game executable is current. It writes a local shader cache
+under the selected install and reuses valid translations on repeat runs. It currently covers recognized Switch 1
+shader records in selected archives. Other shaders can still be translated while playing. Normal release packages
+still need the Vulkan tooling before this can run there.
+
 To prewarm a Vulkan replay from a previous run's local shader dumps, run this from the repo root while the
 destination replay is closed:
 

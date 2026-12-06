@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. The loader now keeps the Vulkan memory-pool list ordered during board entry. See bugs 36–52 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. The loader now keeps the Vulkan memory-pool list ordered during board entry. See bugs 36–53 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -1001,6 +1001,22 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   frame spent 924 ms creating pipelines. Another frame recorded 662 ms of ASTC worker joins. Repeat with
   Galleria's own warmed assets and verify the scenery at the same turn-one prompt.
 
+### Bug 53: setup has no shader cache for a board's first visit (partially addressed)
+
+- The experimental setup flag reads selected Switch 1 archives in place. It finds shader assets in
+  the SCNE table, reads the BNSH program descriptors and publishes through the existing Vulkan shader
+  cache. It uses the same key as the runtime. Of the 200 shader pairs captured by the Galleria
+  control replay, 171 matched the extracted records byte for byte.
+- Four selected archives produced 1,378 distinct shaders with zero translation failures. A fresh
+  Galleria replay started with only archive-built shaders and empty texture and pipeline caches.
+  At the same turn-one dice prompt, the floor, paths and fountain drew where the control had largely
+  black scenery. Some objects were still black and 70 distinct shader keys were first missed in
+  the 20 seconds after archive open, compared with 169 in the control with the earlier shared seed.
+- The archive-built replay still recorded a 2,555 ms longest gap with empty texture and pipeline
+  caches. Its slow frame logged 882 ms of texture upload work, including 843 ms waiting for ASTC.
+  These runs used different cache seeds. Use a matched cache test for an end-to-end speed comparison.
+  Setup still needs broader shader coverage and a plan for first-use texture and pipeline work.
+
 ## 3. Features added
 
 - The Windows playtest builder and background runner select the current branch's dedicated install.
@@ -1009,6 +1025,8 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   and the presenting thread's CPU time, waits and calls during long gaps. The focused trace records
   wakeup sources and samples the main thread around an archive load.
 - The Vulkan replay timing tool compares completed replays over the same window after a named archive read.
+- Experimental setup accepts repeated `--prewarm-vulkan` archives and builds the local Vulkan shader cache
+  from the player's RomFS. The opt-in step also runs for an already prepared game.
 
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
   - Log header (`main.c` `log_header`): `system:` Windows build (and Wine), CPU, threads and RAM; `build:` the
@@ -1289,6 +1307,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-06 | Rainbow Galleria, archive-prepared Vulkan shaders (RTX 4060 Ti, background) | The runtime used the shader cache built from four local game archives and started with empty texture and pipeline caches. The turn-one capture showed the floor, paths and fountain, with some smaller objects still black. The largest entry pause was 2,555 ms and the run exited normally. | archive preparation verified; first-run coverage and loading open (bug 53) |
 | 2026-12-06 | Rainbow Galleria Vulkan resume (RTX 4060 Ti, background) | Offline Data slot four opened the Galleria archive and reached the turn-one dice menu. The early turn capture showed black scenery, and the later capture showed the floor, paths and fountain. The longest entry gap was 1,133 ms. | board smoke check reached turn one; first-load visuals and timing open (bug 52) |
 | 2026-12-06 | Warm Vulkan Raceway, repeat timing (RTX 4060 Ti, background) | Identical warm cache seeds and diagnostics off. The original control/update pair measured 291/268 ms, and the pair repeated in reverse order measured 286/295 ms. The updated build drew turn one. | redundant work removed, longest pause still varies (bug 50) |
 | 2026-12-06 | Minigame Bay first-use and warm Vulkan entry (RTX 4060 Ti, background) | With prewarmed shaders and empty texture and pipeline caches, the Bay opening and Free Play scenes drew, and the longest entry gap was 1,544 ms. The warm replay reused Bay's own caches and measured a 174 ms gap. Both exited cleanly. | entry smoke check passed; first-use pause open (bug 51) |
@@ -1393,6 +1412,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
+- Expand archive-based shader preparation and separate texture and pipeline costs in a matched first-use
+  Galleria replay. Check the same turn-one view for the remaining missing objects (bug 53).
 - Validate normal first-run preparation against the Minigame Bay pause and Rainbow Galleria's missing
   scenery. Use each scene's own cache seeds to isolate texture and pipeline work (bugs 51–52).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
