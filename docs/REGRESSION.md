@@ -90,6 +90,10 @@ archive opens, the first-turn board draws, and the test exits normally. Compare 
 slow frame near archive open and the longest present gap over the following 20 seconds. The former covers
 memory-pool updates and the latter measures the visible pause.
 
+For guest timing, rerun the warmed route with `SWR_GUEST_TIMING=1`. After the course archive opens,
+compare `guest timing:` to the renderer's slow-frame log at the same time. Keep CPU time separate
+from NVN and syscall elapsed time. Repeat with guest timing disabled and confirm the diagnostic is quiet.
+
 ## Level 1: unit tests
 
 ```sh

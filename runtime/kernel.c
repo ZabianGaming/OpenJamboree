@@ -178,7 +178,53 @@ void svc_exit_thread(KThread* t){
   plat_thread_exit();
 }
 
-void kernel_init(void){ pm_init(&g_klock); }
+int g_guest_timing;
+void kernel_init(void){
+  pm_init(&g_klock);
+  const char* timing=getenv("SWR_GUEST_TIMING");
+  g_guest_timing=timing && atoi(timing);
+}
+
+/* Only the current guest thread writes its sample. Nested host calls are charged to the outer call. */
+static __thread struct {
+  u64 present_ns, present_cpu, elapsed[GT_COUNT], max_nvn, max_svc;
+  int in_host;
+  const char* nvn_name;
+  u32 svc;
+} g_gt;
+
+u64 guest_timing_begin(void){
+  if(!g_gt.present_ns || g_gt.in_host) return 0;
+  g_gt.in_host=1;
+  return plat_ns();
+}
+
+void guest_timing_end(u64 start, GuestTimingKind kind, const char* nvn_name, u32 svc){
+  if(!start) return;
+  u64 elapsed=plat_ns()-start;
+  g_gt.elapsed[kind]+=elapsed;
+  if(kind==GT_NVN){
+    if(elapsed>g_gt.max_nvn){ g_gt.max_nvn=elapsed; g_gt.nvn_name=nvn_name; }
+  } else if(elapsed>g_gt.max_svc){ g_gt.max_svc=elapsed; g_gt.svc=svc; }
+  g_gt.in_host=0;
+}
+
+void guest_timing_present(void){
+  if(g_gt.in_host) return;
+  u64 now=plat_ns(), cpu=plat_thread_cpu_ns();
+  if(g_gt.present_ns && now-g_gt.present_ns>=50000000ull){
+    KThread* t=kthread_cur();
+    if(t) LOG("guest timing: thread %llu (%s), present gap %.1f ms, thread CPU %.1f ms; NVN %.1f ms (%s %.1f ms), SVC sleep %.1f ms, waits %.1f ms, IPC %.1f ms, other %.1f ms (longest SVC %#x %.1f ms)\n",
+      (unsigned long long)t->id,t->name,(now-g_gt.present_ns)/1e6,
+      (g_gt.present_cpu && cpu>=g_gt.present_cpu ? cpu-g_gt.present_cpu : 0)/1e6,
+      g_gt.elapsed[GT_NVN]/1e6,g_gt.nvn_name ? g_gt.nvn_name : "-",g_gt.max_nvn/1e6,
+      g_gt.elapsed[GT_SLEEP]/1e6,g_gt.elapsed[GT_WAIT]/1e6,g_gt.elapsed[GT_IPC]/1e6,g_gt.elapsed[GT_SVC]/1e6,
+      g_gt.svc,g_gt.max_svc/1e6);
+  }
+  memset(&g_gt,0,sizeof g_gt);
+  g_gt.present_ns=now;
+  g_gt.present_cpu=cpu;
+}
 
 /* main thread: stack size from npdm, x0=0, x1=own handle */
 static KThread* g_main;
@@ -918,10 +964,21 @@ extern KShmem* kshmem_new(u64 size, const char* name);
 
 static void swr_svc_(CPU* c, u32 imm);
 
+static GuestTimingKind guest_svc_kind(u32 imm){
+  switch(imm){
+  case 0x0B: return GT_SLEEP;
+  case 0x18: case 0x1A: case 0x1C: case 0x34: return GT_WAIT;
+  case 0x21: case 0x22: return GT_IPC;
+  default: return GT_SVC;
+  }
+}
+
 void swr_svc(CPU* c, u32 imm){
   u64 a0=c->x[0],a1=c->x[1],a2=c->x[2];
   u64 a3=c->x[3];
+  u64 start=g_guest_timing ? guest_timing_begin() : 0;
   swr_svc_(c,imm);
+  if(start) guest_timing_end(start,guest_svc_kind(imm),NULL,imm);
   { KThread* t=kthread_cur(); if(t){ u32 k=t->svc_hist_n;
       if(k && t->svc_hist[(k-1)%24].imm==imm && t->svc_hist[(k-1)%24].lr==c->x[30]) t->svc_hist[(k-1)%24].n++;
       else { typeof(&t->svc_hist[0]) h=&t->svc_hist[k%24]; h->imm=imm; h->lr=c->x[30]; h->a[0]=a0; h->a[1]=a1; h->a[2]=a2; h->a[3]=a3; h->n=1; t->svc_hist_n=k+1;

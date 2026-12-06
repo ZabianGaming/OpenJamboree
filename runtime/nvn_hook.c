@@ -107,8 +107,17 @@ void nvn_census_tick(void){
 #include "nvn/host/nvn_rt_api.h"
 int g_gpu_nvn;
 static GuestFn g_hle_boot;
+static u32 g_present_slot=NVN_SLOTS;
 static void nvn_hle_thunk(CPU* RESTRICT c, u64 e){
-  nxrt_hle_table[(e-g_nvn_lo)>>2].adapter((void*)c); c->pc=c->x[30]; }
+  u32 slot=(u32)((e-g_nvn_lo)>>2);
+  u64 start=0;
+  if(g_guest_timing){
+    if(slot==g_present_slot) guest_timing_present();
+    start=guest_timing_begin();
+  }
+  nxrt_hle_table[slot].adapter((void*)c);
+  if(start) guest_timing_end(start,GT_NVN,nxrt_hle_table[slot].name,0);
+  c->pc=c->x[30]; }
 
 int gpu_nvn_wanted(void){ const char* g=getenv("SWR_GPU"); return g && !strcmp(g,"nvn"); }
 
@@ -120,7 +129,10 @@ static void nvn_hle_install(u64 (*find)(const char*)){
   if(!a) fatal("SWR_GPU=nvn: this game has no nvnBootstrapLoader");
   if(nxrt_hle_count>NVN_SLOTS) fatal("too many NVN entries");
   _Static_assert(offsetof(CPU,v)==280,"the layout nvn/host/nxw/guest_cpu.h copies");
-  for(u32 i=0;i<nxrt_hle_count;i++) g_disp[((g_nvn_lo-g_code_lo)>>2)+i]=nvn_hle_thunk;
+  for(u32 i=0;i<nxrt_hle_count;i++){
+    g_disp[((g_nvn_lo-g_code_lo)>>2)+i]=nvn_hle_thunk;
+    if(g_guest_timing && !strcmp(nxrt_hle_table[i].name,"nvnQueuePresentTexture")) g_present_slot=i;
+  }
   g_hle_boot=g_disp[(a-g_code_lo)>>2]; g_disp[(a-g_code_lo)>>2]=nvn_hle_boot;
   g_gpu_nvn=1; nvn_host_init(gob_native_on());
   { char e[1400]; /* the shader cache from tools/nxshader and the driver's pipeline cache: in the game's folder, C: is not for this */

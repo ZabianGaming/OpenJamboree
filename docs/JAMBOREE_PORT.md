@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. The loader now keeps the Vulkan memory-pool list ordered during board entry. See bugs 36–48 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. The loader now keeps the Vulkan memory-pool list ordered during board entry. See bugs 36–49 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -947,11 +947,26 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   replay was under 1 ms on that frame. No individual RomFS read or lock wait crossed 25 ms around entry in
   this run. The remaining time is still unexplained.
 
+### Bug 49: two pauses remain during warm Vulkan Raceway entry (open)
+
+- Two background replays used warmed shader, texture and pipeline caches on the RTX 4060 Ti. The first
+  pause lasted 165–166 ms just after the course archive opened. The presenting game thread spent 148–150 ms
+  in synchronization calls, with no single call over 6 ms and no timed Vulkan command replay.
+- About 1.6 seconds after archive open, the second pause lasted 289–356 ms. The same thread used 234–297 ms
+  of host CPU time. NVN calls took 97–147 ms including 92–142 ms replaying commands, and synchronization
+  calls took 51–60 ms. CPU time includes work inside the calls. The CPU use exceeds the total time in
+  the timed calls, so there is also CPU work to investigate outside those calls.
+- The same build with diagnostics off made it to turn one and recorded a 286 ms longest present gap
+  over the first 20 seconds after archive open. Use this control for the visible pause.
+- The new trace identifies the main thread's activity during both pauses. The loading jobs behind its
+  early waits and the code behind the remaining CPU time still need tracing.
+
 ## 3. Features added
 
 - The Windows playtest builder and background runner select the current branch's dedicated install.
   Existing test folders can still be selected explicitly for isolated runs.
-- Optional load diagnostics report slow RomFS reads and pool setup, as well as Vulkan work outside command replay.
+- Optional load diagnostics report slow RomFS reads and pool setup, Vulkan work outside command replay,
+  and the presenting thread's CPU time, waits and calls during long gaps.
 
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
   - Log header (`main.c` `log_header`): `system:` Windows build (and Wine), CPU, threads and RAM; `build:` the
@@ -1071,6 +1086,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 | Env var | Effect |
 | --- | --- |
 | `SWR_LOAD_TIMING=1` | records slow RomFS reads and lock waits (25 ms), NVN pool initialization (5 ms), and Vulkan work outside replay on slow frames |
+| `SWR_GUEST_TIMING=1` | records CPU usage and time in NVN and guest syscalls between the same thread's presents (50 ms or longer) |
 | `SWR_DRAW_SYNC=1` (with `SWR_NO_GLQ=1`) | `glFinish` after every draw, logs each draw and the slow ones |
 | `SWR_TEST_UI_DUMP=1` | 1.5 s after the F1 settings menu opens, saves the whole window as drawn to `captures/settings_window.ppm` |
 | `SWR_TEST_FPS_DUMP=1` | with the FPS counter on, saves the window's top-left corner as drawn to `captures/fps_overlay.ppm`, rewritten each time the counter updates (a desktop capture of the background GL window is black) |
@@ -1230,6 +1246,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-06 | Warm Vulkan Raceway, guest timing (RTX 4060 Ti, background) | Both timed replays found about 150 ms of waits just after archive open and a CPU-heavy pause a moment later. The diagnostic-off replay showed the first-turn HUD and player prompt, with a longest entry gap of 286 ms. | two pause sources narrowed down (bug 49) |
 | 2026-12-06 | Warm Vulkan Raceway entry (RTX 4060 Ti, background) | Same route and cache seeds in the controls and updated build. Pool changes fell from about 31 ms to 3 ms on the early entry frame. The course drew through the first-turn sequence. Some black crowd silhouettes appeared in both captures. The longest pause remained about 0.3 s. The updated build also opened the board and exited cleanly with diagnostics off. | ordered registration verified (bug 48); larger pause and crowd rendering still open |
 | 2026-12-03 | Release 1.0.3 (background) | Built from a fresh clone of `main` at a300468 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 16 minutes, wrote `recompdata/setup.log`, and the marker says release `1.0.3`, game 1.1.0. The game booted into the intro movie in background mode, with the new log header (`build: OpenJamboree 1.0.3, game 1.1.0 (code 3d58c3215ca0e8e8)`) and no driver messages. GitHub's `digest` for the uploaded zip matched its local SHA-256 (4778272225b8...), and `OpenJamboree update` from that install reported "You have the latest version (1.0.3)". | works |
 | 2026-12-06 | Release 1.0.5 (background, owner's Legion Go) | Built from a fresh clone of `main` at 89dece5 (38.1 MB, same file list as 1.0.4, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 14 minutes (554 units); the game booted to the Raceway flyover at 60 FPS in background mode, drawn right, with `build: OpenJamboree 1.0.5` and `gpu: compute results are read back by a driver call` (NVIDIA keeps the old readback). The 1.0.5 runtime on the owner's Legion Go (Radeon 780M, Lenovo driver 25.10.20) used `persistently mapped buffers` and ran without a crash at 42-49 FPS (owner: ran correctly). GitHub's `digest` for the uploaded zip matched its local SHA-256 (4fa5879ee127...), and `releases/latest` is v1.0.5. Not yet confirmed on the cards that crashed (RX 9070, RX 7800 XT). | works on NVIDIA and the Legion Go; AMD cards waiting on reports (#32, #47) |
@@ -1326,8 +1343,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): trace guest loading and thread waits across the largest warm Raceway
-  pause. Keep ASTC preload optional while comparing under repeatable I/O load. Extend prewarming checks
+- Native renderer (`feat/vulkan-nvn`): trace which loading jobs release the early warm Raceway waits, and
+  sample CPU work outside the timed calls during the later pause. Keep ASTC preload optional while
+  comparing under repeatable I/O load. Extend prewarming checks
   to more scenes and investigate finding shader records at setup.
   Expand Vulkan minigame coverage, check descriptor arrays and cube-view mismatches, compare movie timing against
   OpenGL, and test the Legion Go (AMD).

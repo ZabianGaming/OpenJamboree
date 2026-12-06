@@ -333,6 +333,13 @@ Search for `load timing:` to find RomFS reads and lock waits of at least 25 ms a
 initializations of at least 5 ms. NVN pool initialization includes some of the Vulkan pool work. Shorter
 operations can accumulate without appearing in those individual logs.
 
+Use `SWR_GUEST_TIMING=1` on a diagnostic replay to trace gaps of at least 50 ms between the same thread's
+NVN present calls. The `guest timing:` line shows host CPU time for that thread and elapsed time in NVN,
+guest sleep, synchronization, service requests and other guest syscalls. Host CPU time includes work
+inside those calls. Nested calls are charged to the outer call. Other threads can work during the interval,
+so use these totals to follow the presenting thread and compare the same route with diagnostics off for
+end-to-end measurements.
+
 ## 5. Reading an F5 trace
 
 Background F5 traces retain the draw log, shader files and constant-buffer data. Image dumps
