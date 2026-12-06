@@ -378,9 +378,12 @@ static int pass_begin(void) {
     if (!P.valid) pass_targets();
     uint32_t w = P.w, h = P.h;
     if (!P.any) {
-        if (S->nrt || S->has_dt) return 0;   // targets set but none could be attached
+        // A slot count can include null attachments. Only reject a pass when a supplied target failed.
+        if (S->has_dt) return 0;
+        for (int i = 0; i < S->nrt; i++) if (S->has_ct[i]) return 0;
         w = S->has_vp ? (uint32_t)(S->vp[0][0] + S->vp[0][2]) : 0; h = S->has_vp ? (uint32_t)(S->vp[0][1] + S->vp[0][3]) : 0;
         if (!w || !h) return 0;
+        PD("attachment-less pass for %d empty colour slots, viewport %ux%u", S->nrt, w, h);
         RED_ONCE(12, "attachment-less pass at the viewport's size %ux%u (nvn_mtl.m bare_dims)", w, h);
     }
     VkCommandBuffer cb = vks_cb();
@@ -1132,7 +1135,18 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     // the render pass, its scissor and viewport (nvn_mtl.m draw_: viewport flipped for the lower-left origin there; Vulkan's y axis runs the other way)
     // With every draw checkpointed: an indirect draw's arguments, as the GPU holds them, copied out first, outside the pass (the pass is ended and begun again). A GPU stuck inside the pass never gets to copies at its end
     if (ind && g_vk.has.checkpoints >= 2) { VkBuffer ab; VkDeviceSize ao; if (vkm_use(ind, dw ? 16 : 20, &ab, &ao)) { pass_end(); vk_ck_args(vks_cb(), vk_ck_next(), ab, ao, dw ? 16 : 20); } }
-    if (!P.open && !pass_begin()) { g_st.skip_no_target++; g_st.draws_skipped++; return; }
+    if (!P.open && !pass_begin()) {
+        PD("draw skipped: no usable target, vs=%s fs=%s colour slots=%d depth=%d viewport=%d %g,%g %gx%g discard=%d",
+           sh[0] ? sh[0]->key : "-", sh[1] ? sh[1]->key : "-", S->nrt, S->has_dt, S->has_vp,
+           S->vp[0][0], S->vp[0][1], S->vp[0][2], S->vp[0][3], S->rast_discard);
+        if (g_pd) {
+            for (int i = 0; i < S->nrt; i++) if (S->has_ct[i])
+                PD("  colour slot %d: ser%llu format %#x", i, (unsigned long long)S->ct[i].serial, S->ct[i].d.format);
+            if (S->has_dt) PD("  depth: ser%llu format %#x", (unsigned long long)S->dt.serial, S->dt.d.format);
+        }
+        g_st.skip_no_target++; g_st.draws_skipped++;
+        return;
+    }
     uint32_t tw = P.any ? P.w : (uint32_t)(S->vp[0][0] + S->vp[0][2]), th = P.any ? P.h : (uint32_t)(S->vp[0][1] + S->vp[0][3]);
     VkRect2D sc; if (!scissor_rect(tw, th, &sc)) { if (!S->rast_discard) return; sc = (VkRect2D){{0, 0}, {tw, th}}; }
     VkViewport vp = S->has_vp ? (VkViewport){S->vp[0][0], S->vp[0][1], S->vp[0][2], S->vp[0][3], S->dr[0], S->dr[1]} : (VkViewport){0, 0, (float)tw, (float)th, S->dr[0], S->dr[1]};

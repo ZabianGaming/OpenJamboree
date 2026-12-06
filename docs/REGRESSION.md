@@ -45,6 +45,10 @@ sky and balloons behind the title logo and the blurred scene behind the Offline 
 `NXRT_VK_SHOT_WINDOW=1`, check that a requested present produces both the source PNG and the matching `.window.png`.
 Confirm the background runner reports that the test closed with exit code 0.
 
+For a warm Vulkan Raceway resume, use a copied checkpoint and confirm the `bd04` archive opens. Check a first-turn
+capture and the cumulative `no target` count in the replay log. The verified route keeps that count at zero.
+`NXRT_VK_PASSDUMP` shows passes with empty slots and the bound targets for any draw that still skips.
+
 ## Level 1: unit tests
 
 ```sh

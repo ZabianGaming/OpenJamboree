@@ -78,13 +78,13 @@ Upstream runtime files changed since 0.4.1 are small safety fixes only (`gpu.c`,
 | 7 | Striped text, logo and menu textures | Vulkan inherited Switch 2's in-GOB byte order for Switch 1 surfaces. Offset bits 5 and 6 were exchanged, rearranging 16-byte runs inside each 512-byte GOB | initialize NVN texture I/O using the runtime's existing GOB selection, shared with OpenGL and VIC |
 | 8 | `NXRT_VK_SHOT_WINDOW=1` wrote only the source PNG | the producer waited for swapchain readback before enqueueing the present it needed | carry the window screenshot path with the queued present and read back its scaled swapchain image on the present thread |
 | 9 | Black title and Offline Data backdrops | replay left sampled-image bindings empty when reflection specified a handle in a uniform buffer | read scalar texture and sampler handles from the bound uniform ranges and resolve them through the existing descriptor path |
+| 10 | 16 missing-target draw skips per frame on warm Raceway | the replay treated a nonzero color slot count as evidence that an attachment failed, even with null entries in every slot | open a viewport-sized pass when all the slots are empty; reject genuinely supplied targets that cannot be attached |
 
 ## 6. Next steps (in order)
 
-1. **Boards and minigames.** Compare a warm Roll 'em Raceway resume with the first-entry shader translation captured
-   in bug 40. Roughly 16 draws per frame still skip for missing targets after the initial shaders are ready. Trace
-   those draws and check a minigame in an isolated replay. A 32-element binding and cube-view mismatch warnings
-   also remain open.
+1. **Boards and minigames.** The warm Roll 'em Raceway resume rendered past the first-entry black picture (bug 40)
+   and verified the fix for its missing-target skips (bug 41). Check a minigame in an isolated replay. The
+   32-element binding and cube-view mismatch warnings remain open.
 2. **Movie pacing.** Check the 60 FPS opening movie's duration and audio sync
    against the OpenGL build. The empty NvRmSync from `nvnSyncGetNvRmSyncNVX` means nothing paces the decoder on the GPU
    side.

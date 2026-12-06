@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. The Roll 'em Raceway resume reached a first-turn dice roll after live shader translation. See bugs 36–40 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. The Roll 'em Raceway resume reached turn one, and its warm replay had zero missing-target skips after the null attachment fix. See bugs 36–41 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -821,8 +821,18 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - In a background resume with the board's shader cache cold, the Roll 'em Raceway archive opened at 78 seconds.
   At 87 seconds the board showed the turn HUD over black while replay was still skipping hundreds of draws per frame.
   Live shader translation published the board shaders and the 116-second capture showed the course, kart, dice and HUD.
-- Missing-shader skips had stopped accumulating by the later capture. Replay still skipped roughly 16 draws per
-  frame for missing targets. Compare a warm resume and trace those draws to assess the remaining rendering gaps.
+- With the shaders cached, the same copied save reached a visible course by the frame-4900 capture at about 87 seconds,
+  with zero missing-shader skips up to that point. The warm replay still skipped 16 draws per frame for missing targets.
+  Shader pretranslation remains the follow-up for the first-entry black picture.
+
+### Bug 41: Vulkan skipped draws with empty color slots (fixed)
+
+- The warm Raceway baseline skipped 16 draws per frame for missing targets even while its first turn rendered and
+  its shaders were ready. The replay counted color slots as supplied attachments even if every slot was null.
+- When the guest supplies no textures, replay now opens an attachment-less pass over the viewport. It still rejects
+  a pass when the guest supplies a target and no supplied target can be attached. The same warm save resumed with
+  zero missing-target skips. The pass trace showed a single empty color slot in 36×21 and 614×614 passes.
+  `NXRT_VK_PASSDUMP` identifies empty slots and logs the supplied targets for future skips.
 
 ## 3. Features added
 
@@ -1074,6 +1084,8 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
 - 2026-12-06, background Vulkan board resume on RTX 4060 Ti: the copied checkpoint entered Roll 'em Raceway.
   The first CPU turn showed the HUD while shaders translated. A later CPU dice roll showed the track and kart.
   See bug 40.
+- 2026-12-06, paired warm-cache Vulkan Raceway resumes on RTX 4060 Ti: both rendered the first turn from the same
+  checkpoint. Missing-target skips fell from 16 per frame to zero after allowing empty color slots. See bug 41.
 Everything seen in manual and scripted play goes here first, fixed or not, so nothing gets lost.
 
 | Date | Where | What | State |
@@ -1173,9 +1185,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): compare warm and cold board resumes and trace missing render targets (bug 40).
-  Check minigames, descriptor arrays and cube-view mismatches, compare movie timing against OpenGL, test the Legion Go
-  (AMD), and translate shaders at setup.
+- Native renderer (`feat/vulkan-nvn`): investigate shader pretranslation for cold board entry (bug 40). Check
+  minigames, descriptor arrays and cube-view mismatches, compare movie timing against OpenGL, and test the Legion Go (AMD).
 
 0. AMD: the mapped readback (1.0.4) still crashed on both cards. A log from a build with fix 2 (persistently mapped
    compute staging, bug 34) from game713 (RX 9070) or pretoleane (RX 7800 XT), issues #32/#47. If it still crashes,
@@ -1215,7 +1226,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 ## 9. Board coverage
 
 Experimental Vulkan coverage is one Roll 'em Raceway resume from a copied save. The first-turn HUD and later CPU
-dice roll were reached. The cold-entry rendering gap and missing-target skips are tracked as bug 40.
+dice roll were reached. The first-entry rendering gap remains open (bug 40). The warm replay verified the
+attachment-less drawing fix (bug 41).
 
 Background Party Rules smoke tests on Switch 1 v1.1.0 with an isolated save. The first pass checked board entry,
 intro dialogue, the turn HUD, spaces and movement. Full parties and later board events remain open.
