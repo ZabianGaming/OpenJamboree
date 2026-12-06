@@ -31,7 +31,7 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
 | Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows OpenGL, including the board turn menu and balloon destination selector |
-| Tested on | Confirmed working on NVIDIA graphics (Windows 11, RTX 4060 Ti). **AMD graphics have known compatibility issues:** some Radeon cards (RX 9070, RX 7800 XT on driver 26.11.2) crash about 3 s in, a fix is being tested (issue #32), and AMD integrated graphics (Ryzen Z1 Extreme) run but slowly. Intel graphics haven't been tested. Reports are welcome |
+| Tested on | Confirmed working on NVIDIA graphics (Windows 11, RTX 4060 Ti). **AMD graphics have known compatibility issues:** some Radeon cards (RX 9070, RX 7800 XT on driver 26.11.2) crash about 3 s in; 1.0.5 has a new fix, not yet confirmed on those cards (issue #32), and AMD integrated graphics (Ryzen Z1 Extreme) run but slowly. Intel graphics haven't been tested. Reports are welcome |
 | Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; full 10-turn parties and later board events not yet played through (see the playtest log in the port notes) |
 
 Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT.md`](docs/JAMBOREE_PORT.md). Changes
@@ -167,8 +167,8 @@ likely to want:
   - A `crash_*.dmp` only when asked: set `crash_dump=1` under `[Debug]` in `Jamboree.ini` and make it crash again.
 
   The F5 trace goes to `recompdata/game/captures/`, and `performance.txt` summarizes slow frames.
-- AMD graphics have known compatibility issues: a crash a few seconds in on some Radeon cards (a fix is being tested,
-  issue #32) and low frame rates on handheld chips. Intel graphics haven't been tested. The game says so once on
+- AMD graphics have known compatibility issues: a crash a few seconds in on some Radeon cards (1.0.5 has a new fix,
+  not yet confirmed, issue #32) and low frame rates on handheld chips. Intel graphics haven't been tested. The game says so once on
   those cards; reports with the log help get them working.
 - If the F1 menu has no Hotkeys tab, the game is running an older runtime: build the game again from **Game files**.
 - The game can't find its data: the dump was moved or deleted. Pick it again in **Game files** and press **Build
