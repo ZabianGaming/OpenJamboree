@@ -138,10 +138,25 @@ uint64_t vkm_budget_left(void) { return g_budget_used >= g_budget ? 0 : g_budget
 void vkm_budget_take(uint64_t n) { g_budget_used += n; }
 
 // ---------- Pools ----------
-static int pool_cmp(const void *a, const void *b) { uintptr_t x = (*(pool_t_ *const *)a)->lo, y = (*(pool_t_ *const *)b)->lo; return x < y ? -1 : x > y; }
+static int pool_after(uintptr_t address) {   // caller holds g_lk: first pool starting after address
+    int lo = 0, hi = g_npool;
+    while (lo < hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (g_pool[mid]->lo <= address) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+static void pool_insert(pool_t_ *p) {   // caller holds g_lk exclusively and has checked capacity
+    int at = pool_after(p->lo);
+    memmove(g_pool + at + 1, g_pool + at, (size_t)(g_npool - at) * sizeof *g_pool);
+    g_pool[at] = p;
+    ++g_npool;
+}
+
 static pool_t_ *pool_find(uintptr_t a, uint64_t len) {   // caller holds g_lk (shared): binary search on start, then a scan for overlapping pools
-    int lo = 0, hi = g_npool - 1, hit = -1;
-    while (lo <= hi) { int m = (lo + hi) / 2; if (g_pool[m]->lo <= a) { hit = m; lo = m + 1; } else hi = m - 1; }
+    int hit = pool_after(a) - 1;
     if (hit >= 0 && a + len <= g_pool[hit]->hi) return g_pool[hit];
     for (int i = 0; i < g_npool; i++) if (a >= g_pool[i]->lo && a + len <= g_pool[i]->hi) return g_pool[i];
     return NULL;
@@ -202,7 +217,7 @@ void vkm_pool_add(const void *mem, uint64_t size) {
     if (p->nwin > 1) VKLOG("memory pool %p+%#llx: %d buffers of up to %llu MB%s (the device's largest buffer is %llu MB)", mem, (unsigned long long)size, p->nwin,
                            (unsigned long long)(w >> 20), ov ? ", overlapping by the same memory" : ", side by side", (unsigned long long)(g_max_buffer >> 20));
     AcquireSRWLockExclusive(&g_lk);
-    if (g_npool < MAXPOOL) { g_pool[g_npool++] = p; qsort(g_pool, (size_t)g_npool, sizeof *g_pool, pool_cmp); p = NULL; atomic_fetch_add(&g_pool_gen, 1); }
+    if (g_npool < MAXPOOL) { pool_insert(p); p = NULL; atomic_fetch_add(&g_pool_gen, 1); }
     ReleaseSRWLockExclusive(&g_lk);
     if (p) { VKRED("too many memory pools (%d)", MAXPOOL); pool_free(p); return; }
     static int nlog; if (nlog++ < 32) VKLOG("memory pool %p+%#llx: device-local mirror%s", mem, (unsigned long long)size, g_vk.has.sparse_buffer ? ", backed in 2 MB granules on first use" : "");

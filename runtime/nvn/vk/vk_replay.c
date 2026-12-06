@@ -2023,6 +2023,7 @@ static void slow_frame(uint64_t frame) {
               (unsigned long long)frame, (now - t0) / 1e6, (b - pb) / 1e6, (unsigned long long)(n - pn),
               (w - pw) / 1e6, (u - pu) / 1e6, (ps.create_ns - pp) / 1e6, (ms.up_ns - pd) / 1e6,
               (j - pj) / 1e6, (c - pc) / 1e6);
+    vk_frame_timing_report(frame, report);
     if (g_op_timing) {
         static uint64_t prev[OP_COUNT_], prev_clock;
         uint64_t clock = PH_T(), largest = 0;

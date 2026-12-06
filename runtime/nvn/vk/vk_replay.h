@@ -11,6 +11,7 @@ extern "C" {
 #endif
 
 int vkr_init(void);
+void vk_frame_timing_report(uint64_t frame, int report);
 void vkr_shutdown(void);
 void vkr_sub_begin(void);                    // gfx_sub_begin, after vks_begin
 void vkr_exec(const uint8_t *handle);        // gfx_exec: one command list (JUMPs and CALLs followed)

@@ -122,7 +122,10 @@ static void romfs_check(const char* dir){
       ndn,nfn,dir,miss,nm>1? "are" : "is");
     WARN("RomFS: %s\n",g_romfs_problem); return; } }
 
+static int g_rom_load_timing;
 void romfs_init(void){
+  const char* timing=getenv("SWR_LOAD_TIMING");
+  g_rom_load_timing=timing && atoi(timing);
   pm_init(&g_romlock);
   char p[1200];
   if(g_romfs_dir_override[0] && plat_is_dir(g_romfs_dir_override)){ LOG("RomFS: %s\n",g_romfs_dir_override); romfs_build(g_romfs_dir_override); romfs_check(g_romfs_dir_override); return; }
@@ -155,11 +158,32 @@ static FILE* rf_open(const char* path){
   if(openf[lru].f) fclose(openf[lru].f);
   openf[lru].f=fopen(path,"rb"); openf[lru].path=path; openf[lru].last=++openclk; return openf[lru].f; }
 
+static void romfs_slow_read(u64 start, u64 size, const char* name){
+  if(!start) return;
+  u64 elapsed=plat_ns()-start;
+  if(elapsed>=25000000ull) LOG("load timing: RomFS read %.1f ms, %llu KiB, %s\n",
+    elapsed/1e6,(unsigned long long)(size/1024),name);
+}
+
+static void romfs_lock(void){
+  u64 lock_start=g_rom_load_timing ? plat_ns() : 0;
+  pm_lock(&g_romlock);
+  u64 lock_wait=lock_start ? plat_ns()-lock_start : 0;
+  if(lock_wait>=25000000ull) LOG("load timing: RomFS lock wait %.1f ms\n",lock_wait/1e6);
+}
+
 int romfs_read(u64 off, void* dst, u64 size){
   u8* d=dst;
-  if(rraw){ pm_lock(&g_romlock); int r=plat_pread(rraw,d,size,off); pm_unlock(&g_romlock); return r<0? -1 : 0; }
+  if(rraw){
+    romfs_lock();
+    u64 start=g_rom_load_timing ? plat_ns() : 0;
+    int r=plat_pread(rraw,d,size,off);
+    pm_unlock(&g_romlock);
+    romfs_slow_read(start,size,"romfs.bin");
+    return r<0? -1 : 0;
+  }
   if(off<rmeta_size){ u64 n=rmeta_size-off; if(n>size) n=size; memcpy(d,rmeta+off,n); d+=n; off+=n; size-=n; }
-  pm_lock(&g_romlock);
+  romfs_lock();
   while(size){
     int lo=0, hi=nrfiles-1, k=-1;
     while(lo<=hi){ int m=(lo+hi)/2; if(rfiles[m].off<=off){ k=m; lo=m+1; } else hi=m-1; }
@@ -177,8 +201,10 @@ int romfs_read(u64 off, void* dst, u64 size){
       { static const char* e=(const char*)1; if(e==(const char*)1) e=getenv("SWR_TRACE_ON_FILE");
         if(e && *e){ char pat[128]; snprintf(pat,sizeof pat,"%s",e); char* at=strchr(pat,'@'); u64 ms=0; if(at){ *at=0; ms=strtoull(at+1,NULL,10); }
           if(strstr(f->path+g_romdir_len,pat)){ g_trace_at_ns=plat_ns()+ms*1000000ull+1; LOG("trace: %s read, F5 trace in %llu ms\n",pat,(unsigned long long)ms); } } } }
+    u64 start=g_rom_load_timing ? plat_ns() : 0;
     FILE* fp=rf_open(f->path);
     if(!fp || plat_pread(fp,d,n,off-f->off)<(int)n){ memset(d,0,n); }
+    romfs_slow_read(start,n,f->path+g_romdir_len);
     d+=n; off+=n; size-=n;
   }
   pm_unlock(&g_romlock);

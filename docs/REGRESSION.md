@@ -83,6 +83,11 @@ Compare runs with `NXRT_VK_ASTC_PACK_RAM_MB=0` and a limit that covers the copie
 time, board entry gaps, texture pack reads and RAM hit count. Use a small limit or append a new entry to verify
 that data outside the snapshot still reads from disk.
 
+For load timing, enable `SWR_LOAD_TIMING=1` on the same warmed Raceway route in both builds. Check that the
+archive opens, the first-turn board draws, and the test exits normally. Compare `pool changes` on the first
+slow frame near archive open and the longest present gap over the following 20 seconds. The former covers
+memory-pool updates and the latter measures the visible pause.
+
 ## Level 1: unit tests
 
 ```sh

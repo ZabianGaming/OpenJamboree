@@ -318,6 +318,17 @@ tools/dev/finish-replay.ps1 -Replay minigame-bay-20261127-001232143
 tools/dev/finish-replay.ps1 -Replay minigame-bay-20261127-001232143 -Binaries -Apply
 ```
 
+### Board-load timing
+
+Run a separate replay with `SWR_LOAD_TIMING=1` and match the route and cache seeds used for the performance
+run. The Vulkan slow-frame line labeled `outside replay` reports time accumulated since the previous frame
+sample in memory-pool add/remove, submission setup and commit, frame upkeep, and present handoff. Other
+threads may contribute, so these are sampled operation totals. Do not sum them as a complete frame breakdown.
+
+Search for `load timing:` to find RomFS reads and lock waits of at least 25 ms and individual NVN pool
+initializations of at least 5 ms. NVN pool initialization includes some of the Vulkan pool work. Shorter
+operations can accumulate without appearing in those individual logs.
+
 ## 5. Reading an F5 trace
 
 Background F5 traces retain the draw log, shader files and constant-buffer data. Image dumps

@@ -30,6 +30,27 @@ static int g_window, g_sync_all, g_cpu_effects;
 static int g_origin_ll = 1;
 static uint64_t g_frame;
 static _Atomic uint64_t s_fences;
+static int g_frame_timing;
+enum frame_phase { FT_POOL, FT_BEGIN, FT_COMMIT, FT_TICK, FT_PRESENT, FT_COUNT };
+static _Atomic uint64_t g_frame_phase_ns[FT_COUNT];
+
+static uint64_t frame_phase_begin(void) { return g_frame_timing ? now_ns() : 0; }
+static void frame_phase_end(enum frame_phase phase, uint64_t start) {
+    if (start) atomic_fetch_add_explicit(&g_frame_phase_ns[phase], now_ns() - start, memory_order_relaxed);
+}
+void vk_frame_timing_report(uint64_t frame, int report) {
+    if (!g_frame_timing) return;
+    static uint64_t prev[FT_COUNT];
+    double ms[FT_COUNT];
+    for (int i = 0; i < FT_COUNT; ++i) {
+        uint64_t now = atomic_load_explicit(&g_frame_phase_ns[i], memory_order_relaxed);
+        ms[i] = (now - prev[i]) / 1e6;
+        prev[i] = now;
+    }
+    if (report)
+        VKLOG("slow frame %llu outside replay: pool changes %.1f ms, submit setup %.1f ms, submit commit %.1f ms, frame upkeep %.1f ms, present handoff %.1f ms",
+              (unsigned long long)frame, ms[FT_POOL], ms[FT_BEGIN], ms[FT_COMMIT], ms[FT_TICK], ms[FT_PRESENT]);
+}
 
 static void on_close(void) { VKLOG("window closed: ending the run"); nxrt_logf("window closed by the user"); ExitProcess(0); }
 // DM_CTL's renderer commands (host/ctl_gfx.h)
@@ -45,6 +66,7 @@ static BOOL CALLBACK start(PINIT_ONCE o, PVOID p, PVOID *c) {
     int validation = 1;   // debug builds validate (docs/m5-vulkan.md §2)
 #endif
     if ((e = getenv("NXRT_VK_VALIDATION"))) validation = atoi(e) != 0;
+    g_frame_timing = (e = getenv("SWR_LOAD_TIMING")) && atoi(e);
     int headless = (e = getenv("NXRT_VK_HEADLESS")) && atoi(e);
     int mode = VKP_FIFO;
     if ((e = getenv("NXRT_VK_PRESENT"))) mode = !strcmp(e, "mailbox") ? VKP_MAILBOX : !strcmp(e, "immediate") ? VKP_IMMEDIATE : VKP_FIFO;
@@ -83,8 +105,17 @@ void gfx_set_queue_origin_lower_left(int on) { vkr_set_queue_origin_lower_left(o
 void bf_want_note(const char *key) { (void)key; }
 
 // ---------- Memory pools ----------
-void gfx_pool_add(const void *mem, uint64_t size) { up(); vkm_pool_add(mem, size); }
-void gfx_pool_del(const void *mem) { vkm_pool_del(mem); }
+void gfx_pool_add(const void *mem, uint64_t size) {
+    up();
+    uint64_t start = frame_phase_begin();
+    vkm_pool_add(mem, size);
+    frame_phase_end(FT_POOL, start);
+}
+void gfx_pool_del(const void *mem) {
+    uint64_t start = frame_phase_begin();
+    vkm_pool_del(mem);
+    frame_phase_end(FT_POOL, start);
+}
 void gfx_alias_drop_pool(const void *pool) { vkt_drop_pool(pool); }
 int gfx_addr(uint64_t addr, uint64_t len, void **buf, uint64_t *off) {
     VkBuffer b; VkDeviceSize o;
@@ -107,7 +138,12 @@ void gfx_res_counts(uint32_t tick, const char *why) {
 // ---------- Submissions ----------
 static sync_t **g_syncs; static int g_nsync, g_csync;   // fences recorded by this submission: they get its value at the commit
 void gfx_prepare(void) { up(); }
-void gfx_sub_begin(void) { up(); vks_begin(); g_nsync = 0; vkt_in_submission(); vkr_sub_begin(); }
+void gfx_sub_begin(void) {
+    up();
+    uint64_t start = frame_phase_begin();
+    vks_begin(); g_nsync = 0; vkt_in_submission(); vkr_sub_begin();
+    frame_phase_end(FT_BEGIN, start);
+}
 void gfx_queue_activate(uint64_t serial) { vkr_queue_activate(serial); }
 void gfx_queue_forget(uint64_t serial) { vkr_queue_forget(serial); }
 void gfx_sub_index(const uint64_t *h, int n) { (void)h; (void)n; }
@@ -129,11 +165,13 @@ void gfx_sub_event(volatile uint32_t *val, uint32_t mode, uint32_t v) { vks_post
 void gfx_sub_counter(uint64_t addr, uint32_t type) { vks_post_counter(addr, type); }
 uint64_t gfx_sub_commit(void) {
     static uint64_t synced_frame = ~0ull;   // once a frame: until the replay asks for ranges as it uses them (vkm_use)
+    uint64_t start = frame_phase_begin();
     vkr_sub_end();
     if (g_sync_all && synced_frame != g_frame) { synced_frame = g_frame; vkm_sync_all(); }
     uint64_t v = vks_commit();
     for (int i = 0; i < g_nsync; i++) { g_syncs[i]->fence = v; g_syncs[i]->fenced = 1; }
     g_nsync = 0;
+    frame_phase_end(FT_COMMIT, start);
     return v;
 }
 uint64_t gfx_last_fence(void) { return atomic_load(&g_vk.tl_assigned); }
@@ -149,7 +187,12 @@ void gfx_exec(const uint8_t *handle) { vkr_exec(handle); }
 // ---------- Presentation ----------
 static void frame_tick(void) {
     uint64_t f = ++g_frame;
-    vkm_frame_tick(f); vkt_frame(f); vkr_frame(f); vkf_frame(f);
+    uint64_t start = frame_phase_begin();
+    vkm_frame_tick(f); vkt_frame(f);
+    frame_phase_end(FT_TICK, start);
+    vkr_frame(f);
+    start = frame_phase_begin();
+    vkf_frame(f);
     if (f % 3000 == 0) {
         uint64_t subs, qsubs, empty, posted; vks_stats(&subs, &qsubs, &empty, &posted);
         uint64_t pc, ps, pb, pl; vkpc_stats(&pc, &ps, &pb, &pl);
@@ -160,15 +203,18 @@ static void frame_tick(void) {
               (unsigned long long)r.passes, (unsigned long long)r.tex_copies, (unsigned long long)r.copies, (unsigned long long)r.updates, (unsigned long long)r.fills,
               (unsigned long long)atomic_load(&s_fences), (unsigned long long)pb, (unsigned long long)ps, atomic_load(&g_vk.val_errors), atomic_load(&g_vk.val_warnings));
     }
+    frame_phase_end(FT_TICK, start);
 }
 uint64_t gfx_present(const tex_t *t, double period_s, const int crop[4]) {
     up(); frame_tick();
+    uint64_t start = frame_phase_begin();
     if (t && t->serial) vkt_resolve(t);   // a texture presented without being drawn into this run still has an image to show
     char window_shot[1200];
     vks_shot_present(t, g_frame, crop, window_shot, sizeof window_shot);
     vkc_start();
     uint64_t tk = vkp_enqueue(t ? t->serial : 0, period_s, atomic_load(&g_vk.tl_assigned), crop, g_origin_ll, window_shot);
     vkc_gate(g_frame);
+    frame_phase_end(FT_PRESENT, start);
     return tk;
 }
 uint64_t gfx_present_ext(uint64_t serial, double period, void *ev, uint64_t ev_val, const int crop[4]) {
