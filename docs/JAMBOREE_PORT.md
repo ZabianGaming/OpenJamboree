@@ -750,6 +750,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 
 ### Bug 36: native renderer (renderer=vulkan) bring-up
 
+Full status, setup, bugs, next steps and tips for whoever continues: `docs/PLAN_NATIVE_GPU.md`.
+
 The goal is to replace the OpenGL GPU emulation with the game's NVN calls drawn directly by Vulkan (no command
 decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Recomp repository has this renderer
 (`runtime/nvn`, `tools/nxshader`); the 0.4.1 release package this port started from left both out.

@@ -71,6 +71,8 @@ updating a game.
 
 ### Native renderer (renderer=vulkan, in development)
 
+Plan, status and the full setup are in `docs/PLAN_NATIVE_GPU.md`.
+
 `runtime/nvn` (the NVN layer on Vulkan) builds into `build/nvn/libnvn.a` with `deps/python/python.exe tools/build_nvn.py`;
 `switchrecomp.py` links it when that file exists. It needs, in `deps/external`: `deps/Vulkan-Headers/include`,
 `tools/glslang/bin/glslang.exe` and `spirv-tools-build/tools/spirv-opt.exe` (see bug 36 in the port notes for the
