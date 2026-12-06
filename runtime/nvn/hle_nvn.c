@@ -2371,4 +2371,47 @@ NXRT_API void adapter_nvnMemoryPoolBuilderSetNativeHandleNVX(NxwGuestCpu *cpu) {
     if (swr_nvn_native_mem((uint32_t)x[1], &a, &n) && a) { b->mem = (void *)(uintptr_t)a; if (!b->size || b->size > n) b->size = n; }
     if (nl++ < 8) LOG("nvn: pool from native handle %u -> %#llx size %#llx", (unsigned)x[1], (unsigned long long)a, (unsigned long long)n); }
 NXRT_API void adapter_nvnSyncInitializeFromNvRmSyncNVX(NxwGuestCpu *cpu) {
-    uint64_t *x = cpu->x; x[0] = h_nvnSyncInitialize((NVNsync *)(uintptr_t)x[0], (NVNdevice *)(uintptr_t)x[1]); }
+    uint64_t *x = cpu->x; sync_t *o = (sync_t *)(uintptr_t)x[0];
+    x[0] = h_nvnSyncInitialize((NVNsync *)o, (NVNdevice *)(uintptr_t)x[1]);
+    /* OpenJamboree: signaled (fence 0, always reached). The runtime runs NVDEC / VIC jobs at submit, so the work behind the
+       NvRm sync is already done; left unfenced, nvnSyncWait on it timed out every time (port notes bug 36) */
+    if (o && x[0]) { o->fenced = 1; o->fence = 0; } }
+/* OpenJamboree: the two entries a game's movie player asks for to have the video hardware (VIC) write decoded frames
+   straight into an NVN texture (port notes bug 36). Without them it got NULL and stopped after three frames.
+   nvnTextureGetNvRmSurfaceNVX(texture, device, NvRmSurface *out) -> storage size. The layout of the surface record is the
+   one the SDK's own driver writes (seen in Jamboree 1.1.0): width, height, NvColorFormat (u64), layout (1 pitch, 3 block
+   linear), pitch, nvmap handle, offset, kind 0xFE, log2 block height, size at +56. The handle is made for the texture's
+   pool memory, so the runtime's VIC writes into the pool, where the replay layer picks up CPU-side writes */
+uint32_t swr_nvmap_handle_for(uint64_t addr, uint64_t size);   /* runtime/nvdrv.c */
+static uint64_t nvx_color_format(int f) {
+    switch (f) {
+    case NVN_FORMAT_RGBA8: return 0x200A62120ull;   /* A8B8G8R8, what the SDK reports for the movie texture */
+    default: { static int nl; if (nl++ < 8) LOG("[RED] nvnTextureGetNvRmSurfaceNVX: format %#x has no NvColorFormat here, reported as RGBA8", f); }
+        return 0x200A62120ull;
+    }
+}
+NXRT_API void adapter_nvnTextureGetNvRmSurfaceNVX(NxwGuestCpu *cpu) {
+    uint64_t *x = cpu->x; const tex_t *t = (const tex_t *)(uintptr_t)x[0]; uint32_t *o = (uint32_t *)(uintptr_t)x[2];
+    if (!t || !o) { x[0] = 0; return; }
+    memset(o, 0, 88);
+    int bw = 1, bh = 1, bpb = nvn_fmt_bpb(t->d.format, &bw, &bh); if (!bpb) bpb = 4;
+    int linear = (t->d.flags & NVN_TEXTURE_FLAGS_LINEAR) != 0;
+    uint32_t w = t->d.width, h = t->d.height, pitch = linear && t->d.stride ? t->d.stride : (((w + bw - 1) / bw) * (uint32_t)bpb + 63) & ~63u;
+    uint64_t base = t->pool ? (uint64_t)(uintptr_t)t->pool->mem : (uint64_t)(uintptr_t)t->mem, size = t->L.size;
+    uint32_t hmem = t->pool ? swr_nvmap_handle_for(base, t->pool->size) : swr_nvmap_handle_for((uint64_t)(uintptr_t)t->mem, size);
+    uint64_t cf = nvx_color_format(t->d.format);
+    o[0] = w; o[1] = h; memcpy(o + 2, &cf, 8);
+    o[4] = linear ? 1 : 3; o[5] = pitch; o[6] = hmem; o[7] = t->pool ? (uint32_t)t->off : 0;
+    o[8] = linear ? 0 : 0xFE; o[9] = linear ? 0 : t->L.tileH; o[13] = 0x80000000u; memcpy(o + 14, &size, 8);
+    static int nl; if (nl++ < 6) LOG("nvn: NvRm surface of texture %ux%u format %#x: %s, pitch %u, nvmap %u + %#llx, block height %u, %#llx bytes",
+                                     w, h, t->d.format, linear ? "pitch" : "block linear", pitch, hmem, (unsigned long long)(t->pool ? t->off : 0), linear ? 0 : t->L.tileH, (unsigned long long)size);
+    x[0] = size;
+}
+/* nvnSyncGetNvRmSyncNVX(sync, NvRmSync *out) -> true. The SDK's driver hands back the sync's GPU fence, or an empty
+   NvRmSync for a sync that was never fenced. Here the GPU work behind the sync is waited for first (the frame it read is
+   done) and the NvRmSync is left empty, so the video hardware has nothing to wait on */
+NXRT_API void adapter_nvnSyncGetNvRmSyncNVX(NxwGuestCpu *cpu) {
+    uint64_t *x = cpu->x; const NVNsync *s = (const NVNsync *)(uintptr_t)x[0];
+    if (s && ((const sync_t *)s)->fenced) h_nvnSyncWait(s, 1000000000ull);
+    x[0] = 1;
+}

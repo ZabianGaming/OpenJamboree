@@ -57,8 +57,9 @@ def compile1(src):
     deps = obj[:-2] + '.d'
     if os.path.exists(obj) and os.path.exists(deps):
         t = os.path.getmtime(obj)
-        try: names = open(deps).read().replace(chr(92) + chr(10), ' ').split()[1:]
+        try: names = [n.replace('\0', ' ') for n in open(deps).read().replace(chr(92) + chr(10), ' ').replace(chr(92) + ' ', '\0').split()[1:]]   # gcc writes a space in a path as '\ '
         except OSError: names = [src]
+        names.append(src)
         names = [n for n in names if n.endswith(('.c', '.h', '.cpp', '.inc', '.hpp'))]
         if all(os.path.getmtime(n) <= t for n in names if os.path.exists(n)): return obj, None
     cpp = src.endswith('.cpp')

@@ -122,6 +122,8 @@ NXRT_API void adapter_nvnProgramSetShaders(NxwGuestCpu *cpu);
 NXRT_API void adapter_nvnSyncInitialize(NxwGuestCpu *cpu);
 NXRT_API void adapter_nvnMemoryPoolBuilderSetNativeHandleNVX(NxwGuestCpu *cpu);
 NXRT_API void adapter_nvnSyncInitializeFromNvRmSyncNVX(NxwGuestCpu *cpu);
+NXRT_API void adapter_nvnTextureGetNvRmSurfaceNVX(NxwGuestCpu *cpu);
+NXRT_API void adapter_nvnSyncGetNvRmSyncNVX(NxwGuestCpu *cpu);
 NXRT_API void adapter_nvnSyncFinalize(NxwGuestCpu *cpu);
 NXRT_API void adapter_nvnSyncSetDebugLabel(NxwGuestCpu *cpu);
 NXRT_API void adapter_nvnQueueFenceSync(NxwGuestCpu *cpu);
@@ -2668,5 +2670,7 @@ const nxrt_hle_entry nxrt_hle_table[] = {
     {"nvnWindowGetAcquireTimeout", NXRT_HLE_NVN, 0, "names.txt", NULL, adapter_nvnWindowGetAcquireTimeout},
     {"nvnMemoryPoolBuilderSetNativeHandleNVX", NXRT_HLE_NVN, 1, "hle_nvn.c", NULL, adapter_nvnMemoryPoolBuilderSetNativeHandleNVX},
     {"nvnSyncInitializeFromNvRmSyncNVX", NXRT_HLE_NVN, 1, "hle_nvn.c", NULL, adapter_nvnSyncInitializeFromNvRmSyncNVX},
+    {"nvnTextureGetNvRmSurfaceNVX", NXRT_HLE_NVN, 1, "hle_nvn.c", NULL, adapter_nvnTextureGetNvRmSurfaceNVX},
+    {"nvnSyncGetNvRmSyncNVX", NXRT_HLE_NVN, 1, "hle_nvn.c", NULL, adapter_nvnSyncGetNvRmSyncNVX},
 };
-const unsigned nxrt_hle_count = 746;
+const unsigned nxrt_hle_count = 748;

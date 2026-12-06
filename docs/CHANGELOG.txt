@@ -1,7 +1,7 @@
 OpenJamboree (unreleased)
 
-- Developers: the native Vulkan renderer from Switch2Recomp (renderer=vulkan) is imported for testing. It doesn't
-  get past the opening movie yet and isn't in release builds.
+- Developers: the native Vulkan renderer from Switch2Recomp (renderer=vulkan) is imported for testing. It plays the
+  opening movie and reaches the title screen, with texture problems, and isn't in release builds.
 
 OpenJamboree 1.0.5 (2026-12-06) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 

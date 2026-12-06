@@ -766,6 +766,18 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   (its text looks blocky) but the movie stays black and the game doesn't move on, and Enter (+) doesn't skip it. The
   log has no `video:` line, so the movie decoder (NVDEC/VIC) isn't running in this mode; upstream's glue stubs
   `vdec_playing()`. The test window also doesn't close by itself at the end.
+- Opening movie (2026-12-06): the movie player asks for `nvnTextureGetNvRmSurfaceNVX` and `nvnSyncGetNvRmSyncNVX`,
+  which the NVN layer didn't have, so it got NULL and stopped after three frames. Added both (`hle_nvn.c`): the surface
+  record copies what the SDK's own driver writes (logged from the OpenGL path: 1920x1080, A8B8G8R8 `0x200A62120`,
+  layout 3 block linear, pitch 7680, nvmap handle, offset, kind 0xFE, size at +56), with an nvmap handle made over the
+  texture's pool (`swr_nvmap_handle_for` in `nvdrv.c`) so the runtime's VIC writes the frames into the pool; the sync
+  entry waits for the GPU work and leaves the NvRmSync empty. Then decoding still stopped after 4 jobs: a sync made by
+  `nvnSyncInitializeFromNvRmSyncNVX` was never signaled, and the player waited on it; it is signaled now (fence 0),
+  since the runtime runs NVDEC / VIC jobs at submit. `build_nvn.py` also missed changed files (gcc writes spaces in
+  dependency paths as `\ `). Result: the movie plays (5760 frames decoded in 100 s), and after 3 minutes the game is
+  at the title screen ("Press A+B"), 393 draws a frame, 147 shaders translated, none failed.
+- Still wrong at the title screen: text and images look dithered or blocky (no ASTC conversion is involved: all
+  textures are native formats), and Enter didn't get past the title in the test (input in this mode not checked yet).
 - Census (OpenGL, 80 s intro to the Raceway): 537 NVN functions looked up, 200 called; busiest per frame are uniform
   buffer binds (1000), buffer addresses (528), buffer maps (352), command list calls (345), texture handles (277).
 
@@ -1105,9 +1117,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (bug 36, branch `feat/vulkan-nvn`): get the opening movie decoding in `renderer=vulkan` (NVDEC/VIC
-  frames into a Vulkan image) so the game gets past it; then the title screen, menus and a board, checking draws
-  against OpenGL; translate all shaders at setup instead of while playing; bundle or replace the .NET translator;
+- Native renderer (bug 36, branch `feat/vulkan-nvn`): the dithered / blocky textures and text at the title screen;
+  input past the title; then menus and a board, checking draws against OpenGL; translate all shaders at setup instead of while playing; bundle or replace the .NET translator;
   test on the Legion Go (AMD).
 
 0. AMD: the mapped readback (1.0.4) still crashed on both cards. A log from a build with fix 2 (persistently mapped
