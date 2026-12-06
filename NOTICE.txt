@@ -76,6 +76,10 @@ MIT); it is written anew in C# and draws its own dice backdrop and mark, with no
 (launcher/app/Updater.cs) follows the same launcher's updater (runtime/ui/launcher/launcher_update.cpp and
 tools/prepare/update.py: the checksum check, the swap with a rollback, Undo), written anew in C#. The release package brings the embedded Python 3.14 from NuGet (PSF license, deps/python/LICENSE.txt).
 
+The widescreen option (recompiler/nxloader.py TUNE_SITES) uses the places where the game builds its 16:9 aspect
+ratio found by Fl4sh's 21:9 Ultrawide mod for emulators (https://github.com/Fl4sh9174); none of the mod's files are
+included, and the live switching and the HUD camera are this port's own.
+
 The OpenJamboree logo (docs/art/logo-512.png, launcher/app/logo.png and icon.ico, runtime/icon/openjamboree.ico) was
 provided by the project owner for this port.
 

@@ -32,7 +32,7 @@ import nxloader, codegen
 RT = os.path.join(ROOT, 'runtime')
 RUNTIME_SRC = ['plat', 'mem', 'kernel', 'ipc', 'svc_core', 'audio', 'svc_hid', 'svc_fs', 'svc_vi', 'nvdrv', 'svc_ns2', 'sm86', 'gpu', 'gpu_engines',
                'gpu_3d', 'loader', 'main', 'nvn_hook', 'nvn_glue', 'settings_ui']
-ABI = 1
+ABI = 2   # 2: RtAPI.tune (live settings in the code)
 # portable compilers in the project: deps/tcc, the GCC package (deps/gcc), w64devkit
 CC_DIRS = [os.path.join(ROOT, *d) for d in (('deps', 'tcc'), ('tools', 'tcc'), ('deps', 'gcc', 'bin'), ('deps', 'gcc', 'Library', 'bin'),
                                              ('w64devkit', 'bin'))]
