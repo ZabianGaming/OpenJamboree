@@ -44,6 +44,7 @@ Why:
 | Shader prewarming | verified on first-turn Raceway and Minigame Bay entry |
 | ASTC texture pack | reduces the Raceway entry hitch to about a second with an empty pipeline cache |
 | Pipeline prewarming | a seeded pipeline list reduces the warm-texture Raceway gap to roughly 0.3 seconds |
+| ASTC pack RAM preload | optional mode serves existing pack data without disk reads during texture upload |
 | Opening movie | plays (NVDEC/VIC frames into the NVN texture) |
 | Title screen | reached after about 3 minutes, 393 draws a frame |
 | Texture quality | title logo and player-count textures verified with Tegra X1 GOB order |

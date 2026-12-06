@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm texture and pipeline caches shorten Raceway's entry hitch. See bugs 36–46 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. See bugs 36–47 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -916,6 +916,21 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   The replay interval can include texture uploads, pipeline work and waiting within the walk. It gives a
   narrower scope for profiling the remaining time.
 
+### Bug 47: warmed ASTC pack reads contribute to the Raceway entry hitch (open)
+
+- A warm-shader, warm-texture and warm-pipeline trace put 331 ms of a single entry frame inside indexed draw
+  commands. The texture report for that window recorded 202 pack reads and zero transcodes. In a separate
+  unprofiled run during host activity, the pack reported 2,712 ms reading cached data, and the longest entry
+  frame logged 2,752 ms of ASTC joins.
+- Slow frames can now log their busiest command type with `NXRT_VK_OP_TIMING=1`. The timed draw includes the
+  operations it calls, including texture preparation. This profiling mode is separate from the unprofiled timings.
+- An optional startup preload holds an immutable prefix of the existing ASTC pack in RAM. A fixture confirmed
+  byte-identical plain and compact entries and verified disk fallback for an appended entry. A background
+  Raceway run loaded the 56 MiB pack in 17 ms, served 240 of 240 pack hits from RAM in the first board-entry
+  texture report, and recorded a 423 ms longest present gap after the archive opened.
+- The matching disk control was blocked by an active game session. The RAM run verifies the storage path.
+  A same-build comparison is still needed to quantify the frame-time effect.
+
 ## 3. Features added
 
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
@@ -1177,6 +1192,9 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
 - 2026-12-06, four Vulkan Raceway pipeline-cache replays on RTX 4060 Ti: a seeded pipeline list shortened the
   entry hitch. The longest present gap fell from 1,067 ms with both seed files absent to 276 ms
   with both loaded. See bug 46 for the conditions and individual results.
+- 2026-12-06, background Vulkan Raceway with an ASTC pack in RAM on RTX 4060 Ti: the copied checkpoint
+  opened the board and the runner closed with exit code 0. The first entry texture report served all 240
+  pack hits from RAM. See bug 47 for the profiling result and pending disk control.
 - 2026-12-06, background Vulkan Minigame Bay on RTX 4060 Ti: the copied Minigame Bay save reached Free Play, selected
   Lumber Tumble, played a round and returned to the Free Play results menu. Several scenes rendered partially black
   while shaders translated. Later captures showed the bridge and water during the round. The missing-target counter
@@ -1286,8 +1304,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): profile hot operations within command replay during the residual Raceway hitch and
-  extend shader and pipeline prewarming checks to more scenes. Investigate finding shader records at setup.
+- Native renderer (`feat/vulkan-nvn`): run the same-build disk control for Raceway's RAM preload, then profile
+  pool preparation and time outside command replay. Extend prewarming checks to more scenes and investigate
+  finding shader records at setup.
   Expand Vulkan minigame coverage, check descriptor arrays and cube-view mismatches, compare movie timing against
   OpenGL, and test the Legion Go (AMD).
 

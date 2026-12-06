@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <new>
 #include <deque>
 #include <mutex>
 #include <condition_variable>
@@ -173,7 +175,9 @@ extern "C" size_t vka_bc7_size(uint32_t w, uint32_t h, uint32_t slices) { return
 struct pk_ent { uint64_t lo, hi, off; uint32_t size, pad; };   // size: the level's BC3 bytes; pad bit 0: stored compact (size / 2 bytes)
 static inline uint64_t pk_stored(const pk_ent &x) { return (x.pad & 1) ? x.size / 2 : x.size; }
 static std::mutex g_pk_mu; static std::unordered_map<uint64_t, pk_ent> g_pk; static HANDLE g_pk_data = INVALID_HANDLE_VALUE, g_pk_index = INVALID_HANDLE_VALUE; static uint64_t g_pk_end, g_pk_max; static int g_pk_state;
-static std::atomic<uint64_t> s_pk_hits, s_pk_miss, s_pk_read_ns, s_pk_hit_b;
+static std::atomic<uint64_t> s_pk_hits, s_pk_miss, s_pk_read_ns, s_pk_hit_b, s_pk_ram_hits;
+static std::unique_ptr<uint8_t[]> g_pk_ram;
+static size_t g_pk_ram_size;
 static void pk_open() {   // g_pk_mu held
     g_pk_state = -1;
     const char *e = getenv("NXRT_VK_ASTC_PACK"); if (e && *e == '0') return;
@@ -195,6 +199,31 @@ static void pk_open() {   // g_pk_mu held
     LARGE_INTEGER z; z.QuadPart = (LONGLONG)n * sizeof(pk_ent); SetFilePointerEx(g_pk_index, z, NULL, FILE_BEGIN); SetEndOfFile(g_pk_index);
     g_pk_state = 1;
     ALOG("ASTC pack: %ls holds %llu pieces, %llu MB", d, (unsigned long long)g_pk.size(), (unsigned long long)(g_pk_end >> 20));
+}
+
+// Cache an immutable prefix of the append-only data file. Entries written later still read from disk.
+static void pk_prime_ram() {
+    const char *e = getenv("NXRT_VK_ASTC_PACK_RAM_MB");
+    long mb = e ? strtol(e, nullptr, 10) : 0;
+    if (mb <= 0) return;
+    if (mb > 1024) mb = 1024;
+    std::lock_guard<std::mutex> lock(g_pk_mu);
+    if (!g_pk_state) pk_open();
+    if (g_pk_state != 1 || !g_pk_end || g_pk_ram) return;
+    uint64_t limit = (uint64_t)mb << 20;
+    DWORD size = (DWORD)(g_pk_end < limit ? g_pk_end : limit);
+    std::unique_ptr<uint8_t[]> data(new (std::nothrow) uint8_t[size]);
+    uint64_t start = now_ns();
+    LARGE_INTEGER zero = {};
+    DWORD got = 0;
+    if (!data || !SetFilePointerEx(g_pk_data, zero, NULL, FILE_BEGIN) ||
+        !ReadFile(g_pk_data, data.get(), size, &got, NULL) || got != size) {
+        ALOG("ASTC pack: RAM preload failed; reading from disk");
+        return;
+    }
+    g_pk_ram = std::move(data);
+    g_pk_ram_size = size;
+    ALOG("ASTC pack: preloaded %lu bytes into RAM in %.1f ms", (unsigned long)size, (now_ns() - start) / 1e6);
 }
 // ---------- Prefetch: levels transcoded (or read from the pack) on a worker when the game registers the texture, kept in memory until its upload takes them ----------
 // The upload then copies instead of reading the pack or transcoding on the replay thread, which holds the texture lock meanwhile (vk_tex.c vkt_resolve). Keyed by
@@ -247,12 +276,19 @@ extern "C" int vka_pack_get(const uint8_t *astc, uint32_t w, uint32_t h, int bw,
 static int pk_read(const vka_key &kk, uint8_t *out, size_t size) {
     const vka_key *key = &kk;
     pk_ent x; int found = 0;
+    const uint8_t *ram = nullptr;
     { std::lock_guard<std::mutex> l(g_pk_mu); if (!g_pk_state) pk_open(); if (g_pk_state < 0) return 0;
-      auto it = g_pk.find(key->lo); if (it != g_pk.end() && it->second.hi == key->hi && it->second.size == size) { x = it->second; found = 1; } }
+      auto it = g_pk.find(key->lo);
+      if (it != g_pk.end() && it->second.hi == key->hi && it->second.size == size) {
+          x = it->second; found = 1;
+          if (g_pk_ram && x.off <= g_pk_ram_size && pk_stored(x) <= g_pk_ram_size - x.off)
+              ram = g_pk_ram.get() + x.off;
+      } }
     if (!found) { s_pk_miss++; return 0; }
     uint64_t t0 = now_ns(); OVERLAPPED ov; memset(&ov, 0, sizeof ov); ov.Offset = (DWORD)x.off; ov.OffsetHigh = (DWORD)(x.off >> 32); DWORD got = 0;
     DWORD want = (DWORD)pk_stored(x);
-    if (!ReadFile(g_pk_data, out, want, &got, &ov) || got != want) return 0;
+    if (ram) { memcpy(out, ram, want); s_pk_ram_hits++; }
+    else if (!ReadFile(g_pk_data, out, want, &got, &ov) || got != want) return 0;
     if (x.pad & 1) {   // compact: the colour halves are in the first size / 2 bytes; spread them back from the end so nothing is overwritten before it is read
         size_t nb = size / 16;
         for (size_t b = nb; b-- > 0; ) { uint8_t c[8]; memcpy(c, out + b * 8, 8); uint8_t *o = out + b * 16;
@@ -281,7 +317,9 @@ extern "C" void vka_pack_put(const vka_key *key, const uint8_t *data, size_t siz
     DWORD p2 = 0; if (!WriteFile(g_pk_index, &x, sizeof x, &p2, NULL) || p2 != sizeof x) return;
     g_pk[x.lo] = x; g_pk_end += n;
 }
-extern "C" void vka_pack_stats(uint64_t *hits, uint64_t *misses, uint64_t *hit_bytes, uint64_t *read_ns) { *hits = s_pk_hits; *misses = s_pk_miss; *hit_bytes = s_pk_hit_b; *read_ns = s_pk_read_ns; }
+extern "C" void vka_pack_stats(uint64_t *hits, uint64_t *misses, uint64_t *hit_bytes, uint64_t *read_ns, uint64_t *ram_hits) {
+    *hits = s_pk_hits; *misses = s_pk_miss; *hit_bytes = s_pk_hit_b; *read_ns = s_pk_read_ns; *ram_hits = s_pk_ram_hits;
+}
 
 // ---------- The high-quality worker ----------
 struct job { vka_key key; std::vector<uint8_t> astc; uint32_t w, h, s; int bw, bh, srgb; };
@@ -363,6 +401,7 @@ extern "C" int vka_poll(vka_ready_fn fn, void *user, int max) {
 extern "C" void vka_wait_idle(void) { std::unique_lock<std::mutex> lk(g_mu); g_idle_cv.wait(lk, [] { return g_jobs.empty() && !g_busy; }); }
 
 extern "C" int vka_init(const char *dir) {
+    pk_prime_ram();
     if (dir && *dir) MultiByteToWideChar(CP_UTF8, 0, dir, -1, g_dir, MAX_PATH);
     else {
         const char *e = getenv("NXRT_VK_CACHE_DIR"); wchar_t base[MAX_PATH] = L"";

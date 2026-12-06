@@ -1853,16 +1853,22 @@ static void wait_event(volatile uint32_t *val, uint32_t mode, uint32_t v) {
 }
 
 // ---------- The record walk (nvn_mtl.m mtl_exec; the framing checks of track B's walk) ----------
+// Optional timing by opcode. CALL itself is excluded because its child records are timed individually.
+static _Atomic uint64_t g_op_cycles[OP_COUNT_];
+static int g_op_timing;
+
 static void bad_record(const uint8_t *p, op_hdr h, const char *why) {
     if (g_st.bad++ < 8) VKRED("%s at %p (op %u, size %u): the rest of this command list is not replayed", why, (const void *)p, h.op, h.size);
 }
 static int walk(const uint8_t *p, int depth, uint64_t *budget) {
+    int timed = g_op_timing;
     for (;;) {
         op_hdr h; memcpy(&h, p, sizeof h);
         if (!(*budget)--) { bad_record(p, h, "more than 16M records in one list (a JUMP loop?)"); return -1; }
         if (h.op >= OP_COUNT_ || h.size < 8 || (h.size & 7) || (h.op != OP_END && h.size > (64u << 20))) { bad_record(p, h, "a malformed record"); return -1; }
         const uint8_t *a = p + 8;
         g_st.records++;
+        uint64_t start = timed && h.op != OP_CALL ? PH_T() : 0;
         switch (h.op) {
         case OP_END: return 0;
         case OP_BEGIN: break;
@@ -1896,6 +1902,7 @@ static int walk(const uint8_t *p, int depth, uint64_t *budget) {
         case OP_TF_BIND: break;
         default: state_op(h.op, a); break;
         }
+        if (start) atomic_fetch_add_explicit(&g_op_cycles[h.op], PH_T() - start, memory_order_relaxed);
         p += h.size;
     }
 }
@@ -2010,11 +2017,26 @@ static void slow_frame(uint64_t frame) {
     uint64_t c = atomic_load_explicit(&g_walk_ns, memory_order_relaxed);
     vkp_stats_t ps; vkp_stats(&ps); struct { uint64_t up_ns; } ms = {vkm_up_ns()};   // not vkm_stats: it walks every pool under the lock, every frame
     static int slow_ms = -1; if (slow_ms < 0) slow_ms = vkc_int("slow_ms", 50);   // NXRT_VK_SLOW_MS: frames longer than this get a line (tools/stutter.py reads them)
-    if (t0 && now - t0 > (uint64_t)slow_ms * 1000000 && nlog++ < 20000)
+    int report = t0 && now - t0 > (uint64_t)slow_ms * 1000000 && nlog++ < 20000;
+    if (report)
         VKLOG("slow frame %llu: %.0f ms: sparse binds %.0f ms (%llu), GPU waits %.0f ms, texture uploads %.0f ms, pipelines %.0f ms, pool copies %.0f ms, ASTC joins %.0f ms, command replay %.0f ms",
               (unsigned long long)frame, (now - t0) / 1e6, (b - pb) / 1e6, (unsigned long long)(n - pn),
               (w - pw) / 1e6, (u - pu) / 1e6, (ps.create_ns - pp) / 1e6, (ms.up_ns - pd) / 1e6,
               (j - pj) / 1e6, (c - pc) / 1e6);
+    if (g_op_timing) {
+        static uint64_t prev[OP_COUNT_], prev_clock;
+        uint64_t clock = PH_T(), largest = 0;
+        int busiest = 0;
+        for (int op = 0; op < OP_COUNT_; op++) {
+            uint64_t cycles = atomic_load_explicit(&g_op_cycles[op], memory_order_relaxed);
+            if (cycles - prev[op] > largest) { largest = cycles - prev[op]; busiest = op; }
+            prev[op] = cycles;
+        }
+        if (report && largest && clock > prev_clock)
+            VKLOG("slow frame %llu replay opcode %d: %.1f ms", (unsigned long long)frame,
+                  busiest, (double)largest / (double)(clock - prev_clock) * ((now - t0) / 1e6));
+        prev_clock = clock;
+    }
     t0 = now; pb = b; pn = n; pw = w; pu = u; pj = j; pp = ps.create_ns; pd = ms.up_ns; pc = c;
 }
 void vkr_frame(uint64_t frame) {
@@ -2104,6 +2126,7 @@ void vkr_frame(uint64_t frame) {
 }
 
 int vkr_init(void) {
+    g_op_timing = vkc_int("op_timing", 0);
     if (vksh_init() || vkpl_init()) return -1;
     if (!g_vk.has.null_descriptor) VKRED("the device has no null descriptors (VK_EXT_robustness2): unbound textures and images are not replayed correctly");
     VkBufferUsageFlags bu = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;

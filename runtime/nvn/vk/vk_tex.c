@@ -159,7 +159,12 @@ void vkt_log_stats(void) {
             (unsigned long long)(d - pd), (unsigned long long)(hh - ph), (unsigned long long)(fst - pfst), (unsigned long long)(fmi - pfmi), (unsigned long long)atomic_load(&s_pf_jobs), (unsigned long long)(by >> 20), (unsigned long long)atomic_load(&s_pf_dropped));
         pd = d; ph = hh; pfst = fst; pfmi = fmi; }
       VKLOG("uploads, last 5 s: read %.0f ms, convert %.0f ms, staging %.0f ms (%llu waits for the GPU so far), waiting for the ASTC workers %.0f ms; %llu textures back after eviction, %llu MB", (r - pr) / 1e6, (c - pc) / 1e6, (s - ps) / 1e6, (unsigned long long)ms.staging_waits, (j - pj) / 1e6, (unsigned long long)(e - pe), (unsigned long long)((eb - peb) >> 20));
-      { static uint64_t ph, pm, pb2, pn2; uint64_t h, m2, b2, n2; vka_pack_stats(&h, &m2, &b2, &n2); VKLOG("ASTC pack, last 5 s: %llu from the pack (%llu MB, %.0f ms reading), %llu transcoded", (unsigned long long)(h - ph), (unsigned long long)((b2 - pb2) >> 20), (n2 - pn2) / 1e6, (unsigned long long)(m2 - pm)); ph = h; pm = m2; pb2 = b2; pn2 = n2; }
+      { static uint64_t ph, pm, pb2, pn2, phr; uint64_t h, m2, b2, n2, hr;
+        vka_pack_stats(&h, &m2, &b2, &n2, &hr);
+        VKLOG("ASTC pack, last 5 s: %llu from the pack (%llu MB, %.0f ms reading), %llu transcoded, %llu served from RAM",
+              (unsigned long long)(h - ph), (unsigned long long)((b2 - pb2) >> 20), (n2 - pn2) / 1e6,
+              (unsigned long long)(m2 - pm), (unsigned long long)(hr - phr));
+        ph = h; pm = m2; pb2 = b2; pn2 = n2; phr = hr; }
       pr = r; pc = c; ps = s; pj = j; pe = e; peb = eb; (void)pst; }
 }
 static void view_free_cb(void *v) { vkDestroyImageView(g_vk.dev, (VkImageView)v, NULL); }

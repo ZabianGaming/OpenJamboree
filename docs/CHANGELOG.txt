@@ -1,5 +1,7 @@
 OpenJamboree (unreleased)
 
+- Vulkan can preload part of an existing ASTC texture pack into RAM for faster lookup during play.
+- Vulkan developers can report the busiest command type on slow frames.
 - Vulkan slow-frame logs report command replay time. Pipeline prewarm reports when the shader cache lacks entries.
 - Vulkan slow-frame logs report how much texture upload time was spent finishing outstanding ASTC work.
 - Developers: the experimental Vulkan renderer plays the opening movie and reaches the player-count menu. Switch 1

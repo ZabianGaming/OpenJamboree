@@ -78,6 +78,11 @@ For a pipeline-cache comparison, keep the shader and texture seeds fixed and use
 `pipelines.tsv` alone, and both files together. Use the same GPU and driver for the binary cache.
 Verify the loaded byte count and the number of pipelines built ahead in the log before comparing the entry gaps.
 
+For the optional ASTC RAM preload, use identical shader, texture and pipeline seeds and leave opcode timing off.
+Compare runs with `NXRT_VK_ASTC_PACK_RAM_MB=0` and a limit that covers the copied pack. Check the logged preload
+time, board entry gaps, texture pack reads and RAM hit count. Use a small limit or append a new entry to verify
+that data outside the snapshot still reads from disk.
+
 ## Level 1: unit tests
 
 ```sh

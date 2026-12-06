@@ -27,7 +27,7 @@ void vka_prefetch_stats(uint64_t *done, uint64_t *hits, uint64_t *skipped, uint6
 // The pack (vk_astc.cpp): one slice of ASTC blocks whose transcoded form is on disk goes to out, 1; else 0 and key tells vka_pack_put where the result belongs
 int vka_pack_get(const uint8_t *astc, uint32_t w, uint32_t h, int bw, int bh, int srgb, uint8_t *out, size_t size, vka_key *key);
 void vka_pack_put(const vka_key *key, const uint8_t *data, size_t size);
-void vka_pack_stats(uint64_t *hits, uint64_t *misses, uint64_t *hit_bytes, uint64_t *read_ns);
+void vka_pack_stats(uint64_t *hits, uint64_t *misses, uint64_t *hit_bytes, uint64_t *read_ns, uint64_t *ram_hits);
 int vka_decode_bc7_block(const uint8_t *block, uint8_t rgba[64]);   // bc7enc's decoder (tests)
 // High-quality results that finished: fn(key, data, size, user) for up to max of them; returns how many
 typedef void (*vka_ready_fn)(vka_key key, const uint8_t *bc7, size_t size, void *user);
