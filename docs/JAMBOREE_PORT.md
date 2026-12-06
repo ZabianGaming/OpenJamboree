@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. The Roll 'em Raceway resume reached turn one, and its warm replay had zero missing-target skips after the null attachment fix. See bugs 36–41 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. See bugs 36–42 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -834,6 +834,15 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   zero missing-target skips. The pass trace showed a single empty color slot in 36×21 and 614×614 passes.
   `NXRT_VK_PASSDUMP` identifies empty slots and logs the supplied targets for future skips.
 
+### Bug 42: Windows F7 capture produced no file with Vulkan (fixed)
+
+- The Win32 hotkey only set the OpenGL capture request. Vulkan testing used separate present counters or the control pipe.
+- The configured capture hotkey now queues the next Vulkan source frame as `captures/F7_*.png` through the existing
+  capture path. The request is nonblocking and the window can continue handling input. The background runner looks
+  for the source PNG when Vulkan also writes a scaled companion.
+- The background runner captured two PNGs at 8 and 24 seconds on each renderer. Both Vulkan source PNGs matched their
+  1280×720 window companions byte for byte. The build without the NVN layer fell back to OpenGL and saved both F7 PNGs.
+
 ## 3. Features added
 
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
@@ -1086,6 +1095,10 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
   See bug 40.
 - 2026-12-06, paired warm-cache Vulkan Raceway resumes on RTX 4060 Ti: both rendered the first turn from the same
   checkpoint. Missing-target skips fell from 16 per frame to zero after allowing empty color slots. See bug 41.
+- 2026-12-06, background Vulkan Minigame Bay on RTX 4060 Ti: the copied Minigame Bay save reached Free Play, selected
+  Lumber Tumble, played a round and returned to the Free Play results menu. Several scenes rendered partially black
+  while shaders translated. Later captures showed the bridge and water during the round. The missing-target counter
+  stayed at zero through the replay.
 Everything seen in manual and scripted play goes here first, fixed or not, so nothing gets lost.
 
 | Date | Where | What | State |
@@ -1185,8 +1198,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): investigate shader pretranslation for cold board entry (bug 40). Check
-  minigames, descriptor arrays and cube-view mismatches, compare movie timing against OpenGL, and test the Legion Go (AMD).
+- Native renderer (`feat/vulkan-nvn`): investigate shader pretranslation for cold board and minigame entry.
+  Expand Vulkan minigame coverage, check descriptor arrays and cube-view mismatches, compare movie timing against
+  OpenGL, and test the Legion Go (AMD).
 
 0. AMD: the mapped readback (1.0.4) still crashed on both cards. A log from a build with fix 2 (persistently mapped
    compute staging, bug 34) from game713 (RX 9070) or pretoleane (RX 7800 XT), issues #32/#47. If it still crashes,
@@ -1263,6 +1277,9 @@ those frames. The transition replay ran for about 41 seconds after opening the G
 pause over 1.5 s. The original 7.2 s stall remains open.
 
 ## 10. Minigame coverage
+
+Experimental Vulkan smoke coverage includes Lumber Tumble in Minigame Bay Free Play from practice through a full
+round and the results menu. The background replay used an isolated copy of the local Minigame Bay checkpoint.
 
 Minigame Bay, Free Play, "All" list, 2026-11-26/27, background mode with CPU opponents on Easy and the test
 player pressing A only when the screen waits. The sweep captured a frame about every 1.3 s. The local evidence

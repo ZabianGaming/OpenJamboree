@@ -190,9 +190,15 @@ void swr_nvn_frame(void){
 /* the next presented frame as a PNG; waits a moment for it, the final screenshot is followed by ExitProcess */
 void nvn_shot(const char* path){ char p[1200]; snprintf(p,sizeof p,"%s.png",path); remove(p); { extern void plat_mkdir_for(const char*); plat_mkdir_for(p); } dm_gfx_shot_at(p);
   for(int i=0;i<600;i++){ FILE* f=fopen(p,"rb"); if(f){ fclose(f); plat_sleep_ns(100000000); return; } plat_sleep_ns(10000000); } }
+/* The window message thread keeps responding while the renderer processes an F7 request. */
+void nvn_request_capture(const char* path){
+  const char* backend=getenv("NXRT_GFX");
+  if(backend && !strcmp(backend,"vulkan")){ extern void vks_shot_request(const char*); vks_shot_request(path); }
+}
 #else
 int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; }
 void nvn_window_set(void* h){ (void)h; }
 void nvn_window_resized(int w, int h){ (void)w; (void)h; }
 void nvn_shot(const char* path){ (void)path; }
+void nvn_request_capture(const char* path){ (void)path; }
 #endif

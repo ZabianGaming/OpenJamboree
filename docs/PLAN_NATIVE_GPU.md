@@ -46,8 +46,8 @@ Why:
 | Texture quality | title logo and player-count textures verified with Tegra X1 GOB order |
 | Title backdrop | animated sky, balloons and characters render on Vulkan (port notes bug 39) |
 | Input past the title | posted Q+E (L+R) advances to player count in background mode |
-| Menus, boards, minigames | Offline Data and first-turn Roll 'em Raceway dice roll reached; cold board entry and minigames still need checking |
-| Vulkan window screenshots | five 1280×720 pairs matched byte for byte; resizing produced a 984×661 letterboxed window PNG |
+| Menus, boards, minigames | Offline Data, first-turn Roll 'em Raceway and Lumber Tumble Free Play results reached |
+| Vulkan screenshots | F7 saves a full-resolution PNG on Windows; optional scaled captures also work |
 | Window closing at the end of a test | baseline and both updated builds exited with code 0 on `WM_CLOSE` |
 | AMD (owner's Legion Go) | not tried yet |
 | Release builds | unaffected: a fresh clone has no `build/nvn/libnvn.a`, so the runtime builds without it |
@@ -79,12 +79,13 @@ Upstream runtime files changed since 0.4.1 are small safety fixes only (`gpu.c`,
 | 8 | `NXRT_VK_SHOT_WINDOW=1` wrote only the source PNG | the producer waited for swapchain readback before enqueueing the present it needed | carry the window screenshot path with the queued present and read back its scaled swapchain image on the present thread |
 | 9 | Black title and Offline Data backdrops | replay left sampled-image bindings empty when reflection specified a handle in a uniform buffer | read scalar texture and sampler handles from the bound uniform ranges and resolve them through the existing descriptor path |
 | 10 | 16 missing-target draw skips per frame on warm Raceway | the replay treated a nonzero color slot count as evidence that an attachment failed, even with null entries in every slot | open a viewport-sized pass when all the slots are empty; reject genuinely supplied targets that cannot be attached |
+| 11 | F7 produced no PNG on Windows Vulkan | the hotkey requested an OpenGL capture | queue the Vulkan source frame through the existing screenshot path |
 
 ## 6. Next steps (in order)
 
 1. **Boards and minigames.** The warm Roll 'em Raceway resume rendered past the first-entry black picture (bug 40)
-   and verified the fix for its missing-target skips (bug 41). Check a minigame in an isolated replay. The
-   32-element binding and cube-view mismatch warnings remain open.
+   and verified the fix for its missing-target skips (bug 41). Lumber Tumble reaches Free Play results.
+   Expand minigame coverage. The 32-element binding and cube-view mismatch warnings remain open.
 2. **Movie pacing.** Check the 60 FPS opening movie's duration and audio sync
    against the OpenGL build. The empty NvRmSync from `nvnSyncGetNvRmSyncNVX` means nothing paces the decoder on the GPU
    side.
@@ -167,7 +168,8 @@ Where to look afterwards: `<test>/Jamboree.log` (the runtime and the layer, `[vk
   (`VK_LAYER_KHRONOS_validation`, from the Vulkan SDK); it isn't installed here yet and would help with 6.1.
 
 ### 8.3 Testing
-- F7 captures and `run.ps1 -ShotList` are OpenGL only; use `NXRT_VK_SHOT`.
+- On Windows, F7 and `run.ps1 -ShotList` capture the source image on both renderers. `NXRT_VK_SHOT` schedules
+  Vulkan captures by present number.
 - `NXRT_VK_SHOT_WINDOW=1` adds a `.window.png` from the same queued present when the swapchain supports readback.
 - `run.ps1` refuses to start while the game runs. On timeout it posts `WM_CLOSE` to the test window and waits up to
   five seconds for the test process to exit.

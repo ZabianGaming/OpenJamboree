@@ -78,9 +78,10 @@ Plan, status and the full setup are in `docs/PLAN_NATIVE_GPU.md`.
 `tools/glslang/bin/glslang.exe` and `spirv-tools-build/tools/spirv-opt.exe` (see bug 36 in the port notes for the
 versions). The live shader translator (`tools/nxshader/nxs_live.py`) runs with the game and needs the .NET 10 runtime;
 set `SWR_PYTHON` to `deps/python/python.exe`. Pick the renderer with `renderer=vulkan` under `[Graphics]` in the
-game's `.ini`. `NXRT_VK_SHOT=600,1800` (present numbers) with `NXRT_VK_SHOT_DIR=<dir>` saves PNG screenshots, since
-F7 captures are OpenGL only. Set `NXRT_VK_SHOT_WINDOW=1` to also save the scaled, letterboxed window image beside
-each source PNG. In background runs, post Q+E together for L+R at the title. Release builds don't include Vulkan yet.
+game's `.ini`. Windows F7 and `run.ps1 -ShotList` save the source PNG on Vulkan and OpenGL.
+`NXRT_VK_SHOT=600,1800` with `NXRT_VK_SHOT_DIR=<dir>` schedules Vulkan PNGs by present number.
+Set `NXRT_VK_SHOT_WINDOW=1` to also save the scaled, letterboxed window image beside each source PNG.
+In background runs, post Q+E together for L+R at the title. Release builds don't include Vulkan yet.
 
 ### OpenJamboree release package and Recomp Launcher
 

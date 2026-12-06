@@ -12,7 +12,7 @@ const char *nxrt_log_path(void);
 
 static uint64_t g_at[64]; static int g_nat; static uint64_t g_every, g_count;
 static char g_dir[1024], g_file[1024]; static int g_window;
-static SRWLOCK g_req_lock = SRWLOCK_INIT; static char g_req[8][1024]; static int g_nreq;   // vks_shot_request (DM_CTL shot): taken in order, one per present
+static SRWLOCK g_req_lock = SRWLOCK_INIT; static char g_req[8][1024]; static _Atomic int g_nreq;   // requests taken in order, one per present
 
 // ---------- PNG ----------
 static uint32_t crc_tab[256];
@@ -130,9 +130,15 @@ void vks_shot_present(const tex_t *t, uint64_t frame, const int crop[4], char *w
             DeleteFileW(wf);
         }
     }
-    if (!want && g_nreq) {
+    if (!want && atomic_load_explicit(&g_nreq, memory_order_relaxed)) {
         AcquireSRWLockExclusive(&g_req_lock);
-        if (g_nreq) { want = 1; snprintf(path, sizeof path, "%s", g_req[0]); memmove(g_req[0], g_req[1], (size_t)--g_nreq * sizeof g_req[0]); }
+        int count = atomic_load_explicit(&g_nreq, memory_order_relaxed);
+        if (count) {
+            want = 1;
+            snprintf(path, sizeof path, "%s", g_req[0]);
+            memmove(g_req, g_req + 1, (size_t)(count - 1) * sizeof g_req[0]);
+            atomic_store_explicit(&g_nreq, count - 1, memory_order_relaxed);
+        }
         ReleaseSRWLockExclusive(&g_req_lock);
     }
     if (!want) return;
@@ -154,7 +160,12 @@ void vks_shot_present(const tex_t *t, uint64_t frame, const int crop[4], char *w
 uint64_t vks_shot_count(void) { return g_count; }
 void vks_shot_request(const char *path) {
     AcquireSRWLockExclusive(&g_req_lock);
-    int ok = g_nreq < 8; if (ok) snprintf(g_req[g_nreq++], sizeof g_req[0], "%s", path && *path ? path : "");
+    int count = atomic_load_explicit(&g_nreq, memory_order_relaxed);
+    int ok = count < 8;
+    if (ok) {
+        snprintf(g_req[count], sizeof g_req[0], "%s", path && *path ? path : "");
+        atomic_store_explicit(&g_nreq, count + 1, memory_order_relaxed);
+    }
     ReleaseSRWLockExclusive(&g_req_lock);
     VKLOG("screenshot of the next present %s %s", ok ? "requested:" : "not requested (8 are waiting already):", path && *path ? path : "beside the log");
 }

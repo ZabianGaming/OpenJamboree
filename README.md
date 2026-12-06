@@ -120,7 +120,7 @@ the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap 
 | F4 | FPS limit on / off (60 or unlimited) |
 | F5 | diagnostic trace (to `captures/`, for bug reports) |
 | F6 | record an `.mp4` video (Windows) |
-| F7 | full-resolution PNG |
+| F7 | full-resolution PNG, including experimental Vulkan on Windows |
 | F8 | fast-forward: 1x, 2x, 4x (OpenGL) |
 | F9 | player 1: Pro Controller / one Joy-Con (motion minigames: the right stick tilts, O shakes; saved as `single_joycon=`) |
 | F10 | back to normal speed (1x) |

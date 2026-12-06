@@ -49,6 +49,10 @@ For a warm Vulkan Raceway resume, use a copied checkpoint and confirm the `bd04`
 capture and the cumulative `no target` count in the replay log. The verified route keeps that count at zero.
 `NXRT_VK_PASSDUMP` shows passes with empty slots and the bound targets for any draw that still skips.
 
+Use `run.ps1 -ShotList` on a background Windows Vulkan replay to verify the F7 path. With
+`NXRT_VK_SHOT_WINDOW=1`, the runner collects the full-resolution source PNG and the scaled companion stays in
+`captures`. Recheck the same F7 schedule on OpenGL.
+
 ## Level 1: unit tests
 
 ```sh
