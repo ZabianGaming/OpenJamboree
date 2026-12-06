@@ -30,8 +30,10 @@ Pass when:
 - the Windows zip contains no game files, `recompdata/`, `_work/` or `__pycache__` (only `deps/python`);
 - every new source file starts with the MZ Labs header and `docs/CHANGELOG.txt` has a line for the change.
 
-For the Windows playtest updater, use `tools/dev/playtest-build.ps1 -GameDir <isolated game folder>`.
-Verify that a successful build replaces a closed game’s executable and saves the previous one in `.playtest`.
+For the Windows playtest updater, run `tools/dev/playtest-build.ps1` from a feature checkout with a branch install.
+Verify that the build updates the closed branch install, saves its previous executable in `.playtest`, and leaves
+the main install and other branches' executable hashes intact. Verify that explicit `-GameDir` updates to those
+other installs are rejected, then use `tools/dev/run.ps1` to smoke-test the branch install in background mode.
 With that executable in use, verify that the current file stays in place and the new one is staged. Close it,
 run the same command with `-ApplyPending`, and compare the DLL, settings, and save hashes with the originals.
 

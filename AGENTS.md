@@ -68,6 +68,14 @@ changed, so the owner can see they're current.
 - For an owner playtest update, run `tools/dev/playtest-build.ps1` on the source checkout they want to test. It applies a
   successful build when the game is closed and stages it when it is running. Use `-ApplyPending` after exit.
   To build for an isolated test, use `deps/python/python.exe tools/dev/build.py <output>`.
+- Each feature branch has one playable install in the shared repository's `recompdata/branches/<branch>/`.
+  Replace slashes in the branch name with hyphens (for example, `feat-vulkan-nvn`). The playtest build and run
+  scripts use the current branch's folder by default, including from linked worktrees. Keep the branch executable,
+  saves, configuration and caches there. Keep existing test EXEs in their original test folders, and pass
+  `-GameDir` when running one of those tests. Use copies or versioned snapshots so test updates do not overwrite
+  a branch's build output or a different install.
+- `recompdata/game/` is the launcher install for `main`. Refresh it from `main` after an owner-approved merge.
+  Retire the merged branch's playtest folder after the main build and any release steps succeed.
 - Layout: `OpenJamboree.exe` and the docs at the top; `recompiler/` (switchrecomp.py, bin/ runtimes),
   `runtime/`, `launcher/` (start screen source in `app/`, setup and release scripts), `tools/` (developer build and test
   scripts in `tools/dev/`), `docs/`. Downloaded tools go in `deps/`, everything made for the player in `recompdata/`, and

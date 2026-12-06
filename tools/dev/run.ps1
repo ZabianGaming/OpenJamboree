@@ -5,7 +5,12 @@ param([int]$Seconds=40, [string]$ShotList="", [string]$Tag="run", [string]$Keys=
 $ErrorActionPreference = "Stop"
 $Shots = @(if ($ShotList.Trim()) { $ShotList.Split(",") | ForEach-Object { [int]$_ } })
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)   # tools/dev -> the Switch2Recomp folder
-$game = if ($GameDir) { (Resolve-Path -LiteralPath $GameDir).Path } else { Join-Path $root "recompdata\game" }
+$game = if ($GameDir) {
+    (Resolve-Path -LiteralPath $GameDir).Path
+} else {
+    . (Join-Path $PSScriptRoot 'playtest-path.ps1')
+    (Get-PlaytestInstall $root).GameDir
+}
 # the start screen's build is Jamboree.exe; replays and older installs use Recomp.exe
 $exe = if (Test-Path -LiteralPath (Join-Path $game "Jamboree.exe")) { Join-Path $game "Jamboree.exe" } else { Join-Path $game "Recomp.exe" }
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Test executable not found at $exe" }

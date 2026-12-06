@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Windows playtest builds and background runs now default to the current branch's own game folder.
 - Vulkan does less memory setup work when opening a board.
 - Developers can trace slow file reads and Vulkan work around board loads.
 - Vulkan can preload part of an existing ASTC texture pack into RAM for faster lookup during play.

@@ -3,21 +3,38 @@
 # Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen.
 [CmdletBinding()]
 param(
-    # default: the start screen's game (recompdata/game/Jamboree.exe); an older games/Recomp.exe install works too
+    # Defaults to the current branch's install. An explicit isolated test directory may use Recomp.exe.
     [string]$GameDir = '',
     [switch]$ApplyPending
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)   # tools/dev -> the project folder
-if (-not $GameDir) { $GameDir = Join-Path $root 'recompdata\game' }
+. (Join-Path $PSScriptRoot 'playtest-path.ps1')
+$install = Get-PlaytestInstall $root
+if (-not $GameDir) { $GameDir = $install.GameDir }
+if (-not (Test-Path -LiteralPath $GameDir -PathType Container)) {
+    throw "Playtest directory not found at $GameDir. Prepare the current branch's install first."
+}
 $game = (Resolve-Path -LiteralPath $GameDir).Path
+$dataPrefix = $install.DataDir + [IO.Path]::DirectorySeparatorChar
+if ($game.StartsWith($dataPrefix, [StringComparison]::OrdinalIgnoreCase) -and $game -ne $install.GameDir) {
+    throw "This checkout can only update its own install under recompdata: $($install.GameDir)"
+}
+for ($dir = Get-Item -LiteralPath $game; $dir; $dir = $dir.Parent) {
+    if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Playtest directory contains a link at $($dir.FullName). Use the actual install path."
+    }
+}
 $exeName = if (Test-Path -LiteralPath (Join-Path $game 'Jamboree.exe')) { 'Jamboree' } else { 'Recomp' }
 $runtime = (Resolve-Path -LiteralPath (Join-Path $game "$exeName.exe")).Path
 $state = Join-Path $game '.playtest'
 $pending = Join-Path $state "$exeName.pending.exe"
 $rollback = Join-Path $state "$exeName.rollback.exe"
 New-Item -ItemType Directory -Path $state -Force | Out-Null
+if ((Get-Item -LiteralPath $state -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw "The playtest update folder must be local to $game."
+}
 
 function Test-RuntimeRunning {
     Get-Process -Name $exeName -ErrorAction SilentlyContinue |

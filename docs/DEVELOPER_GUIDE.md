@@ -59,11 +59,15 @@ A game folder holds `<Game>` (or `<Game>.exe`), which is a copy of the runtime, 
 `<Game>_code.dll` (the recompiled game), `<Game>_data/`, `<Game>.ini` and `<Game>.log`.
 
 For a local Windows playtest, run `tools/dev/playtest-build.ps1` from the source checkout you want to test.
-A successful build updates `recompdata/game/Jamboree.exe` (the game the start screen plays) when the game is
-closed and keeps the previous executable at `recompdata/game/.playtest/Jamboree.rollback.exe`. `-GameDir` takes an
-older `Recomp.exe` install too. `tools/dev/run.ps1` starts the same game by default. If the game is running, close it and run
-`tools/dev/playtest-build.ps1 -ApplyPending` to apply the staged build without recompiling. Use `-GameDir`
-for an isolated install. The script changes only the runtime and its update files.
+In a feature checkout, the scripts select `recompdata/branches/<branch>/` in the shared repository, with slashes
+in the branch name written as hyphens. The `main` checkout selects `recompdata/game/`, which the start screen plays.
+Prepare the branch's game folder first with its own runtime, compatible code DLL, config and working saves.
+
+A successful build updates a closed install and saves the previous runtime in its `.playtest`
+folder. Run `tools/dev/playtest-build.ps1 -ApplyPending` to apply a staged build without recompiling.
+`tools/dev/run.ps1` starts the same branch install by default. Use `-GameDir` for an existing isolated test
+folder, including one with `Recomp.exe`. Keep each test in its original folder. The builder refuses updates
+to another branch's install or the launcher's install from a feature checkout.
 
 `OpenJamboree.exe prepare` puts the runtime from `recompiler/bin/` in the game when only the runtime changed. Use the
 playtest build command for source-branch builds. Use `tools/dev/build.py <output>` to build an isolated runtime without

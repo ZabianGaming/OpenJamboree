@@ -949,6 +949,8 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 ## 3. Features added
 
+- The Windows playtest builder and background runner select the current branch's dedicated install.
+  Existing test folders can still be selected explicitly for isolated runs.
 - Optional load diagnostics report slow RomFS reads and pool setup, as well as Vulkan work outside command replay.
 
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
