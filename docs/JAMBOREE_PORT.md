@@ -695,6 +695,21 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   (background, RTX 4060 Ti, 65 s through the intro flyover with each): `map` and `get` both drew the flyover right at
   57-60 FPS, no map failure logged. Not confirmed on AMD: if it still crashes there, the crash report will name
   `glMapBufferRange` or the next call, and the next step is to stop reading compute results back on AMD at all.
+- 1.0.4 result (issue #32 pretoleane, issue #47 game713, 2026-12-05): the same crash, `atio6axx.dll +714047`,
+  address `0x1001b`, now inside `glMapBufferRange` (`call at runtime+ad780` is `q_sync_ex` in the 1.0.4 runtime). Two
+  different read calls crash at one driver instruction, so the fault is in the driver's handling of the staging
+  buffer the GPU copied the results into, not in the read call.
+- Legion Go (owner's, Ryzen Z1 Extreme, Radeon 780M, Lenovo driver 25.10.20, 2026-12-05): 1.0.1-era and 1.0.4
+  runtimes both run without the crash, through the first readback and compute in game. AMD's 26.11.2 package refuses
+  the device (error 182, OEM lock) and forced onto it ends in Code 43, so the crash isn't reproduced locally; the
+  driver version (26.x) is the likely trigger.
+- Fix 2 (2026-12-05): outside NVIDIA the compute staging buffers are made with `glBufferStorage` (read, persistent,
+  coherent), mapped once when made, and read with a `memcpy` once their fence has signaled (`cs_complete`), or after a
+  fence and wait made on the spot (`cs_flush_pending`): no driver call on the read. A new buffer is made on growth
+  (fixed storage). If the map fails it says so and falls back to the driver call. The log says which
+  (`gpu: compute results are read back ...`); `SWR_CS_READBACK=persistent` or `=call` picks one (section 4). Check
+  (background, RTX 4060 Ti): forced `persistent` 70 s through the intro to the Raceway flyover at 58-60 FPS, drawn
+  right; default (`call` on NVIDIA) 45 s, unchanged. Legion Go: see the playtest log.
 - Also added for the next report (owner's list, 2026-12-04), see section 3 "Diagnostics for bug reports": the log
   header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
   untested graphics note and the opt-in crash dump.
@@ -858,6 +873,7 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | `SWR_CMP_LOG=1` | logs shader worker jobs. `try binary` is a cache attempt. Completion labels distinguish binary loads from source compiles |
 | `SWR_IPC_LOG=1` | logs every IPC call and result except hid/audio/nvdrv |
 | `SWR_GL_DEBUG=0` | turns off logging the video driver's own error and warning messages (on by default) |
+| `SWR_CS_READBACK=persistent` / `=call` | how compute (and shader-written) results are read back (bug 34): from staging buffers mapped once at creation (`persistent`, the default outside NVIDIA) or by a driver call per read (`call`, the default on NVIDIA, then `SWR_GL_READBACK` applies) |
 | `SWR_GL_READBACK=map` / `=get` | how buffers are read back from the GPU (compute results, texture reads; bug 34): mapping them (`glMapBufferRange`, the default outside NVIDIA) or `glGetBufferSubData` (the default on NVIDIA) |
 | `SWR_VA_CHECK=1` / `=0` | the vertex input check (bug 34): asks the driver which vertex and index buffer is bound as each draw is set up, and binds the right one if not. On by default for the first 20000 checks on non-NVIDIA cards; `1` checks every draw on any card, `0` never |
 | `SWR_CRASH_TEST=driver` | right after OpenGL starts, passes the driver a bad pointer, to check the crash report names the driver DLL and the OpenGL call (bug 34) |
@@ -1067,9 +1083,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-0. AMD: a log from the next release on an AMD card (game713's RX 9070 or pretoleane's RX 7800 XT, issue #32) to
-   confirm the mapped readback gets past the crash 3 s in (bug 34). If it still crashes, the crash report names the
-   call; then try without compute readback on AMD. Find out which version game713's `.nsp` is (bug 33, issue #34).
+0. AMD: the mapped readback (1.0.4) still crashed on both cards. A log from a build with fix 2 (persistently mapped
+   compute staging, bug 34) from game713 (RX 9070) or pretoleane (RX 7800 XT), issues #32/#47. If it still crashes,
+   read compute results straight from the dispatch's buffers on AMD (no staging copy). Find out which version game713's `.nsp` is (bug 33, issue #34).
 1. Owner check M13 on the cold-cache fix (bug 29). Then recheck the older first-entry gaps on the other boards
    (section 9) and the Galleria `bd05` stall with the fix. Compare Raceway with the volcano board in both launch orders.
 2. Remaining cold-load black areas: why skipped materials leave black silhouettes rather than nothing

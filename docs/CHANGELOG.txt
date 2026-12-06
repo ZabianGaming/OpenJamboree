@@ -1,3 +1,9 @@
+OpenJamboree (unreleased)
+
+- AMD graphics: the crash about 3 seconds after start was still there in 1.0.4 (issues #32, #47). Outside NVIDIA,
+  results from the GPU are now read from memory set up once at the start instead of asking the driver on every
+  read, which avoids the driver call where it crashed.
+
 OpenJamboree 1.0.4 (2026-12-05) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 - Setup: copies of the launch build (game version 1.0.0) work with the game's 1.1.0 update. Setup checks the base

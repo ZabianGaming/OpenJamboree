@@ -31,7 +31,7 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
 | Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows OpenGL, including the board turn menu and balloon destination selector |
-| Tested on | Windows 11 with an NVIDIA RTX 4060 Ti. AMD and Intel graphics haven't been tested yet (1.0.4 works around a crash about 3 s in on AMD RX 9070 and RX 7800 XT cards, not yet confirmed on AMD, issue #32): reports are welcome |
+| Tested on | Confirmed working on NVIDIA graphics (Windows 11, RTX 4060 Ti). **AMD graphics have known compatibility issues:** some Radeon cards (RX 9070, RX 7800 XT on driver 26.11.2) crash about 3 s in, a fix is being tested (issue #32), and AMD integrated graphics (Ryzen Z1 Extreme) run but slowly. Intel graphics haven't been tested. Reports are welcome |
 | Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; full 10-turn parties and later board events not yet played through (see the playtest log in the port notes) |
 
 Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT.md`](docs/JAMBOREE_PORT.md). Changes
@@ -39,8 +39,9 @@ by release: [`docs/CHANGELOG.txt`](docs/CHANGELOG.txt).
 
 ## What you need
 
-- Windows 10/11 x64 and a GPU with OpenGL 4.3 or newer, 4.6 recommended (tested on an NVIDIA RTX 4060 Ti). Keep the
-  graphics driver up to date. About 15 GB free.
+- Windows 10/11 x64 and a GPU with OpenGL 4.3 or newer, 4.6 recommended. NVIDIA graphics are confirmed working (tested
+  on an RTX 4060 Ti); AMD graphics have known compatibility issues (see "Tested on" above). Keep the graphics driver up
+  to date. About 15 GB free.
 - Your own Super Mario Party Jamboree, dumped from your own Switch: the base game as a `.nsp` or `.xci` together with
   your `prod.keys`, or an unpacked folder with `exefs/` and `romfs/`. The port needs the game's **1.1.0** code. Newer
   copies of the game are 1.1.0 already. If yours is **1.0.0** (the launch build), add its **1.1.0 update** as well
@@ -166,8 +167,9 @@ likely to want:
   - A `crash_*.dmp` only when asked: set `crash_dump=1` under `[Debug]` in `Jamboree.ini` and make it crash again.
 
   The F5 trace goes to `recompdata/game/captures/`, and `performance.txt` summarizes slow frames.
-- AMD and Intel graphics haven't been tested yet. The game says so once on those cards; reports with the log help
-  get them working.
+- AMD graphics have known compatibility issues: a crash a few seconds in on some Radeon cards (a fix is being tested,
+  issue #32) and low frame rates on handheld chips. Intel graphics haven't been tested. The game says so once on
+  those cards; reports with the log help get them working.
 - If the F1 menu has no Hotkeys tab, the game is running an older runtime: build the game again from **Game files**.
 - The game can't find its data: the dump was moved or deleted. Pick it again in **Game files** and press **Build
   again**.
