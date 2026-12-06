@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed captures render Raceway and Minigame Bay scenery during entry. See bugs 36–45 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Raceway's warmed texture pack shortens its entry hitch. See bugs 36–45 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -865,8 +865,23 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - The prewarmed Raceway replay logged a 1,965 ms frame shortly after the board archive opened. Of that frame,
   902 ms were in texture uploads and 153 ms in pipeline creation. The nearby five-second texture summary
   recorded 934 ms waiting for ASTC workers and 131 transcodes. Neither run started with a replay-local texture cache.
-- Shader prewarming addresses skipped draws. Profile a matched cold and warm texture-cache replay to isolate the
-  remaining entry hitch and measure its repeatability.
+- A follow-up on RTX 4060 Ti used the same prewarmed shaders, runtime, settings, checkpoint and key schedule.
+  Each run started with an empty Vulkan pipeline cache and either an empty ASTC pack or a copy with 294 entries.
+  The run order was cold, warm, warm, cold. Maxima are from the first 20 seconds after the Raceway archive opened.
+
+  | Texture pack | Longest present gap | Largest slow-frame texture upload |
+  | --- | ---: | ---: |
+  | Cold, first pass | 2,352 ms | 866 ms |
+  | Warm, first pass | 1,027 ms | 66 ms |
+  | Warm, second pass | 1,072 ms | 68 ms |
+  | Cold, second pass | 1,783 ms | 795 ms |
+
+- In the first five-second report with board texture traffic, the cold runs logged 200–202 transcodes and
+  968–1,015 ms of ASTC join time. The warm runs logged 118–202 pack reads, zero transcodes and 14–15 ms of join
+  time in that report. The remaining one-second gaps included up to 230 ms of pipeline creation. The timings
+  leave part of those gaps unaccounted for. Compare matched cold and warm pipeline caches next.
+- Slow-frame logs now include ASTC join time as part of the texture upload total. The rebuilt runtime logged
+  817 ms of ASTC join time within 876 ms of texture uploads on a 1,953 ms cold-pack entry frame.
 
 ### Bug 45: background runner could target the wrong process after a Vulkan restart (fixed)
 
@@ -1133,6 +1148,9 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
 - 2026-12-06, paired cold and prewarmed Vulkan Raceway resumes on RTX 4060 Ti: the first-turn course and kart
   were visible at present 4,900 with prewarming. The cold capture at that present showed the HUD and dice over
   black. The two runs exited normally. See bugs 40 and 44 for the shader skips and the remaining entry stall.
+- 2026-12-06, four Vulkan Raceway texture-pack replays on RTX 4060 Ti: the course, karts and turn HUD rendered
+  on entry with both pack conditions and prewarmed shaders. All four runs exited normally. See bug 44 for
+  archive-aligned present gaps and ASTC timings.
 - 2026-12-06, background Vulkan Minigame Bay on RTX 4060 Ti: the copied Minigame Bay save reached Free Play, selected
   Lumber Tumble, played a round and returned to the Free Play results menu. Several scenes rendered partially black
   while shaders translated. Later captures showed the bridge and water during the round. The missing-target counter
@@ -1242,8 +1260,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): compare cold and warm texture caches on Raceway, verify prewarming beyond
-  the Minigame Bay entry route, and investigate extracting shader records at setup for fresh installs.
+- Native renderer (`feat/vulkan-nvn`): hold Raceway's texture pack warm and compare cold and warm pipeline caches.
+  Verify shader prewarming beyond the Minigame Bay entry route and investigate finding shader records at setup.
   Expand Vulkan minigame coverage, check descriptor arrays and cube-view mismatches, compare movie timing against
   OpenGL, and test the Legion Go (AMD).
 

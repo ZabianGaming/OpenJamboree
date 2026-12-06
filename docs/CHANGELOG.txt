@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Vulkan slow-frame logs report how much texture upload time was spent finishing outstanding ASTC work.
 - Developers: the experimental Vulkan renderer plays the opening movie and reaches the player-count menu. Switch 1
   textures now use the correct byte order, clearing the stripes in the title logo and menu text.
 - Vulkan diagnostics: `NXRT_VK_SHOT_WINDOW=1` captures the scaled window image for the same frame as the source PNG.

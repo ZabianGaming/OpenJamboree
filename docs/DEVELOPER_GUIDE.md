@@ -92,6 +92,11 @@ or failed to prepare. It returns nonzero if there are no complete pairs or any t
 replay, use its normal cache path or set `NXRT_SHADER_CACHE` to the absolute path of the prepared cache before invoking
 `run.ps1`. Shaders outside the capture set still translate during play. Keep shader dumps and caches local.
 
+For Vulkan texture timing, use the first board archive open to align the logs. `NXRT_VK_SLOW_MS` sets the
+slow-frame threshold in milliseconds (default 50). The slow-frame line's ASTC joins measure time spent
+finishing queued ASTC work during uploads, including when the replay thread helps run a job. This time is
+part of its texture upload total. Compare it with the five-second ASTC pack report for reads and transcodes.
+
 `NXRT_VK_SHOT=600,1800` with `NXRT_VK_SHOT_DIR=<dir>` schedules Vulkan PNGs by present number.
 Set `NXRT_VK_SHOT_WINDOW=1` to also save the scaled, letterboxed window image beside each source PNG.
 In background runs, post Q+E together for L+R at the title. Release builds don't include Vulkan yet.

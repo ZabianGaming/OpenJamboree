@@ -1997,14 +1997,20 @@ static void rawdump_frame(uint64_t frame) {
             FILE *f = fopen(path, "wb"); if (f) { fwrite(b, 1, bytes, f); fclose(f); } }
         free(b); }
 }
-// A frame over 120 ms says what took the time: a stop has one cause or a few, and an average hides them
+// Report the work tracked during a slow frame. ASTC joins are part of texture upload time.
 static void slow_frame(uint64_t frame) {
-    extern _Atomic uint64_t g_t_bind, g_n_bind, g_t_gpuwait; uint64_t vkt_up_ns(void);
-    static uint64_t t0, pb, pn, pw, pu, pp, pd; static int nlog; uint64_t now = now_ns(), b = atomic_load(&g_t_bind), n = atomic_load(&g_n_bind), w = atomic_load(&g_t_gpuwait), u = vkt_up_ns();
+    extern _Atomic uint64_t g_t_bind, g_n_bind, g_t_gpuwait;
+    static uint64_t t0, pb, pn, pw, pu, pj, pp, pd;
+    static int nlog;
+    uint64_t now = now_ns(), b = atomic_load(&g_t_bind), n = atomic_load(&g_n_bind), w = atomic_load(&g_t_gpuwait);
+    uint64_t u = vkt_up_ns(), j = vkt_astc_join_ns();
     vkp_stats_t ps; vkp_stats(&ps); struct { uint64_t up_ns; } ms = {vkm_up_ns()};   // not vkm_stats: it walks every pool under the lock, every frame
     static int slow_ms = -1; if (slow_ms < 0) slow_ms = vkc_int("slow_ms", 50);   // NXRT_VK_SLOW_MS: frames longer than this get a line (tools/stutter.py reads them)
-    if (t0 && now - t0 > (uint64_t)slow_ms * 1000000 && nlog++ < 20000) VKLOG("slow frame %llu: %.0f ms: sparse binds %.0f ms (%llu), GPU waits %.0f ms, texture uploads %.0f ms, pipelines %.0f ms, pool copies %.0f ms", (unsigned long long)frame, (now - t0) / 1e6, (b - pb) / 1e6, (unsigned long long)(n - pn), (w - pw) / 1e6, (u - pu) / 1e6, (ps.create_ns - pp) / 1e6, (ms.up_ns - pd) / 1e6);
-    t0 = now; pb = b; pn = n; pw = w; pu = u; pp = ps.create_ns; pd = ms.up_ns;
+    if (t0 && now - t0 > (uint64_t)slow_ms * 1000000 && nlog++ < 20000)
+        VKLOG("slow frame %llu: %.0f ms: sparse binds %.0f ms (%llu), GPU waits %.0f ms, texture uploads %.0f ms, pipelines %.0f ms, pool copies %.0f ms, ASTC joins %.0f ms",
+              (unsigned long long)frame, (now - t0) / 1e6, (b - pb) / 1e6, (unsigned long long)(n - pn),
+              (w - pw) / 1e6, (u - pu) / 1e6, (ps.create_ns - pp) / 1e6, (ms.up_ns - pd) / 1e6, (j - pj) / 1e6);
+    t0 = now; pb = b; pn = n; pw = w; pu = u; pj = j; pp = ps.create_ns; pd = ms.up_ns;
 }
 void vkr_frame(uint64_t frame) {
     static vkr_stats_t prev; static uint64_t pf;

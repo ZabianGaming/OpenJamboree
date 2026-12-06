@@ -121,6 +121,7 @@ static size_t stage_bc(struct vkt_image *im, const uint8_t *data, size_t size, u
 #include "vk_sparse.inc"
 // one line every 5 s of wall time (nvn_census_tick's caller): where the replay's time goes while textures stream
 uint64_t vkt_up_ns(void) { return atomic_load(&s_up_ns); }
+uint64_t vkt_astc_join_ns(void) { return atomic_load(&s_tm_join); }
 void vkt_log_stats(void) {
     static uint64_t pu, pb, pn, pa, pat, pac; uint64_t u = atomic_load(&s_uploads) + atomic_load(&s_reuploads), b = atomic_load(&s_up_bytes), n = atomic_load(&s_up_ns), a = atomic_load(&g_alloc_ns), ac = atomic_load(&g_alloc_n);
     vka_stats_t st; vka_stats(&st);

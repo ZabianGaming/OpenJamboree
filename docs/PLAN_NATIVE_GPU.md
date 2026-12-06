@@ -41,7 +41,8 @@ Why:
 | Build: `libnvn.a`, runtime linked with it | works (Windows, the project's own GCC) |
 | Game takes the NVN path, Vulkan device and swapchain | works (RTX 4060 Ti, Vulkan 1.4) |
 | Live shader translation | works: 147 shaders so far, none failed |
-| Shader prewarming | verified on first-turn Raceway and Minigame Bay entry; a Raceway texture upload hitch remains |
+| Shader prewarming | verified on first-turn Raceway and Minigame Bay entry |
+| ASTC texture pack | reduces the Raceway entry hitch, with about a one-second present gap remaining |
 | Opening movie | plays (NVDEC/VIC frames into the NVN texture) |
 | Title screen | reached after about 3 minutes, 393 draws a frame |
 | Texture quality | title logo and player-count textures verified with Tegra X1 GOB order |
@@ -92,9 +93,9 @@ Upstream runtime files changed since 0.4.1 are small safety fixes only (`gpu.c`,
    side.
 3. **AMD test** on the owner's Legion Go (Radeon 780M). Same build; it has Lenovo's driver 25.10.20.
 4. **Shaders at setup instead of while playing.** The local `nxs_live.py --prewarm` command prepares captured shaders
-   before a replay. Raceway and Minigame Bay entry verified prewarming. Extend coverage into active minigames and
-   compare Raceway's texture upload time with a warmed texture cache. For a fresh install, locate and translate
-   shader records during `OpenJamboree.exe prepare` and keep the live translator for misses.
+   before a replay. Raceway and Minigame Bay entry verified prewarming. Warming Raceway's ASTC pack reduced the
+   entry hitch. Hold it warm and measure the effect of the pipeline cache on the remaining gap. Extend coverage
+   into active minigames and locate shader records for translation during `OpenJamboree.exe prepare`.
 5. **Ship it.** Bundle .NET 10 (or a self-contained `dmsh_xlate`), SPIRV-Tools, and build `libnvn.a` in
    `launcher/make_release.ps1`; a `renderer` choice in the start screen settings; `renderer=vulkan` as the default once
    it matches OpenGL. README, release notes and NOTICE then.

@@ -67,6 +67,8 @@ const vkt_reg *vkt_reg_get(int id);
 const samp_par *vkt_samp_get(int id);
 void vkt_in_submission(void);   // at gfx_sub_begin: finished ASTC high-quality passes go into this submission (within the upload budget)
 void vkt_frame(uint64_t frame);
+uint64_t vkt_up_ns(void);
+uint64_t vkt_astc_join_ns(void);
 int vkt_present_source(uint64_t serial, vkp_source *out);   // vk_present.c's resolver
 // Readback of an image's subresource into host memory (tests, ReadTexels of GPU-owned textures); synchronous. 0 on success
 int vkt_readback(vkt_image *im, unsigned level, unsigned layer, uint8_t *dst, size_t size);

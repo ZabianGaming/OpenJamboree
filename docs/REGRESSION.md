@@ -67,6 +67,12 @@ check for missing scenery in a capture from each run. Preserve the relevant logs
 When checking the Windows runner, cover both a direct launch and a same-executable relaunch. A scheduled key and
 F7 request should reach the window-owning descendant, and the runner should close the process chain at timeout.
 
+For Vulkan texture-cache comparisons, give each replay the same prewarmed shader cache and a separate texture pack
+directory selected with `NXRT_VK_ASTC_PACK_DIR`. Leave the cold directory empty and copy both `index2.bin` and
+`pack2.bin` from a completed run into the warm directory. Confirm the startup log reports empty Vulkan pipeline
+caches and the intended number of texture pack entries. Align the results to the board archive opening and compare
+present gaps, slow frames, and ASTC pack activity. ASTC joins are already included in the texture upload time.
+
 ## Level 1: unit tests
 
 ```sh
