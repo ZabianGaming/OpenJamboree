@@ -99,6 +99,10 @@ one first-read marker and matching main-thread wait records. On Windows, verify 
 contains module offsets within the 0.8 to 2.3 second sampling window. Check that a separate run with
 the focus setting unset emits neither the marker nor the sample file.
 
+For matched Vulkan replay timings, run `tools/dev/measure-vk-replay.py --archive <RomFS path> <replays>`
+with the bundled Python. Confirm that the named archive opened and each run covers the full measurement
+window. Inspect a matching gameplay landmark before comparing timing results across builds.
+
 ## Level 1: unit tests
 
 ```sh

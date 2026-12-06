@@ -1,0 +1,89 @@
+# SwitchRecomp - Copyright 2026 MZ Labs
+# Licensed under the GNU Affero General Public License v3.0, see LICENSE.txt and NOTICE.txt.
+# Forks and derived works have to keep the credit to SwitchRecomp by MZ Labs and the startup screen.
+
+"""Measure Vulkan present intervals after a named RomFS archive opens."""
+
+import argparse
+from bisect import bisect_left, bisect_right
+import csv
+import json
+import math
+from pathlib import Path
+import re
+import statistics
+
+
+STAMP = r'^\[\s*(\d+(?:\.\d+)?)\] '
+PACING = re.compile(STAMP + r'\[nvn\] frame pacing up to frame (\d+):', re.MULTILINE)
+
+
+def measure(replay, archive, seconds):
+    log = (replay / 'Jamboree.log').read_text(encoding='utf-8', errors='replace')
+    opened = re.search(STAMP + r'romfs: ' + re.escape(archive) + r' \(', log, re.MULTILINE)
+    if opened is None:
+        raise ValueError(f'archive did not open: {archive}')
+    entry_ms = float(opened[1]) * 1000
+    with (replay / 'frames.csv').open(encoding='utf-8-sig', newline='') as stream:
+        try:
+            rows = [(int(row['n']), float(row['ms'])) for row in csv.DictReader(stream)]
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError('frames.csv needs numeric n and ms columns') from error
+    if len(rows) < 2 or any(
+        n <= prev_n or not math.isfinite(ms) or ms <= prev_ms
+        for (prev_n, prev_ms), (n, ms) in zip(rows, rows[1:])
+    ) or not math.isfinite(rows[0][1]):
+        raise ValueError('expected increasing frame numbers and finite, increasing present timestamps')
+
+    presents = dict(rows)
+    # The log and CSV start their clocks at different points. Match the same present by its frame number.
+    offsets = [float(t) * 1000 - presents[int(n)] for t, n in PACING.findall(log) if int(n) in presents]
+    if len(offsets) < 2:
+        raise ValueError('need at least two frame-pacing records to align the clocks')
+    spread = max(offsets) - min(offsets)
+    if spread > 40:
+        raise ValueError(f'frame-pacing clock offsets disagree by {spread:.1f} ms')
+    offset = statistics.median(offsets)
+
+    timestamps = list(presents.values())
+    start = entry_ms - offset
+    end = start + seconds * 1000
+    if timestamps[0] >= start or timestamps[-1] < end:
+        raise ValueError('present samples do not cover the requested window')
+    first = bisect_left(timestamps, start)
+    last = bisect_right(timestamps, end)
+    gaps = sorted(timestamps[i] - timestamps[i - 1] for i in range(first, last))
+    if not gaps:
+        raise ValueError('no presents in the requested window')
+    return {
+        'replay': replay.name,
+        'archive_s': round(entry_ms / 1000, 3),
+        'window_s': seconds,
+        'intervals': len(gaps),
+        'median_ms': round(statistics.median(gaps), 2),
+        'p95_ms': round(gaps[math.ceil(len(gaps) * .95) - 1], 2),
+        'max_gap_ms': round(gaps[-1], 2),
+        'gaps_over_50_ms': sum(gap > 50 for gap in gaps),
+        'clock_spread_ms': round(spread, 2),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--archive', required=True, help='exact RomFS archive path in Jamboree.log')
+    parser.add_argument('--seconds', type=float, default=20, help='seconds after archive open (default: 20)')
+    parser.add_argument('replays', nargs='+', type=Path, help='folders containing Jamboree.log and frames.csv')
+    args = parser.parse_args()
+    if not math.isfinite(args.seconds) or args.seconds <= 0:
+        parser.error('--seconds must be finite and positive')
+    reports = []
+    for replay in args.replays:
+        try:
+            reports.append(measure(replay, args.archive, args.seconds))
+        except (OSError, ValueError) as error:
+            parser.error(f'{replay}: {error}')
+    print(json.dumps(reports, indent=2))
+
+
+if __name__ == '__main__':
+    main()

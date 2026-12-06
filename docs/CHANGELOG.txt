@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Developers can compare Vulkan replay frame timings over the same window after a level opens.
 - Developers can trace which threads wake the game during board loading and sample where the main thread spends the later pause.
 - Vulkan skips an unused texture transparency scan with the default texture settings.
 - The Vulkan roadmap now tracks verified milestones and defines what must pass before the default renderer changes.

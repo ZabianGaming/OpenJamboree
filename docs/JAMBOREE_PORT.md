@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. The loader now keeps the Vulkan memory-pool list ordered during board entry. See bugs 36–50 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. The loader now keeps the Vulkan memory-pool list ordered during board entry. See bugs 36–52 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -975,8 +975,31 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   the optional BC1 path still flags a transparent block for fallback.
 - With diagnostics off and identical cache seeds, one matched Raceway pair measured a 291 ms longest
   present gap in the 20 seconds after archive open before the change and 268 ms after it. The updated
-  build rendered the first-turn sequence. Repeat the timing and check additional scenes before
-  treating the full 23 ms difference as a reliable speedup.
+  build rendered the first-turn sequence. Repeating the pair in reverse order measured 286 ms before
+  and 295 ms after. Median present intervals were 16.67 ms in all four runs. The change reduces texture
+  work as verified by the staging fixture, while the whole-pause timing varies across these replays.
+
+### Bug 51: Minigame Bay entry can pause with prewarmed Vulkan shaders (open)
+
+- On the updated RTX 4060 Ti build, Minigame Bay opened with the shared shader seed and fresh Vulkan
+  texture and pipeline caches. The first 20 seconds contained a 1,544 ms present gap. The corresponding
+  1,545 ms frame included 1,473 ms in command replay, including 232 ms for pipelines and 49 ms for
+  texture uploads. The remaining replay time still needs tracing.
+- The entry capture showed the water, banks and docks, and the route reached the Free Play screen.
+  A repeat of the entry route on the same build using the first run's shader, texture and pipeline caches
+  built all 491 listed pipelines ahead and measured a 174 ms longest present gap in the same window.
+  The pair verifies a large drop with the caches warmed together. Isolate the cache types and investigate
+  how to prepare the useful entries during normal setup.
+
+### Bug 52: Rainbow Galleria can reach turn one before Vulkan has its scenery ready (open)
+
+- Resumed Offline Data slot four with the shared shader seed, Raceway's pipeline seed and an empty
+  texture cache. The Galleria archive opened and the turn-one HUD and characters rendered. At 12 seconds
+  after the archive opened, much of the board was still black. At 20 seconds, the later capture showed the
+  floor, paths, fountain and surrounding scenery. The translator was publishing missing shaders in this window.
+- The longest present gap in the first 20 seconds was 1,133 ms, with 16 gaps over 50 ms. The corresponding
+  frame spent 924 ms creating pipelines. Another frame recorded 662 ms of ASTC worker joins. Repeat with
+  Galleria's own warmed assets and verify the scenery at the same turn-one prompt.
 
 ## 3. Features added
 
@@ -985,6 +1008,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - Optional load diagnostics report slow RomFS reads and pool setup, Vulkan work outside command replay,
   and the presenting thread's CPU time, waits and calls during long gaps. The focused trace records
   wakeup sources and samples the main thread around an archive load.
+- The Vulkan replay timing tool compares completed replays over the same window after a named archive read.
 
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
   - Log header (`main.c` `log_header`): `system:` Windows build (and Wine), CPU, threads and RAM; `build:` the
@@ -1265,6 +1289,9 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-06 | Rainbow Galleria Vulkan resume (RTX 4060 Ti, background) | Offline Data slot four opened the Galleria archive and reached the turn-one dice menu. The early turn capture showed black scenery, and the later capture showed the floor, paths and fountain. The longest entry gap was 1,133 ms. | board smoke check reached turn one; first-load visuals and timing open (bug 52) |
+| 2026-12-06 | Warm Vulkan Raceway, repeat timing (RTX 4060 Ti, background) | Identical warm cache seeds and diagnostics off. The original control/update pair measured 291/268 ms, and the pair repeated in reverse order measured 286/295 ms. The updated build drew turn one. | redundant work removed, longest pause still varies (bug 50) |
+| 2026-12-06 | Minigame Bay first-use and warm Vulkan entry (RTX 4060 Ti, background) | With prewarmed shaders and empty texture and pipeline caches, the Bay opening and Free Play scenes drew, and the longest entry gap was 1,544 ms. The warm replay reused Bay's own caches and measured a 174 ms gap. Both exited cleanly. | entry smoke check passed; first-use pause open (bug 51) |
 | 2026-12-06 | Warm Vulkan Raceway, focused trace and texture staging (RTX 4060 Ti, background) | Two traced runs identified repeat wakeup sources and later game CPU and texture hotspots. One matched diagnostics-off pair measured 291 ms before and 268 ms after. The updated build drew the first-turn sequence and still showed the known black crowd silhouettes. | texture scan fixed (bug 50); repeat timing and investigate the remaining pauses and crowd |
 | 2026-12-06 | Warm Vulkan Raceway, guest timing (RTX 4060 Ti, background) | Both timed replays found about 150 ms of waits just after archive open and a CPU-heavy pause a moment later. The diagnostic-off replay showed the first-turn HUD and player prompt, with a longest entry gap of 286 ms. | two pause sources narrowed down (bug 49) |
 | 2026-12-06 | Warm Vulkan Raceway entry (RTX 4060 Ti, background) | Same route and cache seeds in the controls and updated build. Pool changes fell from about 31 ms to 3 ms on the early entry frame. The course drew through the first-turn sequence. Some black crowd silhouettes appeared in both captures. The longest pause remained about 0.3 s. The updated build also opened the board and exited cleanly with diagnostics off. | ordered registration verified (bug 48); larger pause and crowd rendering still open |
@@ -1366,6 +1393,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
+- Validate normal first-run preparation against the Minigame Bay pause and Rainbow Galleria's missing
+  scenery. Use each scene's own cache seeds to isolate texture and pipeline work (bugs 51–52).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.
   Keep ASTC preload optional while
@@ -1414,6 +1443,8 @@ tracks the rough percentage after each major iteration.
 Experimental Vulkan coverage includes a Roll 'em Raceway resume from a copied save. The first-turn HUD and later CPU
 dice roll were reached. Prewarming captured shaders cleared the first-turn black course on the paired replay
 (bug 40). The warm replay also verified the attachment-less drawing fix (bug 41).
+Rainbow Galleria also reached its first-turn dice menu on Vulkan. Its scenery appeared as live shader
+translation caught up (bug 52).
 
 Background Party Rules smoke tests on Switch 1 v1.1.0 with an isolated save. The first pass checked board entry,
 intro dialogue, the turn HUD, spaces and movement. Full parties and later board events remain open.
@@ -1452,6 +1483,8 @@ pause over 1.5 s. The original 7.2 s stall remains open.
 
 Experimental Vulkan smoke coverage includes Lumber Tumble in Minigame Bay Free Play from practice through a full
 round and the results menu. The background replay used an isolated copy of the local Minigame Bay checkpoint.
+The follow-up Bay entry reached Free Play on the updated renderer and recorded a shorter entry gap with Bay's
+own warmed caches (bug 51).
 
 Minigame Bay, Free Play, "All" list, 2026-11-26/27, background mode with CPU opponents on Easy and the test
 player pressing A only when the screen waits. The sweep captured a frame about every 1.3 s. The local evidence

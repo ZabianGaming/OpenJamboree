@@ -52,7 +52,7 @@ Why:
 | Texture quality | title logo and player-count textures verified with Tegra X1 GOB order |
 | Title backdrop | animated sky, balloons and characters render on Vulkan (port notes bug 39) |
 | Input past the title | posted Q+E (L+R) advances to player count in background mode |
-| Menus, boards, minigames | Offline Data, first-turn Roll 'em Raceway and Lumber Tumble Free Play results reached |
+| Menus, boards, minigames | Offline Data, first-turn Raceway and Galleria, and Lumber Tumble Free Play results reached. Galleria still needs scene-specific setup for its first load |
 | Vulkan screenshots | F7 saves a full-resolution PNG on Windows; optional scaled captures also work |
 | Window closing at the end of a test | baseline and both updated builds exited with code 0 on `WM_CLOSE` |
 | AMD (owner's Legion Go) | not tried yet |
@@ -182,7 +182,8 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
 3. **Exercise AMD early.** Use the same repeatable NVIDIA routes on the Legion Go and a discrete Radeon as
    hardware is available. Keep scene and performance work moving while waiting for hardware.
 4. **Make first run self-contained.** Move shader preparation into normal setup, repeat the cold and warm
-   comparison, and finish the GPU coverage and compatibility checks.
+   comparison, and finish the GPU coverage and compatibility checks. Use Minigame Bay's first-use pause
+   and Galleria's missing first-turn scenery as specific checks.
 5. **Run a packaged preview and prepare the default switch.** Test install, update, fallback and rollback,
    then get owner sign-off for the release.
 
@@ -196,6 +197,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | --- | ---: | --- | --- |
 | 2026-12-06 | ~35% (35/100) | Baseline from the isolated NVIDIA build, first-turn Raceway, Lumber Tumble results and repeatable warm loading measurements. See [port notes, bugs 36–49](JAMBOREE_PORT.md#bug-36-native-renderer-renderervulkan-bring-up). | Follow the two Raceway pauses, then broaden gameplay and GPU coverage. |
 | 2026-12-06 | ~35% (35/100) | Repeated Raceway traces identified the main wakeup source and game CPU hotspots. Removed a texture scan that the default Vulkan settings cannot use. | Identify the worker's loading work and verify improvements to the visible pauses across scenes. |
+| 2026-12-06 | ~35% (35/100) | Two paired Raceway comparisons showed overlapping pause times. Bay entry benefited from its own warmed caches. Galleria reached turn one and its scenery appeared as shader translation caught up. | Bring prepared caches into normal setup, verify Galleria's first-turn visuals and continue investigating the warm Raceway pauses. |
 
 ## 7. Setting up (Windows)
 

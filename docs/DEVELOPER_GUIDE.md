@@ -324,6 +324,19 @@ tools/dev/finish-replay.ps1 -Replay minigame-bay-20261127-001232143 -Binaries -A
 
 ### Board-load timing
 
+Compare completed Vulkan replays with the same settings, save, input sequence and cache seeds. Use
+`measure-vk-replay.py` with the exact archive from the log.
+
+```powershell
+deps/python/python.exe tools/dev/measure-vk-replay.py --archive /Archive/bd~bd04.nx.bea _work/control _work/candidate
+```
+
+The report aligns present timestamps to the log using shared frame numbers and measures the 20 seconds
+after the first matching archive open by default. Use `--seconds` to change the window for all supplied
+replays. Compare the longest gap, gaps over 50 ms, and median and 95th-percentile frame times. Check that
+every replay reached the intended gameplay landmark as well. Include the cache condition when recording
+the results.
+
 Run a separate replay with `SWR_LOAD_TIMING=1` and match the route and cache seeds used for the performance
 run. The Vulkan slow-frame line labeled `outside replay` reports time accumulated since the previous frame
 sample in memory-pool add/remove, submission setup and commit, frame upkeep, and present handoff. Other
