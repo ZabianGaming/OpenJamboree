@@ -59,6 +59,14 @@ entry's chain stale. Repeat and check that both entries are republished. For the
 Raceway or Minigame Bay checkpoint with cold and prewarmed caches and compare skipped shaders and the first
 fully rendered scene at the same gameplay milestone.
 
+Use the same executable, settings, checkpoint and input schedule in both background runs, with separate working
+saves and cache directories. Compare the replay's `no shader` counter near the first scene archive open, and
+check for missing scenery in a capture from each run. Preserve the relevant logs and captures, then preview
+`finish-replay.ps1 -GameDir` before applying cleanup to the isolated replay directories.
+
+When checking the Windows runner, cover both a direct launch and a same-executable relaunch. A scheduled key and
+F7 request should reach the window-owning descendant, and the runner should close the process chain at timeout.
+
 ## Level 1: unit tests
 
 ```sh

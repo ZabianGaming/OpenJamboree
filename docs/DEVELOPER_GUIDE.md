@@ -95,6 +95,8 @@ replay, use its normal cache path or set `NXRT_SHADER_CACHE` to the absolute pat
 `NXRT_VK_SHOT=600,1800` with `NXRT_VK_SHOT_DIR=<dir>` schedules Vulkan PNGs by present number.
 Set `NXRT_VK_SHOT_WINDOW=1` to also save the scaled, letterboxed window image beside each source PNG.
 In background runs, post Q+E together for L+R at the title. Release builds don't include Vulkan yet.
+If Vulkan relaunches to reserve guest memory, the runner uses the restarted game's window for scheduled
+input and captures, then checks the original process for the exit code.
 
 ### OpenJamboree release package and Recomp Launcher
 
@@ -290,9 +292,10 @@ $replay = tools/dev/prepare-replay.ps1 -Checkpoint raceway-turn-02 -RuntimeDir $
 Once a dated replay is complete, keep the small set of evidence needed for review and record the
 result in the port notes. Move selected screenshots into the evidence folder to avoid storing them twice.
 Preview and clear generated artifacts by replay name. The script
-keeps logs and saves, including text traces within the capture directory. It also clears an isolated
-NVIDIA driver cache in the replay's `nvcache` folder. Pass `-Binaries` when
-the replay's copied executable and code DLL can be removed too. A fresh replay can be prepared from
+keeps logs and saves, including text traces within the capture directory. It clears an isolated
+NVIDIA driver cache in the replay's `nvcache` folder, the Vulkan shader cache and dumps in
+`Jamboree_nvn/cache`, and the replay's `astc_cache` texture pack. The Vulkan translator log stays with the replay.
+Pass `-Binaries` when the replay's copied executable and code DLL can be removed too. Prepare a fresh replay from
 the original checkpoint. For other isolated copies under `_work`, supply their directory with
 `-GameDir` instead of a dated replay name.
 

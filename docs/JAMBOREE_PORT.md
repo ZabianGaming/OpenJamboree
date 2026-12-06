@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Captured shaders can be prewarmed locally. See bugs 36–43 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed captures render Raceway and Minigame Bay scenery during entry. See bugs 36–45 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -823,7 +823,11 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   Live shader translation published the board shaders and the 116-second capture showed the course, kart, dice and HUD.
 - With the shaders cached, the same copied save reached a visible course by the frame-4900 capture at about 87 seconds,
   with zero missing-shader skips up to that point. The warm replay still skipped 16 draws per frame for missing targets.
-  The prewarm command in bug 43 is ready for a paired cold and prewarmed replay.
+- A later pair on the same Vulkan build used the same checkpoint, settings and input schedule. At present 4,900,
+  the empty-cache run showed the first-turn dice and HUD over black. The prewarmed run drew the course and kart
+  at that present. Over 120 seconds, the final replay samples reported 1,100,253 versus 400 cumulative
+  missing-shader skips. Two shader keys outside the prepared capture set translated during the prewarmed run.
+  The first-entry picture is verified for this checkpoint. Fresh installs still need shader discovery during setup.
 
 ### Bug 41: Vulkan skipped draws with empty color slots (fixed)
 
@@ -854,7 +858,25 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   matched the existing local cache for every shader. A repeat reused all 1,153 in about half a second. Removing one
   module, marking another entry stale, and corrupting a module and a JSON file caused exactly four entries to be
   rebuilt. A live-worker smoke test translated a pair that appeared after startup and exited with its parent.
-  The paired gameplay replay is pending.
+  The paired Raceway gameplay test is recorded in bug 40. The Minigame Bay check is in section 7.
+
+### Bug 44: first-entry Vulkan texture work can stall a prewarmed board (open)
+
+- The prewarmed Raceway replay logged a 1,965 ms frame shortly after the board archive opened. Of that frame,
+  902 ms were in texture uploads and 153 ms in pipeline creation. The nearby five-second texture summary
+  recorded 934 ms waiting for ASTC workers and 131 transcodes. Neither run started with a replay-local texture cache.
+- Shader prewarming addresses skipped draws. Profile a matched cold and warm texture-cache replay to isolate the
+  remaining entry hitch and measure its repeatability.
+
+### Bug 45: background runner could target the wrong process after a Vulkan restart (fixed)
+
+- The first prewarmed Minigame Bay attempt kept playing the intro despite scheduled input. The process tree
+  confirmed that the first instance was waiting for a restarted instance of the same executable. Vulkan can
+  restart this way when a host mapping occupies the reserved guest address space.
+- The runner follows same-executable descendants of the launched process and uses the actual game window for
+  input, screenshots and shutdown. A test fixture relaunched twice, received the scheduled key in its child
+  window and exited cleanly when the runner closed that window. A separate fixture saved a scheduled F7 capture
+  from a relaunched window. A later Minigame Bay replay relaunched twice, reached the Bay and closed with exit code 0.
 
 ## 3. Features added
 
@@ -1108,10 +1130,19 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
   See bug 40.
 - 2026-12-06, paired warm-cache Vulkan Raceway resumes on RTX 4060 Ti: both rendered the first turn from the same
   checkpoint. Missing-target skips fell from 16 per frame to zero after allowing empty color slots. See bug 41.
+- 2026-12-06, paired cold and prewarmed Vulkan Raceway resumes on RTX 4060 Ti: the first-turn course and kart
+  were visible at present 4,900 with prewarming. The cold capture at that present showed the HUD and dice over
+  black. The two runs exited normally. See bugs 40 and 44 for the shader skips and the remaining entry stall.
 - 2026-12-06, background Vulkan Minigame Bay on RTX 4060 Ti: the copied Minigame Bay save reached Free Play, selected
   Lumber Tumble, played a round and returned to the Free Play results menu. Several scenes rendered partially black
   while shaders translated. Later captures showed the bridge and water during the round. The missing-target counter
   stayed at zero through the replay.
+- 2026-12-06, Vulkan Minigame Bay prewarm on RTX 4060 Ti: the two 115-second runs opened the same Bay archive
+  around 82 seconds. The capture at present 4,900 shows Free Play characters over black with the empty shader
+  cache, and Bay scenery during the prewarmed entry transition. Final cumulative missing-shader skips were
+  1,707,890 cold and 1,169 prewarmed. The prewarmed count stayed at 1,169 from before the archive open through
+  exit. Both runs exited normally. The retry used extra intro-skip inputs and overlapped other game sessions,
+  so its timings are unsuitable for a frame-time comparison.
 Everything seen in manual and scripted play goes here first, fixed or not, so nothing gets lost.
 
 | Date | Where | What | State |
@@ -1211,8 +1242,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (`feat/vulkan-nvn`): compare cold and prewarmed board and minigame replays, then investigate
-  extracting shader records at setup for fresh installs.
+- Native renderer (`feat/vulkan-nvn`): compare cold and warm texture caches on Raceway, verify prewarming beyond
+  the Minigame Bay entry route, and investigate extracting shader records at setup for fresh installs.
   Expand Vulkan minigame coverage, check descriptor arrays and cube-view mismatches, compare movie timing against
   OpenGL, and test the Legion Go (AMD).
 
@@ -1253,9 +1284,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 9. Board coverage
 
-Experimental Vulkan coverage is one Roll 'em Raceway resume from a copied save. The first-turn HUD and later CPU
-dice roll were reached. The first-entry rendering gap remains open (bug 40). The warm replay verified the
-attachment-less drawing fix (bug 41).
+Experimental Vulkan coverage includes a Roll 'em Raceway resume from a copied save. The first-turn HUD and later CPU
+dice roll were reached. Prewarming captured shaders cleared the first-turn black course on the paired replay
+(bug 40). The warm replay also verified the attachment-less drawing fix (bug 41).
 
 Background Party Rules smoke tests on Switch 1 v1.1.0 with an isolated save. The first pass checked board entry,
 intro dialogue, the turn HUD, spaces and movement. Full parties and later board events remain open.

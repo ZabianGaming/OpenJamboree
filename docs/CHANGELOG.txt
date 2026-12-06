@@ -7,6 +7,8 @@ OpenJamboree (unreleased)
 - Vulkan runs Raceway draws that use empty color attachment slots instead of skipping them as missing targets.
 - F7 saves a full-resolution PNG with the experimental Windows Vulkan renderer.
 - Developers can prewarm the Vulkan shader cache from a previous run's local captures to avoid translating those shaders in play.
+- The replay cleanup tool supports current Jamboree replays and clears their Vulkan shader and texture caches while keeping logs and saves.
+- Scheduled input and shutdown follow the game window when the Vulkan runtime relaunches to reserve guest memory.
 
 OpenJamboree 1.0.5 (2026-12-06) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
