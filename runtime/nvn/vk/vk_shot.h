@@ -14,7 +14,8 @@ extern "C" {
 #endif
 
 void vks_shot_init(void);
-void vks_shot_present(const tex_t *t, uint64_t present_number, const int crop[4]);
+// If also capturing the window, return its PNG path for the same queued present; otherwise return an empty path.
+void vks_shot_present(const tex_t *t, uint64_t present_number, const int crop[4], char *window_path, size_t window_path_size);
 // The presented texture as 8-bit RGBA rows, top row first (the caller frees *rgba); 0 on success
 int vks_shot_capture(const tex_t *t, const int crop[4], int flip, uint8_t **rgba, int *w, int *h);
 int vks_png_write(const char *path, const uint8_t *rgba, int w, int h);           // 8-bit RGBA, no compression (stored deflate blocks)

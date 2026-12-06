@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-05. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -15,6 +15,7 @@ Last updated 2026-12-05. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
+| Experimental Vulkan renderer | Title logo and menu textures render correctly. Posted Q+E advances from the title, and a background run reached Mario Party's Offline Data menu. The title backdrop is still black. See bugs 36–39 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -777,11 +778,39 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   `nvnSyncInitializeFromNvRmSyncNVX` was never signaled, and the player waited on it; it is signaled now (fence 0),
   since the runtime runs NVDEC / VIC jobs at submit. `build_nvn.py` also missed changed files (gcc writes spaces in
   dependency paths as `\ `). Result: the movie plays (5760 frames decoded in 100 s), and after 3 minutes the game is
-  at the title screen ("Press A+B"), 393 draws a frame, 147 shaders translated, none failed.
-- Still wrong at the title screen: text and images look dithered or blocky (no ASTC conversion is involved: all
-  textures are native formats), and Enter didn't get past the title in the test (input in this mode not checked yet).
+  at the title screen, 393 draws a frame, 147 shaders translated, none failed.
+- Follow-up (2026-12-06): the prompt reads “Press L+R”. Simultaneous Q+E in the background runner advances to player
+  count. The baseline and rebuilt Vulkan runtimes both exited with code 0 when the runner posted `WM_CLOSE`.
 - Census (OpenGL, 80 s intro to the Raceway): 537 NVN functions looked up, 200 called; busiest per frame are uniform
   buffer binds (1000), buffer addresses (528), buffer maps (352), command list calls (345), texture handles (277).
+
+### Bug 37: striped textures and lettering in Vulkan (fixed)
+
+- Evidence: the title logo and the player-count prompt had repeating gaps even in the source PNG with standard bilinear
+  presentation selected. The same scenes rendered cleanly after selecting Tegra X1 GOB order. Forcing
+  `NXRT_TEX_ORDER=switch2` on the rebuilt runtime reproduced the stripes.
+- Cause: the NVN layer came from a Switch 2 renderer and defaulted to its byte order inside each 512-byte GOB. This
+  exchanged address bits 5 and 6 on Switch 1 textures, rearranging 16-byte runs inside the block.
+- Fix: initialize NVN texture I/O from `gob_native_on()`, the existing runtime selection also used by OpenGL and VIC.
+  `NXRT_TEX_ORDER` remains available for Vulkan texture diagnostics.
+
+### Bug 38: Vulkan window screenshots timed out (fixed)
+
+- Evidence: `NXRT_VK_SHOT_WINDOW=1` saved the source PNG but left out its `.window.png` companion in the background test.
+- Cause: the producer requested and waited for a swapchain readback before it queued that frame for presentation.
+- Fix: the readback path travels with the queued present. The present thread copies that frame's scaled swapchain image
+  before presenting and writes the PNG after the copy fence signals.
+- Verified on RTX 4060 Ti: all five source and window PNG pairs matched byte for byte with a 1280×720 source and
+  window, using standard bilinear presentation. Resizing the off-screen window produced a 984×661 window capture
+  paired with its 1280×720 source.
+
+### Bug 39: Vulkan title screen has a black backdrop (open)
+
+- Evidence: on the same Windows PC, a background OpenGL run shows the animated sky and balloons behind the title logo.
+  The Vulkan source and window captures show the corrected logo and button prompt over black. Vulkan replay around
+  the capture reports one skipped draw per frame, with zero skips attributed to missing shaders, pipelines or targets.
+- Cause still open. Startup logs report unreplayed `tex_ubo` and 32-element array bindings. Compare the title render
+  targets pass by pass to determine whether those bindings affect the backdrop.
 
 ## 3. Features added
 
@@ -898,6 +927,8 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 ## 4. Diagnostic switches added
 
+- Native Vulkan (bugs 37–38): `NXRT_TEX_ORDER=tx1` or `switch2` overrides the runtime's texture byte order selection for
+  Vulkan texture I/O. `NXRT_VK_SHOT_WINDOW=1` adds a `.window.png` for the same present as each requested source capture.
 | Env var | Effect |
 | --- | --- |
 | `SWR_DRAW_SYNC=1` (with `SWR_NO_GLQ=1`) | `glFinish` after every draw, logs each draw and the slow ones |
@@ -1020,6 +1051,11 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
 
 ## 7. Playtest log (found, not all fixed yet)
 
+- 2026-12-06, background Vulkan on RTX 4060 Ti: the opening played, Q+E advanced to player count, and the Tegra X1 byte
+  order cleared the repeating gaps in the title logo, player-count text, and menu background. After player count, the
+  replay showed a black picture with the skip prompt, then reached Mario Party's Offline Data menu around 99 seconds.
+  Baseline and both rebuilt test processes closed normally. OpenGL also reached player count and exited with code 0,
+  and its title capture confirmed the missing Vulkan backdrop. See bugs 36–39.
 Everything seen in manual and scripted play goes here first, fixed or not, so nothing gets lost.
 
 | Date | Where | What | State |
@@ -1119,9 +1155,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Native renderer (bug 36, branch `feat/vulkan-nvn`): the dithered / blocky textures and text at the title screen;
-  input past the title; then menus and a board, checking draws against OpenGL; translate all shaders at setup instead of while playing; bundle or replace the .NET translator;
-  test on the Legion Go (AMD).
+- Native renderer (`feat/vulkan-nvn`): trace the black title backdrop (bug 39), check the route onto a board, compare
+  movie timing against OpenGL, test the Legion Go (AMD), and translate shaders at setup.
 
 0. AMD: the mapped readback (1.0.4) still crashed on both cards. A log from a build with fix 2 (persistently mapped
    compute staging, bug 34) from game713 (RX 9070) or pretoleane (RX 7800 XT), issues #32/#47. If it still crashes,

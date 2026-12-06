@@ -164,16 +164,17 @@ static void frame_tick(void) {
 uint64_t gfx_present(const tex_t *t, double period_s, const int crop[4]) {
     up(); frame_tick();
     if (t && t->serial) vkt_resolve(t);   // a texture presented without being drawn into this run still has an image to show
-    vks_shot_present(t, g_frame, crop);
+    char window_shot[1200];
+    vks_shot_present(t, g_frame, crop, window_shot, sizeof window_shot);
     vkc_start();
-    uint64_t tk = vkp_enqueue(t ? t->serial : 0, period_s, atomic_load(&g_vk.tl_assigned), crop, g_origin_ll);
+    uint64_t tk = vkp_enqueue(t ? t->serial : 0, period_s, atomic_load(&g_vk.tl_assigned), crop, g_origin_ll, window_shot);
     vkc_gate(g_frame);
     return tk;
 }
 uint64_t gfx_present_ext(uint64_t serial, double period, void *ev, uint64_t ev_val, const int crop[4]) {
     (void)ev; (void)ev_val;   // external producers (nxnative's Vulkan / GL layers for other games) draw on our queue: its timeline orders them
     up(); frame_tick();
-    return vkp_enqueue(serial, period, atomic_load(&g_vk.tl_assigned), crop, 0);
+    return vkp_enqueue(serial, period, atomic_load(&g_vk.tl_assigned), crop, 0, NULL);
 }
 void gfx_present_wait(uint64_t ticket) { vkp_wait(ticket); }
 void gfx_present_flush(void) { vkp_flush(); }

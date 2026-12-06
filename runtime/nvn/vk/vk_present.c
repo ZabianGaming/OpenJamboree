@@ -2,6 +2,7 @@
 // mtl_present_wait: a ticket per present, the game's acquire waits for its texture's last ticket); the Vulkan side is written from the specification.
 #include "vk_present.h"
 #include "vk_flight.h"
+#include "vk_shot.h"
 #include "vk_submit.h"
 #include "vk_window.h"
 #include "present_vert.h"
@@ -13,7 +14,7 @@
 #include <string.h>
 
 enum { PQ = 4, NFR = 3, MAXIMG = 8, TRING = 256, STAT_N = 300 };
-typedef struct { uint64_t serial, wait_value; double period; int crop[4], has_crop, flip; uint64_t t_enq, frame; } pq_item;
+typedef struct { uint64_t serial, wait_value; double period; int crop[4], has_crop, flip; uint64_t t_enq, frame; char *window_shot; } pq_item;
 typedef struct { VkCommandPool pool; VkCommandBuffer cb; VkSemaphore acq; VkFence fence; VkDescriptorSet ds; int used; } frame_t;
 
 static struct {
@@ -28,7 +29,7 @@ static struct {
     struct { uint64_t n; double t; } tring[TRING];
     double st_iv[STAT_N]; int st_n; uint64_t st_t0, last_t, acq_ns, src_frames, pattern_frames;
     // capture
-    _Atomic int cap_want; int cap_ok, cap_w, cap_h; VkBuffer cap_buf; vk_alloc cap_mem; HANDLE cap_ev; uint32_t *cap_px;
+    int cap_ok; VkBuffer cap_buf; vk_alloc cap_mem;
     int sharp; float sharpness;   // NXRT_VK_UPSCALE=sharp (the default) / standard, NXRT_VK_SHARPNESS 0..1: present.frag's sharp upscale when the window is larger
 } g_p;
 
@@ -172,6 +173,47 @@ static void sleep_until(uint64_t t) {
     }
 }
 
+static int prepare_window_shot(void) {
+    // The readback buffer holds up to 4096 x 4096 packed 32-bit pixels.
+    switch (g_p.fmt) {
+    case VK_FORMAT_B8G8R8A8_UNORM: case VK_FORMAT_B8G8R8A8_SRGB:
+    case VK_FORMAT_R8G8B8A8_UNORM: case VK_FORMAT_R8G8B8A8_SRGB:
+    case VK_FORMAT_A2B10G10R10_UNORM_PACK32: break;
+    default: return 0;
+    }
+    VkDeviceSize size = 4096ull * 4096 * 4;
+    if (!g_p.cap_ok || (VkDeviceSize)g_p.ext.width * g_p.ext.height > size / 4) return 0;
+    if (g_p.cap_buf) return 1;
+
+    VkBufferCreateInfo info = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
+    VkBuffer buffer;
+    if (vkCreateBuffer(g_vk.dev, &info, NULL, &buffer) != VK_SUCCESS) return 0;
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(g_vk.dev, buffer, &req);
+    if (vk_alloc_mem(&req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0, &g_p.cap_mem) || !g_p.cap_mem.map ||
+        vkBindBufferMemory(g_vk.dev, buffer, g_p.cap_mem.mem, g_p.cap_mem.off) != VK_SUCCESS) {
+        vkDestroyBuffer(g_vk.dev, buffer, NULL);
+        vk_free_mem(&g_p.cap_mem);
+        return 0;
+    }
+    g_p.cap_buf = buffer;
+    return 1;
+}
+
+static int write_window_shot(const char *path, VkFence fence) {
+    if (vkWaitForFences(g_vk.dev, 1, &fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) return -1;
+    size_t n = (size_t)g_p.ext.width * g_p.ext.height;
+    uint8_t *rgba = malloc(n * 4);
+    if (!rgba) return -1;
+    int rc = vks_to_rgba8(g_p.fmt, g_p.cap_mem.map, n, rgba);
+    if (!rc) {
+        for (size_t i = 0; i < n; i++) rgba[4 * i + 3] = 255;
+        rc = vks_png_write(path, rgba, (int)g_p.ext.width, (int)g_p.ext.height);
+    }
+    free(rgba);
+    return rc;
+}
+
 // One present: acquire, draw the source (or the test pattern) letterboxed into the swapchain image, submit after the frame's GPU work, present
 static int present_one(const pq_item *it) {
     if (g_p.stale || vkw_resize_serial() != g_p.resize_seen) { g_p.resize_seen = vkw_resize_serial(); int r = make_swapchain(); if (r) return r; }
@@ -218,7 +260,7 @@ static int present_one(const pq_item *it) {
     vkCmdPushConstants(f->cb, g_p.pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
     vkCmdDraw(f->cb, 3, 1, 0, 0);
     vkCmdEndRendering(f->cb);
-    int cap = atomic_load(&g_p.cap_want) && g_p.cap_ok && g_p.cap_buf, fl = have && g_p.cap_ok && vkf_wants();
+    int cap = it->window_shot && prepare_window_shot(), fl = have && g_p.cap_ok && vkf_wants();
     if (cap || fl) {
         vk_image_barrier(f->cb, g_p.img[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -248,12 +290,10 @@ static int present_one(const pq_item *it) {
     f->used = r == VK_SUCCESS;
     if (r != VK_SUCCESS) { VKRED("present submit failed (%d)", r); vk_lost("a present", r); return -1; }
     if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) g_p.stale = 1;
-    if (cap) {
-        vkWaitForFences(g_vk.dev, 1, &f->fence, VK_TRUE, UINT64_MAX);
-        size_t n = (size_t)g_p.ext.width * g_p.ext.height;
-        g_p.cap_px = malloc(n * 4); if (g_p.cap_px) memcpy(g_p.cap_px, g_p.cap_mem.map, n * 4);
-        g_p.cap_w = (int)g_p.ext.width; g_p.cap_h = (int)g_p.ext.height;
-        atomic_store(&g_p.cap_want, 0); SetEvent(g_p.cap_ev);
+    if (it->window_shot) {
+        int rc = cap ? write_window_shot(it->window_shot, f->fence) : -1;
+        VKLOG("screenshot: the window (%ux%u) %s %s", g_p.ext.width, g_p.ext.height,
+              rc ? "could not be written to" : "written to", it->window_shot);
     }
     return 0;
 }
@@ -274,7 +314,7 @@ static unsigned __stdcall present_main(void *arg) {
         static int dropping;
         int drop = !vkw_is_open() || vkw_minimized();
         if (drop != dropping) { dropping = drop; VKLOG("present: %s at present %llu", drop ? "window minimized, presents dropped from here" : "presenting again", (unsigned long long)n); }
-        if (drop) { atomic_fetch_add(&g_p.dropped, 1); finish_item(n, 1); continue; }
+        if (drop) { free(it.window_shot); atomic_fetch_add(&g_p.dropped, 1); finish_item(n, 1); continue; }
         uint64_t st = atomic_load(&g_p.stall_ns); if (st) sleep_until(now_ns() + st);
         // The game's present period on a fixed cadence: a present is not handed over before its slot (k periods after the first), so a producer that runs
         // ahead is held to the period on any display rate (FIFO then shows it at the next vsync); late frames go at once and the cadence restarts from them
@@ -286,6 +326,7 @@ static unsigned __stdcall present_main(void *arg) {
         }
         int r = present_one(&it);
         if (r == 1) r = present_one(&it);   // the swapchain was out of date: once more at the new size
+        free(it.window_shot);
         if (r) { if (!atomic_fetch_add(&g_p.dropped, 1)) VKLOG("present %llu dropped (no usable swapchain: %d)", (unsigned long long)n, r); finish_item(n, 1); continue; }
         uint64_t now = now_ns();
         atomic_fetch_add(&g_p.count, 1); atomic_fetch_add(&g_vk.presents, 1);
@@ -350,7 +391,6 @@ int vkp_init(int mode) {
     }
     g_p.resize_seen = vkw_resize_serial();
     if (make_swapchain() < 0) return -1;
-    g_p.cap_ev = CreateEventW(NULL, FALSE, FALSE, NULL);
     atomic_store(&g_p.stop, 0);
     g_p.thread = (HANDLE)_beginthreadex(NULL, 0, present_main, NULL, 0, NULL);
     atomic_store(&g_vk.presenting, g_p.thread != NULL);
@@ -372,19 +412,19 @@ void vkp_shutdown(void) {
     vkDestroySampler(g_vk.dev, g_p.samp, NULL); vkDestroyImageView(g_vk.dev, g_p.dummy_view, NULL); vkDestroyImage(g_vk.dev, g_p.dummy, NULL); vk_free_mem(&g_p.dummy_mem);
     if (g_p.cap_buf) { vkDestroyBuffer(g_vk.dev, g_p.cap_buf, NULL); vk_free_mem(&g_p.cap_mem); }
     if (g_p.surf) vkDestroySurfaceKHR(g_vk.inst, g_p.surf, NULL);
-    CloseHandle(g_p.cap_ev);
     memset(&g_p, 0, sizeof g_p);
 }
 
 void vkp_set_resolver(vkp_resolve_fn fn) { g_p.resolve = fn; }
 
-uint64_t vkp_enqueue(uint64_t serial, double period, uint64_t wait_value, const int crop[4], int flip) {
+uint64_t vkp_enqueue(uint64_t serial, double period, uint64_t wait_value, const int crop[4], int flip, const char *window_shot) {
     if (!g_p.thread) return 0;
     AcquireSRWLockExclusive(&g_p.lk);
     while (g_p.in - g_p.read >= PQ) SleepConditionVariableSRW(&g_p.cv, &g_p.lk, 100, 0);   // only when the present thread is a whole queue behind
     pq_item *it = &g_p.q[g_p.in % PQ];
     { extern uint64_t vk_game_frame(void); memset(it, 0, sizeof *it); it->frame = vk_game_frame(); } it->serial = serial; it->period = period; it->wait_value = wait_value; it->flip = flip; it->t_enq = now_ns();
     if (crop) { memcpy(it->crop, crop, sizeof it->crop); it->has_crop = 1; }
+    if (window_shot && *window_shot) it->window_shot = strdup(window_shot);
     uint64_t tk = ++g_p.in;
     WakeAllConditionVariable(&g_p.cv);
     ReleaseSRWLockExclusive(&g_p.lk);
@@ -409,22 +449,4 @@ void vkp_info(int *w, int *h, int *mode, VkFormat *fmt) {
 void vkp_stats_line(char *out, size_t n) {
     snprintf(out, n, "%llu presents shown, %llu dropped, window %ux%u", (unsigned long long)atomic_load(&g_p.count), (unsigned long long)atomic_load(&g_p.dropped),
              g_p.ext.width, g_p.ext.height);
-}
-
-int vkp_capture_next(uint32_t **pixels, int *w, int *h, int *bgr, uint32_t timeout_ms) {
-    *pixels = NULL;
-    if (!g_p.cap_ok) return -1;
-    size_t need = (size_t)4096 * 4096 * 4;   // up to a 4K window
-    if (!g_p.cap_buf) {
-        VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, need, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
-        vkCreateBuffer(g_vk.dev, &bci, NULL, &g_p.cap_buf);
-        VkMemoryRequirements mr; vkGetBufferMemoryRequirements(g_vk.dev, g_p.cap_buf, &mr);
-        if (vk_alloc_mem(&mr, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0, &g_p.cap_mem)) return -1;
-        vkBindBufferMemory(g_vk.dev, g_p.cap_buf, g_p.cap_mem.mem, g_p.cap_mem.off);
-    }
-    free(g_p.cap_px); g_p.cap_px = NULL;
-    ResetEvent(g_p.cap_ev); atomic_store(&g_p.cap_want, 1);
-    if (WaitForSingleObject(g_p.cap_ev, timeout_ms) != WAIT_OBJECT_0 || !g_p.cap_px) { atomic_store(&g_p.cap_want, 0); return -1; }
-    *pixels = g_p.cap_px; g_p.cap_px = NULL; *w = g_p.cap_w; *h = g_p.cap_h; *bgr = g_p.fmt == VK_FORMAT_B8G8R8A8_UNORM;
-    return 0;
 }

@@ -103,6 +103,7 @@ void nvn_census_tick(void){
 
 /* ---------------------------------------------------------------- SWR_GPU=nvn: the game's NVN calls land in runtime/nvn, nothing of the driver in sdk runs */
 #ifdef SWR_HAVE_NVN
+#include "gpu.h"
 #include "nvn/host/nvn_rt_api.h"
 int g_gpu_nvn;
 static GuestFn g_hle_boot;
@@ -121,7 +122,7 @@ static void nvn_hle_install(u64 (*find)(const char*)){
   _Static_assert(offsetof(CPU,v)==280,"the layout nvn/host/nxw/guest_cpu.h copies");
   for(u32 i=0;i<nxrt_hle_count;i++) g_disp[((g_nvn_lo-g_code_lo)>>2)+i]=nvn_hle_thunk;
   g_hle_boot=g_disp[(a-g_code_lo)>>2]; g_disp[(a-g_code_lo)>>2]=nvn_hle_boot;
-  g_gpu_nvn=1; nvn_host_init();
+  g_gpu_nvn=1; nvn_host_init(gob_native_on());
   { char e[1400]; /* the shader cache from tools/nxshader and the driver's pipeline cache: in the game's folder, C: is not for this */
     if(!getenv("NXRT_SHADER_CACHE")){ snprintf(e,sizeof e,"NXRT_SHADER_CACHE=%s%s_nvn" SWR_SEP "cache",g_exedir,g_exename); _putenv(e); }
     if(!getenv("NXRT_SHADER_TOOL")) _putenv("NXRT_SHADER_TOOL=off");

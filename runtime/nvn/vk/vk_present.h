@@ -17,15 +17,14 @@ void vkp_shutdown(void);
 void vkp_set_resolver(vkp_resolve_fn fn);
 // Enqueue one present; returns its ticket at once. serial 0 = nothing to show (the test pattern); wait_value: GPU timeline value the frame's work signals;
 // period: the least time the previous image stays on screen (s, 0 = none); crop: x, y, w, h in the texture (NULL = all of it); flip: GL's lower-left origin
-uint64_t vkp_enqueue(uint64_t serial, double period, uint64_t wait_value, const int crop[4], int flip);
+// window_shot is an optional PNG path for the scaled picture from this present.
+uint64_t vkp_enqueue(uint64_t serial, double period, uint64_t wait_value, const int crop[4], int flip, const char *window_shot);
 void vkp_wait(uint64_t ticket);             // until that present has been handed to the GPU (or dropped)
 void vkp_flush(void);                       // until every enqueued present has
 uint64_t vkp_count(void);                   // presents handed to the GPU so far
 uint64_t vkp_dropped(void);                 // presents dropped (window minimized or occluded, swapchain unusable)
 double vkp_presented_time(uint64_t n);      // seconds since start at which present n (from 1) was handed to the GPU; 0 = not yet, -1 = dropped
 void vkp_set_stall(uint64_t ns);            // unit tests: an extra pause before each present
-// Tests: copy the next presented frame (after scaling) into rgba (BGRA or RGBA as the swapchain format says; *bgr tells); 0 on success
-int vkp_capture_next(uint32_t **pixels, int *w, int *h, int *bgr, uint32_t timeout_ms);
 void vkp_info(int *w, int *h, int *mode, VkFormat *fmt);
 void vkp_stats_line(char *out, size_t n);
 

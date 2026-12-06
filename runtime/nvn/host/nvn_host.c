@@ -4,6 +4,7 @@
 #include "dm.h"
 #include "hle_registry.h"
 #include "ctl_gfx.h"
+#include "nvn_texio.h"
 #include <stdarg.h>
 
 /* runtime/nvn_hook.c: the part that sees rt.h */
@@ -100,7 +101,7 @@ static void segv_nvn(int sig, siginfo_t *si, void *ucv) {
     if (g_old_segv.sa_handler == SIG_DFL || g_old_segv.sa_handler == SIG_IGN) { signal(sig, SIG_DFL); return; }
     g_old_segv.sa_handler(sig);
 }
-void nvn_host_init(void) { g_t0_ns = now_ns(); struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = segv_nvn; sa.sa_flags = SA_SIGINFO | SA_NODEFER | SA_ONSTACK; sigemptyset(&sa.sa_mask); sigaction(SIGSEGV, &sa, &g_old_segv); }
+static void nvn_init_fault_handler(void) { struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = segv_nvn; sa.sa_flags = SA_SIGINFO | SA_NODEFER | SA_ONSTACK; sigemptyset(&sa.sa_mask); sigaction(SIGSEGV, &sa, &g_old_segv); }
 #else
 LONG plat_lazy_try(EXCEPTION_POINTERS *e);   /* plat.c: memory committed on first touch */
 /* In this order: the write-protect tracker, lazily committed memory, then a guarded read gives up. Registered first, so before the fatal handler */
@@ -115,8 +116,17 @@ static LONG WINAPI veh_nvn(EXCEPTION_POINTERS *e) {
     e->ContextRecord->Rbp = (DWORD64)b[0]; e->ContextRecord->Rip = (DWORD64)b[1]; e->ContextRecord->Rsp = (DWORD64)b[2];
     return EXCEPTION_CONTINUE_EXECUTION;
 }
-void nvn_host_init(void) { g_t0_ns = now_ns(); AddVectoredExceptionHandler(1, veh_nvn); }
+static void nvn_init_fault_handler(void) { AddVectoredExceptionHandler(1, veh_nvn); }
 #endif
+
+void nvn_host_init(int switch2_texture_order) {
+    g_t0_ns = now_ns();
+    if (!getenv("NXRT_TEX_ORDER"))
+        nvn_texio_set_order(switch2_texture_order ? S2TEX_SWITCH2 : S2TEX_TX1);
+    LOG("nvn: texture GOB order %s", nvn_texio_order() == S2TEX_TX1 ? "Tegra X1" : "Switch 2");
+    nvn_init_fault_handler();
+}
+
 void dm_gfx_shot_at(const char *path) { if (dm_gfx_ctl.shot_at) dm_gfx_ctl.shot_at(path); }
 
 /* The clock and sleep of plat.h */

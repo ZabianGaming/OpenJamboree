@@ -43,10 +43,12 @@ Why:
 | Live shader translation | works: 147 shaders so far, none failed |
 | Opening movie | plays (NVDEC/VIC frames into the NVN texture) |
 | Title screen | reached after about 3 minutes, 393 draws a frame |
-| Texture quality | wrong: text and images look dithered / blocky |
-| Input past the title | not working in the test (Enter didn't advance it); not investigated |
-| Menus, boards, minigames | not reached yet |
-| Window closing at the end of a test | the game doesn't exit by itself; `run.ps1` kills it |
+| Texture quality | title logo and player-count textures verified with Tegra X1 GOB order |
+| Title backdrop | black on Vulkan, animated sky and balloons on OpenGL (port notes bug 39) |
+| Input past the title | posted Q+E (L+R) advances to player count in background mode |
+| Menus, boards, minigames | Mario Party's Offline Data menu reached; board entry and minigames still need checking |
+| Vulkan window screenshots | five 1280×720 pairs matched byte for byte; resizing produced a 984×661 letterboxed window PNG |
+| Window closing at the end of a test | baseline and both updated builds exited with code 0 on `WM_CLOSE` |
 | AMD (owner's Legion Go) | not tried yet |
 | Release builds | unaffected: a fresh clone has no `build/nvn/libnvn.a`, so the runtime builds without it |
 
@@ -73,38 +75,26 @@ Upstream runtime files changed since 0.4.1 are small safety fixes only (`gpu.c`,
 | 4 | All shaders `failed` after that | `spirv-opt` missing (`ssa_copy` in `nxshader.py`) | SPIRV-Tools in `deps/external` (see 7); the translator's own `s2r_paths.py` looks in `deps/external` |
 | 5 | Movie black, game stuck at "-/+ Skip" | the movie player looks up `nvnTextureGetNvRmSurfaceNVX` and `nvnSyncGetNvRmSyncNVX`, which the layer didn't have (log: `NVN address lookup of an unknown name`); it got NULL and stopped after 3 frames | both added in `hle_nvn.c` + registry (see 8.1); nvmap handle over the texture's pool from `swr_nvmap_handle_for` (`runtime/nvdrv.c`) |
 | 6 | Movie frozen after 4 decode jobs; subtitles kept going | a sync from `nvnSyncInitializeFromNvRmSyncNVX` was left unfenced, so `nvnSyncWait` on it timed out forever | made signaled (`fenced=1, fence=0`); the runtime runs NVDEC/VIC jobs at submit, so the work is already done |
+| 7 | Striped text, logo and menu textures | Vulkan inherited Switch 2's in-GOB byte order for Switch 1 surfaces. Offset bits 5 and 6 were exchanged, rearranging 16-byte runs inside each 512-byte GOB | initialize NVN texture I/O using the runtime's existing GOB selection, shared with OpenGL and VIC |
+| 8 | `NXRT_VK_SHOT_WINDOW=1` wrote only the source PNG | the producer waited for swapchain readback before enqueueing the present it needed | carry the window screenshot path with the queued present and read back its scaled swapchain image on the present thread |
 
 ## 6. Next steps (in order)
 
-1. **Dithered / blocky textures and text** (title screen). Not ASTC (the log shows no ASTC conversions; Jamboree's
-   textures here are native formats) and not the movie alone (UI text has it too). Leads to check, cheapest first:
-   - Screenshot at the window size vs the picture (`NXRT_VK_SHOT_WINDOW=1`) and with `NXRT_VK_SHARPNESS=0`, to rule
-     out present scaling / sharpening (the log says "upscaling to a window larger than the picture sharp").
-   - Sampler state: min/mag filter, LOD bias, anisotropy as replayed vs what the game sets (`samp_par` in
-     `gfx/nvn_obj.h`, sampler creation in `vk/`). Stripes inside glyphs look like nearest sampling of a minified texture
-     or a wrong mip.
-   - Texture layout: a block-height mismatch between how a texture was written (CPU or VIC, Tegra block linear) and
-     how `vk/` deswizzles it. The SDK reported block height field 1 for the movie texture while the layer's layout says
-     log2 16 GOBs (`L.tileH` 4); the VIC config in the log says block height 16 and the movie looks right apart from
-     the blockiness, so check UI textures too.
-   - Compare one frame with the OpenGL renderer (F7 capture there, `NXRT_VK_PASSDUMP` / `NXRT_VK_DUMP_AT_S` here).
-2. **Input past the title.** Check that the keyboard and pad reach the game in this mode. Background mode ignores the
-   owner's real pad and keyboard but `run.ps1 -Keys` injects keys, and that works on OpenGL. The title wants
-   "A+B"-style input (Enter is +); try the mapped A key too. The Vulkan window comes from `nvn_window_set`
-   (`backend_win32.c`), so look at whether input messages and focus reach the runtime's input code the same way.
-3. **Menus and a board.** The playtest route is in `docs/JAMBOREE_PORT.md` (section 7 and the `-Keys` example near
+1. **Title backdrop.** Compare the warm-cache title passes with OpenGL and find the first target that loses the 3D
+   backdrop. The foreground logo and prompt render, and replay reports zero missing shaders around the capture.
+2. **Menus and a board.** The playtest route is in `docs/JAMBOREE_PORT.md` (section 7 and the `-Keys` example near
    the top). Expect more missing NVN entries (log: `unknown name`, `NVN stub called`) and unreplayed bindings (log:
-   `[RED] ... not replayed`): `tex_ubo` bindings and 32-element array bindings already show up at startup.
-4. **Movie pacing.** About 57 decoded frames a second against a 30 FPS movie: check it plays at the right speed
+   `[RED] ... not replayed`): `tex_ubo` bindings and 32-element array bindings already show up at startup. The
+   background replay showed a black frame with the skip prompt after player count, then reached Offline Data around
+   99 seconds. Trace that transition against OpenGL and use an isolated save for board entry.
+3. **Movie pacing.** Check the 60 FPS opening movie's duration and audio sync
    against the OpenGL build. The empty NvRmSync from `nvnSyncGetNvRmSyncNVX` means nothing paces the decoder on the GPU
    side.
-5. **The game not closing** at the end of a run (window closed, process stays). Look for a thread blocked in the NVN
-   layer or the translator child at exit.
-6. **AMD test** on the owner's Legion Go (Radeon 780M). Same build; it has Lenovo's driver 25.10.20.
-7. **Shaders at setup instead of while playing.** All shader binaries are in the game's files; translate them during
+4. **AMD test** on the owner's Legion Go (Radeon 780M). Same build; it has Lenovo's driver 25.10.20.
+5. **Shaders at setup instead of while playing.** All shader binaries are in the game's files; translate them during
    `OpenJamboree.exe prepare`, ship a filled cache, and keep the live translator only as a fallback. Removes the skipped
    draws and the 0.5-3 s pop-in.
-8. **Ship it.** Bundle .NET 10 (or a self-contained `dmsh_xlate`), SPIRV-Tools, and build `libnvn.a` in
+6. **Ship it.** Bundle .NET 10 (or a self-contained `dmsh_xlate`), SPIRV-Tools, and build `libnvn.a` in
    `launcher/make_release.ps1`; a `renderer` choice in the start screen settings; `renderer=vulkan` as the default once
    it matches OpenGL. README, release notes and NOTICE then.
 
@@ -136,7 +126,6 @@ $env:SWR_PYTHON = "<repo>\deps\python\python.exe"     # the translator's Python 
 $env:NXRT_VK_SHOT = "600,1800,3600"                    # screenshots at these present numbers (60 a second)
 $env:NXRT_VK_SHOT_DIR = "<repo>\_work\shots"
 tools\dev\run.ps1 -Seconds 120 -GameDir <repo>\_work\vktest -Tag vk
-Get-Process Jamboree -ErrorAction SilentlyContinue | Stop-Process -Force   # see step 5: it doesn't exit by itself
 ```
 
 Where to look afterwards: `<test>/Jamboree.log` (the runtime and the layer, `[vk]` / `[nvn]` / `[RED]` lines; every
@@ -174,13 +163,16 @@ Where to look afterwards: `<test>/Jamboree.log` (the runtime and the layer, `[vk
   height in GOBs), `pool` and `off`. `NVN_TEXTURE_FLAGS_LINEAR` is 0x10.
 - `NXRT_VK_*` switches are read in `runtime/nvn/vk/*.c` (`grep -rhoE 'getenv\("NXRT_[A-Z_]*"' runtime/nvn`). Useful:
   `NXRT_VK_SHOT*` (screenshots), `NXRT_VK_PASSDUMP`, `NXRT_VK_DUMP_AT_S`, `NXRT_VK_SHARPNESS`, `NXRT_VK_FULLSCREEN`.
+  `NXRT_TEX_ORDER=tx1` or `switch2` overrides the runtime's GOB selection for Vulkan texture I/O and is intended
+  for isolated diagnostic runs. `SWR_GOB_CLASSIC=1` selects Tegra X1 order for both the runtime and Vulkan by default.
   `DM_NVN_LOG=1` logs NVN calls (`[nvn]` lines). The validation layer is used when installed
   (`VK_LAYER_KHRONOS_validation`, from the Vulkan SDK); it isn't installed here yet and would help with 6.1.
 
 ### 8.3 Testing
 - F7 captures and `run.ps1 -ShotList` are OpenGL only; use `NXRT_VK_SHOT`.
-- `run.ps1` refuses to start while any `Jamboree.exe` runs. After a Vulkan test the process stays (step 5): stop it,
-  and check with `Get-Process Jamboree` that it's the test folder's exe, not the owner's game.
+- `NXRT_VK_SHOT_WINDOW=1` adds a `.window.png` from the same queued present when the swapchain supports readback.
+- `run.ps1` refuses to start while the game runs. On timeout it posts `WM_CLOSE` to the test window and waits up to
+  five seconds for the test process to exit.
 - The translator child stops by itself once the game is gone (bug 3 fix).
 - The shader cache in the test folder survives between runs, so later runs reach a scene faster; delete
   `<test>/Jamboree_nvn` for a cold run.

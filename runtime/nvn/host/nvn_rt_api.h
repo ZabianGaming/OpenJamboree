@@ -5,7 +5,7 @@ typedef struct { const char* name; unsigned char kind, ported; const char* file;
 extern const SwrHleEntry nxrt_hle_table_rt[] __asm__("nxrt_hle_table");
 extern const unsigned nxrt_hle_count;
 void adapter_nvnBootstrapLoader(void* cpu);
-void nvn_host_init(void);
+void nvn_host_init(int switch2_texture_order);
 void nvn_window_set(void* hwnd);
 void nvn_window_resized(int w, int h);
 void dm_gfx_shot_at(const char* path);

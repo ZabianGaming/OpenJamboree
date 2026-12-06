@@ -2,7 +2,6 @@
 #include "vk_shot.h"
 #include "vk_tex.h"
 #include "vk_submit.h"
-#include "vk_present.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -117,7 +116,8 @@ static void shot_path(char *out, size_t n, uint64_t frame, const char *suffix) {
 }
 static int origin_ll(void) { extern int vk_origin_lower_left(void); return vk_origin_lower_left(); }
 
-void vks_shot_present(const tex_t *t, uint64_t frame, const int crop[4]) {
+void vks_shot_present(const tex_t *t, uint64_t frame, const int crop[4], char *window_path, size_t window_path_size) {
+    window_path[0] = 0;
     int want = 0; char path[1100] = "";
     for (int i = 0; i < g_nat; i++) want |= g_at[i] == frame;
     if (g_every && frame % g_every == 0) want = 1;
@@ -145,15 +145,10 @@ void vks_shot_present(const tex_t *t, uint64_t frame, const int crop[4]) {
     free(px);
     g_count++;
     VKLOG("screenshot: present %llu (%dx%d) %s %s (%.1f ms)", (unsigned long long)frame, w, h, rc ? "could not be written to" : "written to", path, (now_ns() - t0) / 1e6);
-    if (g_window) {   // the window as shown: the next present's swapchain picture, on a thread of its own (it waits for the present thread)
-        uint32_t *wp = NULL; int ww, wh, bgr;
-        if (!vkp_capture_next(&wp, &ww, &wh, &bgr, 2000)) {
-            uint8_t *o = malloc((size_t)ww * wh * 4);
-            for (size_t i = 0; i < (size_t)ww * wh; i++) { uint32_t c = wp[i]; o[4 * i] = (uint8_t)(bgr ? c >> 16 : c); o[4 * i + 1] = (uint8_t)(c >> 8); o[4 * i + 2] = (uint8_t)(bgr ? c : c >> 16); o[4 * i + 3] = 255; }
-            char wpth[1200]; snprintf(wpth, sizeof wpth, "%.*s.window.png", (int)(strlen(path) > 4 ? strlen(path) - 4 : strlen(path)), path);
-            if (!vks_png_write(wpth, o, ww, wh)) VKLOG("screenshot: the window (%dx%d) written to %s", ww, wh, wpth);
-            free(o); free(wp);
-        }
+    if (g_window) {
+        size_t stem = strlen(path);
+        if (stem >= 4 && !strcmp(path + stem - 4, ".png")) stem -= 4;
+        snprintf(window_path, window_path_size, "%.*s.window.png", (int)stem, path);
     }
 }
 uint64_t vks_shot_count(void) { return g_count; }
