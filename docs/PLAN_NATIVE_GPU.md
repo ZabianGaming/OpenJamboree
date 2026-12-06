@@ -87,25 +87,113 @@ Upstream runtime files changed since 0.4.1 are small safety fixes only (`gpu.c`,
 | 10 | 16 missing-target draw skips per frame on warm Raceway | the replay treated a nonzero color slot count as evidence that an attachment failed, even with null entries in every slot | open a viewport-sized pass when all the slots are empty; reject genuinely supplied targets that cannot be attached |
 | 11 | F7 produced no PNG on Windows Vulkan | the hotkey requested an OpenGL capture | queue the Vulkan source frame through the existing screenshot path |
 
-## 6. Next steps (in order)
+## 6. What finished looks like
 
-1. **Boards and minigames.** The warm Roll 'em Raceway resume rendered past the first-entry black picture (bug 40)
-   and verified the fix for its missing-target skips (bug 41). Lumber Tumble reaches Free Play results.
-   Expand minigame coverage. The 32-element binding and cube-view mismatch warnings remain open.
-2. **Movie pacing.** Check the 60 FPS opening movie's duration and audio sync
-   against the OpenGL build. The empty NvRmSync from `nvnSyncGetNvRmSyncNVX` means nothing paces the decoder on the GPU
-   side.
-3. **AMD test** on the owner's Legion Go (Radeon 780M). Same build; it has Lenovo's driver 25.10.20.
-4. **Shaders at setup instead of while playing.** The local `nxs_live.py --prewarm` command prepares captured shaders
-   before a replay. Raceway and Minigame Bay entry verified prewarming. Warming Raceway's ASTC pack reduced the
-   entry hitch. Adding a recorded pipeline list shortened the remaining gap further. The load trace identified
-   repeated pool sorting during entry. The guest timing trace separated early synchronization waits from a
-   later pause with substantial CPU work. Follow the earlier waits to the loading jobs and sample the later
-   CPU work outside the timed calls. Extend coverage into active minigames and locate
-   shader records for translation during `OpenJamboree.exe prepare`.
-5. **Ship it.** Bundle .NET 10 (or a self-contained `dmsh_xlate`), SPIRV-Tools, and build `libnvn.a` in
-   `launcher/make_release.ps1`; a `renderer` choice in the start screen settings; `renderer=vulkan` as the default once
-   it matches OpenGL. README, release notes and NOTICE then.
+The Windows Vulkan transition is finished when a player can install or update OpenJamboree, play the supported
+offline Switch 1 v1.1.0 routes with correct graphics and stable pacing, and select OpenGL if needed. The owner
+signs off after testing the packaged build. Compatibility claims name the hardware and drivers that passed.
+
+### 6.1 Progress scorecard
+
+**Starting estimate: about 35%**, based on evidence through `6b7597d`. The weights are a rough planning judgment.
+Each checked item earns its listed points once verified. Add the points for the overall percentage and round to
+the nearest 5 percentage points when reporting it. Investigation can move a milestone forward while its score
+stays flat. Reopen a check if a later result invalidates it. Keep a record of any agreed changes to scope or
+weights so the estimate remains comparable over time.
+
+| Area | Verified points | Available |
+| --- | ---: | ---: |
+| Core renderer and playtest setup | 15 | 15 |
+| Gameplay and visual quality | 10 | 25 |
+| Loading and performance | 7 | 25 |
+| Hardware compatibility | 3 | 15 |
+| Packaging and release | 0 | 20 |
+| **Total** | **35** | **100** |
+
+#### Core renderer and playtest setup
+
+- [x] **5** Build the Windows Vulkan runtime and initialize the native renderer.
+- [x] **5** Play the opening movie and reach the animated title screen.
+- [x] **5** Keep a dedicated Vulkan playtest install and verify background runs and captures.
+
+#### Gameplay and visual quality
+
+- [x] **3** Draw the Offline Data backdrop and reach the player-count menu.
+- [x] **4** Resume Raceway and render the first turn, HUD and CPU action.
+- [x] **3** Complete Lumber Tumble in Minigame Bay from practice to results.
+- [ ] **5** Smoke-test entry and playable turns on all seven boards with Vulkan. Check their main effects,
+  including the crowd, water, shadows, menus and HUD at matching points in OpenGL. Track per-board results.
+- [ ] **4** Finish a full party with a save and restart, board-to-minigame transitions, and the finale and results.
+- [ ] **4** Cover the OpenGL Free Play baseline on Vulkan, including controller and motion games. Track locked
+  or untested games by name and resolve coverage gaps before claiming parity.
+- [ ] **2** Smoke-test additional supported offline modes from their menus through first play and exit.
+  Verify movie pacing and audio sync, input, display modes, captures and common settings. Resolve visible
+  defects and explain any player-facing feature differences before release.
+
+#### Loading and performance
+
+- [x] **3** Establish a repeatable warm Raceway replay with frame timings and diagnostics for the remaining pauses.
+- [x] **4** Show that prewarmed shaders, textures and pipelines reduce first-entry gaps on the tested route.
+- [ ] **4** Trace the two remaining Raceway pauses and verify improvements in repeatable, diagnostics-off tests
+  without regressions in board visuals or saves. Retest another board and Minigame Bay.
+- [ ] **6** Prepare shader data from the player's own install during setup. Verify first-run and cache-reset
+  routes draw correctly without a hand-seeded cache or missing scenes during shader translation.
+- [ ] **8** Compare Vulkan and OpenGL on matched routes and settings after startup. Measure sustained frame
+  rate, slow frames, longest loading gaps and memory across a longer session. Publish cold and warm results
+  for a board, an active minigame and Party Plaza on the release test hardware.
+
+Use at least three comparable runs per renderer and cache condition for the release comparisons. Start with
+working targets of warm play within 10% of OpenGL's median and 95th-percentile frame times on the same device,
+and no repeatable new visible hitches on the matched routes. Use the title's intended frame rate as context
+where OpenGL fails to complete the route. Record the evidence and owner agreement for any release exception.
+
+#### Hardware compatibility
+
+- [x] **3** Run the integrated Vulkan build on the RTX 4060 Ti.
+- [ ] **3** Run the representative suite on NVIDIA with Vulkan validation enabled. Resolve reproducible
+  validation errors in supported routes and verify ordinary play with validation off.
+- [ ] **6** Run the same packaged build on the Radeon 780M Legion Go and a discrete Radeon. Check stability,
+  first loads and a longer session, prioritizing a card affected by the previous OpenGL crashes.
+- [ ] **3** Test a representative Vulkan-capable Intel GPU or explicitly document its support status and
+  verify the OpenGL fallback on the supported hardware in the release matrix.
+
+#### Packaging and release
+
+- [ ] **6** Build the Vulkan runtime and shader tools into the Windows release, with the required dependencies
+  and notices. The package audit confirms that it contains no game data, logs or local caches.
+- [ ] **4** Offer a persistent renderer choice and clear recovery if Vulkan cannot start. Verify that
+  switching to OpenGL preserves saves and settings.
+- [ ] **4** Verify a clean install and an upgrade with saves and settings on real release packages. Check that
+  setup, first launch, repeat launch and rollback all work without developer tools.
+- [ ] **3** Complete a preview playtest on the release hardware matrix. Close play-blocking crashes, save
+  problems and visual defects on the supported routes. Record remaining limitations in the release notes.
+- [ ] **3** Obtain owner sign-off, enable Vulkan by default, and verify the approved release build with OpenGL
+  still available. Update the README, release notes and NOTICE as appropriate.
+
+### 6.2 Iteration order
+
+1. **Finish the Raceway investigation.** Identify the loading jobs behind the first wait and sample where
+   the game thread spends CPU time in the later pause. Test targeted changes against the 286 ms diagnostics-off
+   warm reference (port notes, bug 49).
+2. **Broaden scene coverage.** Match Vulkan and OpenGL at the same gameplay landmarks, investigate the
+   Raceway crowd and the descriptor-array and cube-view warnings, and check movie pacing before the full
+   party and minigame sweep.
+3. **Exercise AMD early.** Use the same repeatable NVIDIA routes on the Legion Go and a discrete Radeon as
+   hardware is available. Keep scene and performance work moving while waiting for hardware.
+4. **Make first run self-contained.** Move shader preparation into normal setup, repeat the cold and warm
+   comparison, and finish the GPU coverage and compatibility checks.
+5. **Run a packaged preview and prepare the default switch.** Test install, update, fallback and rollback,
+   then get owner sign-off for the release.
+
+### 6.3 Progress updates
+
+After each major Vulkan iteration, refresh the scorecard and add a row below, even when the estimate stays
+the same. Include the estimate in the owner-facing summary, along with what the iteration verified, how it
+moves the transition forward, the main open item and what comes next. Link the port notes for evidence.
+
+| Date | Rough progress | Verified this iteration | Remaining focus |
+| --- | ---: | --- | --- |
+| 2026-12-06 | ~35% (35/100) | Baseline from the isolated NVIDIA build, first-turn Raceway, Lumber Tumble results and repeatable warm loading measurements. See [port notes, bugs 36–49](JAMBOREE_PORT.md#bug-36-native-renderer-renderervulkan-bring-up). | Follow the two Raceway pauses, then broaden gameplay and GPU coverage. |
 
 ## 7. Setting up (Windows)
 
@@ -175,7 +263,7 @@ Where to look afterwards: `<test>/Jamboree.log` (the runtime and the layer, `[vk
   `NXRT_TEX_ORDER=tx1` or `switch2` overrides the runtime's GOB selection for Vulkan texture I/O and is intended
   for isolated diagnostic runs. `SWR_GOB_CLASSIC=1` selects Tegra X1 order for both the runtime and Vulkan by default.
   `DM_NVN_LOG=1` logs NVN calls (`[nvn]` lines). The validation layer is used when installed
-  (`VK_LAYER_KHRONOS_validation`, from the Vulkan SDK); it isn't installed here yet and would help with 6.1.
+  (`VK_LAYER_KHRONOS_validation`, from the Vulkan SDK). Installing it is part of the NVIDIA hardware check above.
 
 ### 8.3 Testing
 - On Windows, F7 and `run.ps1 -ShotList` capture the source image on both renderers. `NXRT_VK_SHOT` schedules

@@ -52,6 +52,10 @@ every commit, check each of these and update what the change affects:
 A PR description lists which docs it updated. At the end of each request, report what the docs now say has
 changed, so the owner can see they're current.
 
+After each major Vulkan iteration, update the [Vulkan progress scorecard](docs/PLAN_NATIVE_GPU.md#61-progress-scorecard)
+and its progress history. Give the owner the rough percentage, the verified milestone or finding, the main
+open item and the next step. Report progress even when the percentage stays the same.
+
 ## What must never be committed (public repo)
 
 `.gitignore` blocks these; still check `git status` and the staged file list before every commit:

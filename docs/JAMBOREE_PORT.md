@@ -1343,6 +1343,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
+The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
+tracks the rough percentage after each major iteration.
+
 - Native renderer (`feat/vulkan-nvn`): trace which loading jobs release the early warm Raceway waits, and
   sample CPU work outside the timed calls during the later pause. Keep ASTC preload optional while
   comparing under repeatable I/O load. Extend prewarming checks

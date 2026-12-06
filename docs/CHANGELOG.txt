@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- The Vulkan roadmap now tracks verified milestones and defines what must pass before the default renderer changes.
 - Developers can trace the presenting game thread's CPU time and waits during long gaps between Vulkan frames.
 - Windows playtest builds and background runs now default to the current branch's own game folder.
 - Vulkan does less memory setup work when opening a board.
