@@ -400,95 +400,109 @@ bad:
     return NULL;
 }
 
-// ---------- Vertex input retyping (vksh_vin_variant) ----------
-enum { OP_TYPE_VECTOR = 23, OP_ACCESS_CHAIN = 65, OP_IN_BOUNDS_ACCESS_CHAIN = 66, OP_LOAD = 61, OP_BITCAST = 124, DEC_LOCATION = 30, SC_INPUT = 1 };
-uint32_t *vkspv_retype_inputs(const uint32_t *w, size_t n, uint32_t mask, const uint8_t ct[32], size_t *out_n) {
+// ---------- Shader interface retyping ----------
+enum { OP_TYPE_VECTOR = 23, OP_ACCESS_CHAIN = 65, OP_IN_BOUNDS_ACCESS_CHAIN = 66, OP_LOAD = 61, OP_STORE = 62, OP_BITCAST = 124, DEC_LOCATION = 30, SC_INPUT = 1 };
+static uint32_t *retype_interface(const uint32_t *w, size_t n, uint32_t mask, const uint8_t ct[32], int storage, size_t *out_n) {
     if (!spv_ok(w, n) || !mask) return NULL;
     uint32_t bound = w[3];
-    // what the module defines: scalar types by class, vectors, input pointers, the input variables by location
-    uint32_t *def = calloc(bound, sizeof *def), loc_of_var[32] = {0}, scal[3] = {0}, first_var = 0;
+    // Scalar types by class, vectors, pointers, and interface variables by location.
+    uint32_t *def = calloc(bound, sizeof *def), scal[3] = {0};
     for (size_t i = 5; i < n; ) {
         uint32_t wc = w[i] >> 16, op = w[i] & 0xffff;
         if (!wc || i + wc > n) { free(def); return NULL; }
-        if (op == OP_DECORATE && wc >= 4 && w[i + 2] == DEC_LOCATION && w[i + 3] < 32) loc_of_var[w[i + 3]] = w[i + 1];   // the last one wins; inputs are checked below
         uint32_t res = 0;
         if (op >= OP_TYPE_INT && op <= OP_TYPE_POINTER && wc >= 2) res = w[i + 1];
-        else if (op == OP_VARIABLE && wc >= 4) { res = w[i + 2]; if (!first_var && w[i + 3] != 7) first_var = (uint32_t)i; }
+        else if (op == OP_VARIABLE && wc >= 4) res = w[i + 2];
         if (res && res < bound) def[res] = (uint32_t)i;
         if (op == OP_TYPE_INT && wc == 4 && w[i + 2] == 32) scal[w[i + 3] ? VKS_CT_INT : VKS_CT_UINT] = w[i + 1];
         if (op == OP_TYPE_FLOAT && wc == 3 && w[i + 2] == 32) scal[VKS_CT_FLOAT] = w[i + 1];
         i += wc;
     }
-    // the input variables to retype (their Location decorations may sit on outputs too: only Input variables count)
+    // Location numbers are shared by inputs and outputs.
     uint32_t var_of[32] = {0}, var_ct[32];
     for (int l = 0; l < 32; l++) {
         if (!(mask >> l & 1)) continue;
         uint32_t v = 0;
         for (size_t i = 5; i < n; i += w[i] >> 16) if ((w[i] & 0xffff) == OP_DECORATE && (w[i] >> 16) >= 4 && w[i + 2] == DEC_LOCATION && w[i + 3] == (uint32_t)l) {
-            uint32_t c = w[i + 1]; if (c < bound && def[c] && (w[def[c]] & 0xffff) == OP_VARIABLE && w[def[c] + 3] == SC_INPUT) v = c; }
+            uint32_t c = w[i + 1]; if (c < bound && def[c] && (w[def[c]] & 0xffff) == OP_VARIABLE && w[def[c] + 3] == (uint32_t)storage) v = c; }
         if (v) { var_of[l] = v; var_ct[l] = ct[l]; }
     }
-    (void)loc_of_var;
     // the new types go right before the first variable retyped; the existing types they name must be defined before that
-    first_var = 0;
+    uint32_t first_var = 0;
     for (int l = 0; l < 32; l++) if (var_of[l] && (!first_var || def[var_of[l]] < first_var)) first_var = def[var_of[l]];
     if (!first_var) { free(def); return NULL; }
-    for (int k = 0; k < 3; k++) if (scal[k] && def[scal[k]] > first_var) { free(def); return NULL; }
     // new types, placed before the first global variable: the scalars of each class, vectors of them, input pointers to both
     wbuf types = {0}; uint32_t vec_of[3][5] = {{0}}, pv[3][5] = {{0}}, ps[3] = {0};
     for (size_t i = 5; i < n; i += w[i] >> 16) {   // existing vectors and input pointers
         uint32_t op = w[i] & 0xffff;
         for (int k = 0; k < 3; k++) {
             if (op == OP_TYPE_VECTOR && w[i + 2] == scal[k] && w[i + 3] <= 4) vec_of[k][w[i + 3]] = w[i + 1];
-            if (op == OP_TYPE_POINTER && w[i + 2] == SC_INPUT && w[i + 3] == scal[k] && scal[k]) ps[k] = w[i + 1];
+            if (op == OP_TYPE_POINTER && w[i + 2] == (uint32_t)storage && w[i + 3] == scal[k] && scal[k]) ps[k] = w[i + 1];
         }
     }
-    for (size_t i = 5; i < n; i += w[i] >> 16) if ((w[i] & 0xffff) == OP_TYPE_POINTER && w[i + 2] == SC_INPUT)
+    for (size_t i = 5; i < n; i += w[i] >> 16) if ((w[i] & 0xffff) == OP_TYPE_POINTER && w[i + 2] == (uint32_t)storage)
         for (int k = 0; k < 3; k++) for (int c = 2; c <= 4; c++) if (vec_of[k][c] && w[i + 3] == vec_of[k][c]) pv[k][c] = w[i + 1];
+    uint8_t *moved = calloc(w[3], 1);
     #define NEWT(...) do { uint32_t t_[] = {__VA_ARGS__}; wput(&types, t_, sizeof t_ / 4); } while (0)
+    #define EARLY(id) do { if ((id) < w[3] && def[(id)] > first_var && !moved[(id)]) { \
+        size_t p_ = def[(id)]; wput(&types, w + p_, w[p_] >> 16); moved[(id)] = 1; \
+    } } while (0)
     for (int l = 0; l < 32; l++) {
         if (!var_of[l]) continue;
         int k = var_ct[l];
         if (!scal[k]) { scal[k] = bound++; if (k == VKS_CT_FLOAT) NEWT(3u << 16 | OP_TYPE_FLOAT, scal[k], 32); else NEWT(4u << 16 | OP_TYPE_INT, scal[k], 32, k == VKS_CT_INT); }
-        if (!ps[k]) { ps[k] = bound++; NEWT(4u << 16 | OP_TYPE_POINTER, ps[k], SC_INPUT, scal[k]); }
+        else EARLY(scal[k]);
+        if (!ps[k]) { ps[k] = bound++; NEWT(4u << 16 | OP_TYPE_POINTER, ps[k], (uint32_t)storage, scal[k]); }
+        else EARLY(ps[k]);
         uint32_t pt = w[def[var_of[l]] + 1], pointee = w[def[pt] + 3], pop = w[def[pointee]] & 0xffff, nc = pop == OP_TYPE_VECTOR ? w[def[pointee] + 3] : 1;
         if (nc > 1 && nc <= 4) {
             if (!vec_of[k][nc]) { vec_of[k][nc] = bound++; NEWT(4u << 16 | OP_TYPE_VECTOR, vec_of[k][nc], scal[k], nc); }
-            if (!pv[k][nc]) { pv[k][nc] = bound++; NEWT(4u << 16 | OP_TYPE_POINTER, pv[k][nc], SC_INPUT, vec_of[k][nc]); }
+            else EARLY(vec_of[k][nc]);
+            if (!pv[k][nc]) { pv[k][nc] = bound++; NEWT(4u << 16 | OP_TYPE_POINTER, pv[k][nc], (uint32_t)storage, vec_of[k][nc]); }
+            else EARLY(pv[k][nc]);
         }
     }
     #undef NEWT
-    // the rewrite: variables take the new pointer type; access chains into them the scalar pointer; loads through either load the new type and bit-cast
-    uint32_t *repl = calloc(bound + 1, sizeof *repl);   // pointer id → class + 1 of what it now points to
+    #undef EARLY
+    // Retype pointers at the interface boundary and preserve the shader's register bits.
+    struct { uint32_t type, scalar_ptr, scalar; } *repl = calloc(bound, sizeof *repl);
     wbuf o = {0};
     wput(&o, w, 5);
     for (size_t i = 5; i < n; ) {
         uint32_t wc = w[i] >> 16, op = w[i] & 0xffff;
         if (i == first_var && types.n) wput(&o, types.w, types.n);
+        if (op >= OP_TYPE_INT && op <= OP_TYPE_POINTER && w[i + 1] < w[3] && moved[w[i + 1]]) { i += wc; continue; }
         uint32_t x[64]; memcpy(x, w + i, (wc < 64 ? wc : 64) * 4);
         if (wc > 64) { wput(&o, w + i, wc); i += wc; continue; }
         if (op == OP_VARIABLE) {
             for (int l = 0; l < 32; l++) if (var_of[l] && x[2] == var_of[l]) {
                 int k = var_ct[l]; uint32_t pointee = w[def[x[1]] + 3], nc = (w[def[pointee]] & 0xffff) == OP_TYPE_VECTOR ? w[def[pointee] + 3] : 1;
-                x[1] = nc > 1 ? pv[k][nc] : ps[k]; repl[x[2]] = (uint32_t)k + 1;
+                x[1] = nc > 1 ? pv[k][nc] : ps[k];
+                repl[x[2]].type = nc > 1 ? vec_of[k][nc] : scal[k];
+                repl[x[2]].scalar_ptr = ps[k]; repl[x[2]].scalar = scal[k];
             }
             wput(&o, x, wc);
-        } else if ((op == OP_ACCESS_CHAIN || op == OP_IN_BOUNDS_ACCESS_CHAIN) && x[3] < bound && repl[x[3]]) {
-            int k = (int)repl[x[3]] - 1; x[1] = ps[k]; repl[x[2]] = (uint32_t)k + 1;   // one index into a vector: the scalar
+        } else if ((op == OP_ACCESS_CHAIN || op == OP_IN_BOUNDS_ACCESS_CHAIN) && x[3] < bound && repl[x[3]].scalar_ptr) {
+            x[1] = repl[x[3]].scalar_ptr; repl[x[2]].type = repl[x[3]].scalar;
             wput(&o, x, wc);
-        } else if (op == OP_LOAD && x[3] < bound && repl[x[3]]) {
-            int k = (int)repl[x[3]] - 1; uint32_t want = x[1], old = x[2], nid = bound++;
-            uint32_t wop = w[def[want]] & 0xffff, nc = wop == OP_TYPE_VECTOR ? w[def[want] + 3] : 1;
-            x[1] = nc > 1 ? vec_of[k][nc] : scal[k]; x[2] = nid;
+        } else if (op == OP_LOAD && x[3] < bound && repl[x[3]].type) {
+            uint32_t want = x[1], old = x[2], nid = bound++;
+            x[1] = repl[x[3]].type; x[2] = nid;
             wput(&o, x, wc);
             uint32_t bc[4] = {4u << 16 | OP_BITCAST, want, old, nid}; wput(&o, bc, 4);
+        } else if (op == OP_STORE && wc >= 3 && x[1] < bound && repl[x[1]].type) {
+            uint32_t nid = bound++, bc[4] = {4u << 16 | OP_BITCAST, repl[x[1]].type, nid, x[2]};
+            wput(&o, bc, 4); x[2] = nid; wput(&o, x, wc);
         } else wput(&o, x, wc);
         i += wc;
     }
     o.w[3] = bound;
-    free(def); free(repl); free(types.w);
+    free(def); free(repl); free(types.w); free(moved);
     *out_n = o.n;
     return o.w;
+}
+uint32_t *vkspv_retype_inputs(const uint32_t *w, size_t n, uint32_t mask, const uint8_t ct[32], size_t *out_n) {
+    return retype_interface(w, n, mask, ct, SC_INPUT, out_n);
 }
 static const vks_shader *vin_variant_l(const vks_shader *vs_, uint32_t mask, const uint8_t ct[32]) {
     vks_shader *vs = (vks_shader *)vs_;
@@ -645,14 +659,22 @@ static const vks_shader *fs_variant_l(const vks_shader *fs_, int flags) {
         if (a) { free(w); w = a; n = nn; alpha = 1; }
         else { static int k; if (k++ < 8) VKRED("shader %s: no alpha test variant (its colour 0 is not a float vec4): drawn without the test", fs->key); }
     }
+    int output_ct = VKS_CT_FLOAT;
+    if (flags & (VKSH_FS_UINT0 | VKSH_FS_INT0)) {
+        uint8_t ct[32] = {flags & VKSH_FS_INT0 ? VKS_CT_INT : VKS_CT_UINT};
+        uint32_t *a = retype_interface(w ? w : fs->words, n, 1, ct, SC_OUTPUT, &nn);
+        if (a) { free(w); w = a; n = nn; output_ct = ct[0]; }
+        else { static int k; if (k++ < 8) VKRED("shader %s: could not retype colour output 0", fs->key); }
+    }
     VkShaderModule mod = VK_NULL_HANDLE;
     VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, n * 4, w};
-    if (!w || vk_module(&mci, &mod, fs->key, dual && alpha ? "dual source + alpha test" : dual ? "dual source" : "alpha test") != VK_SUCCESS) { free(w); fs->var[fs->nvar].key = key; fs->var[fs->nvar].s = fs; fs->nvar++; return fs; }   // the base, remembered
+    if (!w || vk_module(&mci, &mod, fs->key, output_ct ? "integer colour 0" : dual && alpha ? "dual source + alpha test" : dual ? "dual source" : "alpha test") != VK_SUCCESS) { free(w); fs->var[fs->nvar].key = key; fs->var[fs->nvar].s = fs; fs->nvar++; return fs; }   // the base, remembered
     vks_shader *s = malloc(sizeof *s); *s = *fs;
     s->mod = mod; s->words = w; s->nwords = n; s->base = fs; s->nvar = 0; s->dual = dual; s->alpha = alpha; s->fs_flags = (uint8_t)flags;
+    if (output_ct) s->out_ct[0] = (uint8_t)output_ct;
     if (dual) s->out_mask = fs->out_mask & ~2u;   // output 1 is target 0's second source now, not a target of its own
     fs->var[fs->nvar].key = key; fs->var[fs->nvar].s = s; fs->nvar++;
-    static int nl; if (nl++ < 16) VKLOG("fragment shader %s: %s%s%s variant", fs->key, dual ? "dual-source" : "", dual && alpha ? " + " : "", alpha ? "alpha test" : "");
+    static int nl; if (nl++ < 16) VKLOG("fragment shader %s: %s%s%s variant", fs->key, output_ct ? "integer colour 0" : dual ? "dual-source" : "", dual && alpha ? " + " : "", alpha ? "alpha test" : "");
     return s;
 }
 // A pixel shader that draws a number as a flat colour: 1 + n / 32 in each channel, 5 bits a channel, which R11G11B10F keeps exactly (NXRT_VK_DUMP_AT_S, tools/pass_pair.py)

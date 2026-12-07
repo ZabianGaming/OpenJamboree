@@ -1048,6 +1048,7 @@ static int write_ubo_texture_array(const vks_shader *sh, const vks_bind *b, int 
 static VkDescriptorSet write_set_(const vks_shader *sh, int st, int *swrites) {
     PH0(); VkDescriptorSet ds = dset_alloc(sh->dsl); PH1(PH_WS_ALLOC);
     if (!ds) return VK_NULL_HANDLE;
+    if (g_vk.validation) vk_name((uint64_t)ds, VK_OBJECT_TYPE_DESCRIPTOR_SET, sh->key);
     PD("descriptor set st%d shader=%s set=%p written", st, sh->key, (void *)ds);
     int note = st == 0 && (g_vk.has.checkpoints >= 2 || dl_find(sh->key) >= 0);   // the draw log notes only the shaders it watches
     if (note) { g_vsnote_n = 0; g_vsnote[0] = 0; }
@@ -1338,11 +1339,14 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     // M6 phase B: target 0 blending with output 1 as its second source takes the dual-source variant (nvn_mtl.m pso_reads_src1 / fs_dual), an alpha function other than
     // ALWAYS the alpha test variant (nvn_mtl.m atest_key: no test when colour 0 goes to an integer target), with the function and reference as push constants (at_bind)
     int fsv = 0, atest = 0;
-    if (sh[1] && P.ncolor && P.cv[0] && (S->chmask.mask & 0xf) && (S->color.blend_en & 1) && (sh[1]->out_mask & 2) && g_vk.f10.dualSrcBlend) {
+    int colour0_kind = P.ncolor && P.cv[0] ? fmt_int_kind(P.cf[0]) : VKS_CT_FLOAT;
+    if (sh[1] && colour0_kind && (sh[1]->out_mask & 1) && sh[1]->out_ct[0] != colour0_kind)
+        fsv |= colour0_kind == VKS_CT_UINT ? VKSH_FS_UINT0 : VKSH_FS_INT0;
+    if (sh[1] && !colour0_kind && P.ncolor && P.cv[0] && (S->chmask.mask & 0xf) && (S->color.blend_en & 1) && (sh[1]->out_mask & 2) && g_vk.f10.dualSrcBlend) {
         blend_st b0 = vkp_adv_blend(S->blend[0]);
         if (vkp_blend_is_src1(b0.src_rgb) || vkp_blend_is_src1(b0.dst_rgb) || vkp_blend_is_src1(b0.src_a) || vkp_blend_is_src1(b0.dst_a)) fsv |= VKSH_FS_DUAL;
     }
-    if (sh[1] && S->color.alpha_func && S->color.alpha_func != NVN_ALPHA_FUNC_ALWAYS && (sh[1]->out_mask & 1) && !(P.ncolor && P.cv[0] && fmt_int_kind(P.cf[0]))) fsv |= VKSH_FS_ALPHA;
+    if (sh[1] && !colour0_kind && S->color.alpha_func && S->color.alpha_func != NVN_ALPHA_FUNC_ALWAYS && (sh[1]->out_mask & 1)) fsv |= VKSH_FS_ALPHA;
     if (fsv) { sh[1] = vksh_fs_variant(sh[1], fsv); atest = sh[1]->alpha; }
     if (g_id_on && sh[1]) sh[1] = vksh_id_variant(sh[1]);
     // pipeline: what is not dynamic here

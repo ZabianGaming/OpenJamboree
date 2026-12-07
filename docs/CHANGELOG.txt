@@ -1,5 +1,7 @@
 OpenJamboree (unreleased)
 
+- Vulkan preserves the shader's integer values when writing to the first integer colour target.
+- Developers can prepare isolated replays from current Jamboree builds and shared checkpoints.
 - Vulkan restores shading to the fountain Toad, Boo and the planter in Rainbow Galleria.
 - Developers can match archived Switch 1 Vulkan shader keys to the corresponding OpenGL shader
   keys for draw comparisons.

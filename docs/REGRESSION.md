@@ -150,6 +150,17 @@ that the two six-layer inputs are bound for cube sampling and that the fountain 
 and the planter are shaded. Repeat with Vulkan validation and check for view-type errors.
 Also smoke-test Raceway first turn for regressions in existing texture views.
 
+For integer colour writes, validate the signed and unsigned output variants with SPIRV-Tools,
+including both whole-colour and component stores. Run Vulkan validation through Galleria
+entry and check that the output type matches the integer attachment. Inspect the pipeline
+history for the recorded fragment variant. Compare normal turn-one captures and record
+integer texture-read or shader-interface reports that remain.
+
+For checkpoint staging, use both newer Jamboree and legacy Recomp snapshots. Verify that
+the staged save hashes match their checkpoint, a relative dump setting is resolved from
+the snapshot, and a corrupt checkpoint fails before staging. Use an explicit checkpoint
+library from a linked checkout and verify the working files stay in the checkout.
+
 For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
 `--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
 driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same

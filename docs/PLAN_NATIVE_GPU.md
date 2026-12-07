@@ -2,7 +2,7 @@
 
 Branch `feat/vulkan-nvn`, draft PR #52. Port notes: bug 36 in `docs/JAMBOREE_PORT.md`. The code comments in
 `runtime/nvn_hook.c`, `runtime/nvn/` and `tools/build_nvn.py` refer to this file (upstream's version of it didn't
-ship; this one replaces it). Last updated 2026-12-06.
+ship; this one replaces it). Last updated 2026-12-07.
 
 ## 1. Goal
 
@@ -112,8 +112,9 @@ weights so the estimate remains comparable over time.
 | Packaging and release | 0 | 20 |
 | **Total** | **35** | **100** |
 
-Galleria's fountain Toad, Boo and planter now show shading at the first-turn prompt. The
-seven-board visual check and lighting parity with OpenGL remain open.
+Galleria's first turn, Raceway checkpoint turns 1, 5 and 10, and Lumber Tumble results are
+verified on the current build. The seven-board visual check, full-party run, and clean
+validation suite remain open.
 
 #### Core renderer and playtest setup
 
@@ -213,6 +214,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-06 | ~35% (35/100) | Filling the suspected 3D lookup left the Toad black. The fragment probe confirmed the base texture supplies colour at the affected pixel. | Trace the material calculations after that sample to find where the colour is lost. |
 | 2026-12-06 | ~35% (35/100) | Galleria probes found zero incoming lighting at the black Toad pixel and a zero mask that skips the second lighting loop. The fragment probe now accepts shader intermediates. | Compare the light-list index, mask and earlier lighting inputs on the equivalent OpenGL draw. |
 | 2026-12-07 | ~35% (35/100) | Matched the OpenGL draw, ruled out the zero light-list masks at the selected pixel and restored Galleria shading by fixing cubemap views of six-layer textures. | Check the remaining lighting differences, broaden board coverage and continue first-run pipeline preparation. |
+| 2026-12-07 | ~35% (35/100) | Fixed the integer colour writer, exercised three Raceway checkpoints and Lumber Tumble results, and restored the turn-five item balloons with archive-prepared shaders. Archive-only Galleria retained its visual fix at turn one. | Fix the remaining integer texture reads and stage linking, then expand archive preparation and board coverage. |
 
 ## 7. Setting up (Windows)
 
