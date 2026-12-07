@@ -130,6 +130,11 @@ For a pixel trace, use `NXRT_VK_PIXELTRACE=5569,1152,648,658,151` with the Galle
 Check the recorded target, shader and draw against the same frame's pass dump. Compare the traced
 screenshot with an ordinary capture at the same turn-one prompt.
 
+For the sample probe, compile a fragment shader with a combined sampler and validate its probe
+with SPIRV-Tools. Check that an existing output stays intact and that multiple sample sites
+require explicit selection. For Galleria, probe the Toad's base-colour sample in an isolated
+replay. Compare the pixel trace and turn-one frame with the ordinary shader.
+
 For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
 `--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
 driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same

@@ -207,6 +207,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-06 | ~35% (35/100) | With 507 of 508 pipelines ready and no skipped draws at the captured turn-one frame, Vulkan still showed black materials. OpenGL drew the same areas in color. | Verify indexed texture bindings on the affected draws and work toward first-run pipeline preparation without replay history. |
 | 2026-12-06 | ~35% (35/100) | Vulkan filled the 210 formerly unwritten indexed texture-array bindings in the Galleria turn-one trace. The black regions persisted. | Isolate the draws that paint those regions and verify their inputs. First-run pipeline preparation without replay history remains open. |
 | 2026-12-06 | ~35% (35/100) | A pixel trace identified the opaque draw that writes black over the Toad by Galleria's fountain. One of its sampled textures had a mismatched view dimension. | Verify that sampled input against OpenGL and isolate the remaining black objects. |
+| 2026-12-06 | ~35% (35/100) | Filling the suspected 3D lookup left the Toad black. The fragment probe confirmed the base texture supplies colour at the affected pixel. | Trace the material calculations after that sample to find where the colour is lost. |
 
 ## 7. Setting up (Windows)
 

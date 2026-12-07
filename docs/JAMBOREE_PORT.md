@@ -1020,6 +1020,11 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   draw declared a 3D texture at one binding that Vulkan left null because the registered texture
   was 1x1 and 2D. The same point in the OpenGL capture was pink. Verify what the shader should
   sample through that binding before changing texture view handling.
+- A trial supplied the 3D lookup with the same neutral mapping used by OpenGL. The trace confirmed
+  the binding was written, and the Toad's pixel stayed black. A separate sample probe displayed
+  the fragment shader's sampled base colour at that pixel. The base texture returned colour before
+  the shader's remaining material work. Compare the intermediate lighting and colour operations
+  to find where the output turns black.
 
 ### Bug 53: setup has no shader cache for a board's first visit (partially addressed)
 
@@ -1369,6 +1374,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-06 | Rainbow Galleria, fragment sample probe (RTX 4060 Ti, background) | Three replays reached the dice prompt and exited normally. The neutral 3D lookup trial left the Toad black. Both probes returned a coloured base texture sample, and the unmarked probe showed the Toad in colour. | The ordinary material shader still needs investigation after the texture sample (bug 52) |
 | 2026-12-06 | Rainbow Galleria, Toad pixel trace (RTX 4060 Ti, background) | Three replays reached turn one and exited normally. An opaque draw wrote black at the selected point before post-processing. The draw bound a null view for a 3D texture whose registered source was 2D. | Exact draw identified, texture view behavior open (bug 52) |
 | 2026-12-06 | Rainbow Galleria, indexed Vulkan texture arrays (RTX 4060 Ti, background) | Both replays reached turn one and Vulkan filled the previously unwritten texture arrays. The black material regions remained visible. | Indexed binding support verified, visual issue open (bug 52) |
 | 2026-12-06 | Rainbow Galleria, warmed Vulkan and OpenGL turn-one comparison (RTX 4060 Ti, background) | Vulkan still showed black material regions with no shader, pipeline, or target skips in the captured frame. OpenGL drew the affected characters and planter in color. | Missing texture-array bindings are the next lead (bug 52) |
@@ -1480,8 +1486,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
-- Prepare pipelines for a fresh install that has no local replay history. Verify the Toad draw's
-  3D texture input against OpenGL and trace Boo and the planter in the same way.
+- Prepare pipelines for a fresh install that has no local replay history. Find where the
+  Toad material's sampled colour turns black, then trace Boo and the planter.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.
