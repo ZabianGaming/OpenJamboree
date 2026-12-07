@@ -116,6 +116,14 @@ Galleria's first turn, Raceway checkpoint turns 1, 5 and 10, and Lumber Tumble r
 verified on the current build. The seven-board visual check, full-party run, and clean
 validation suite remain open.
 
+Evidence within open milestones is recorded separately from the weighted score.
+
+| Open milestone | Verified so far | Still required |
+| --- | --- | --- |
+| Seven-board visual sweep | Raceway checkpoints and Galleria turn one have Vulkan replay evidence | Compare effects and playable turns across all seven boards with matching OpenGL captures |
+| First-run setup | Galleria and Raceway archive preparations improved entry. A Minigame Bay fixture rebuilt its shader cache after reset | Repeat clean setup and cache reset across supported routes with the normal install workflow |
+| NVIDIA validation | Galleria replay checks cover cube views, integer writes and reads, and missing vertex outputs | Run the representative route suite, close reproducible errors, and verify normal play |
+
 #### Core renderer and playtest setup
 
 - [x] **5** Build the Windows Vulkan runtime and initialize the native renderer.
@@ -216,6 +224,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-07 | ~35% (35/100) | Matched the OpenGL draw, ruled out the zero light-list masks at the selected pixel and restored Galleria shading by fixing cubemap views of six-layer textures. | Check the remaining lighting differences, broaden board coverage and continue first-run pipeline preparation. |
 | 2026-12-07 | ~35% (35/100) | Fixed the integer colour writer, exercised three Raceway checkpoints and Lumber Tumble results, and restored the turn-five item balloons with archive-prepared shaders. Archive-only Galleria retained its visual fix at turn one. | Fix the remaining integer texture reads and stage linking, then expand archive preparation and board coverage. |
 | 2026-12-07 | ~35% (35/100) | Galleria passed the integer texture-read check with six runtime-selected shader variants. The setup prewarm rebuilt the same variants from recorded pipeline history. | Resolve the two stage-interface mismatches and extend validation to more routes and hardware. |
+| 2026-12-07 | ~35% (35/100) | Galleria's two shader-stage linking errors cleared in a matched validation replay. Added evidence within open milestones to the scorecard. | Extend NVIDIA validation to Raceway, Minigame Bay and other representative routes. |
 
 ## 7. Setting up (Windows)
 

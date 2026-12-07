@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Vulkan supplies the game's default coordinates when a vertex shader leaves a whole fragment input unwritten.
 - Vulkan preserves integer texture values read by compatible fragment texel fetches.
 - Vulkan preserves the shader's integer values when writing to the first integer colour target.
 - Developers can prepare isolated replays from current Jamboree builds and shared checkpoints.

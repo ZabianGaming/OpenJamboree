@@ -13,6 +13,7 @@ enum { VKS_VS = 0, VKS_FS = 1, VKS_GS = 2, VKS_TCS = 3, VKS_TES = 4, VKS_CS = 5 
 enum { VKB_SUPPORT = 1, VKB_CBUF, VKB_C1, VKB_DRV, VKB_SBUF, VKB_TEX, VKB_TBUF, VKB_IMG, VKB_UBOP, VKB_SBUF_UBO, VKB_UNKNOWN, VKB_TEX_UBO };
 enum { VKB_SAMP_NONE = 0, VKB_SAMP_TEX, VKB_SAMP_SLOT, VKB_SAMP_ID, VKB_SAMP_UBO };
 enum { VKS_CT_FLOAT = 0, VKS_CT_UINT, VKS_CT_INT };
+enum { VKSH_VAR_INTERFACE = 0, VKSH_VAR_FETCH, VKSH_VAR_VARYING };
 
 typedef struct {
     uint32_t binding, count; VkDescriptorType type;
@@ -40,10 +41,12 @@ typedef struct vks_shader {
     uint64_t uses;
     uint32_t *words; size_t nwords;                         // the module as created (vertex shaders: the source of their input variants)
     struct vks_shader *base;                                // a variant's shader; NULL for one from the cache
-    struct { uint64_t key; struct vks_shader *s; uint8_t fetch; } var[8]; int nvar;
+    struct { uint64_t key; struct vks_shader *s; uint8_t kind; } var[8]; int nvar;
     uint8_t dual, alpha, fs_flags;                          // fragment variant features, also recorded in pipeline history
     uint64_t fetch_types;                                  // two bits per binding, zero for an unchanged sampled type
     uint32_t fetch_mask;                                   // float sampled bindings eligible for integer retyping
+    uint32_t varying_locs, varying_vec4s;                   // simple vertex outputs or fragment inputs, by location
+    uint8_t varying_ready;
     uint32_t vin_mask; uint8_t vin_ct[32];                  // a vertex input variant: what made it (the pipeline manifest names variants by these)
     uint8_t ds_reuse;                                       // vk_replay.c set_reusable: 0 not looked at yet, 1 its set may serve the next draw, 2 never
 } vks_shader;
@@ -65,6 +68,7 @@ void vksh_stats(uint64_t *loaded, uint64_t *failed);
 // the body uses: a vertex format of another numeric class then hands the shader Maxwell's register bits (an RGBA16I attribute sign-extended into a uint input,
 // a normalized one as float bits). The base shader when mask is 0 or the module cannot be retyped (logged)
 const vks_shader *vksh_vin_variant(const vks_shader *vs, uint32_t mask, const uint8_t ct[32]);
+const vks_shader *vksh_varying_variant(const vks_shader *vs, const vks_shader *fs);
 // M6 phase B: a fragment shader for dual-source blending (VKSH_FS_DUAL: output 1 as target 0's second source) and / or the alpha test (VKSH_FS_ALPHA: colour 0's alpha
 // compared with the reference by NVN's function, both in fragment push constants {uint function; float reference;}, before each return; the fragment discarded when it
 // fails). VKSH_FS_UINT0 and VKSH_FS_INT0 preserve register bits in an integer colour output 0.

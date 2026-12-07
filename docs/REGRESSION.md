@@ -162,6 +162,12 @@ turn-one route with the original shader cache and Vulkan validation. Verify that
 integer variants for the bound textures and compare the fountain scene to the previous build.
 Check that setup accepts the updated pipeline history and that prewarm reconstructs the variants.
 
+For vertex-to-fragment linking, validate a vertex shader with an added whole float-vector
+output and check that all original outputs are still present. Cover multiple missing locations
+and an aggregate that must be left alone. In the Galleria replay, compare validation with
+the previous build and verify the turn-one visuals. Test both a recorded history and live
+pipeline creation.
+
 For checkpoint staging, use both newer Jamboree and legacy Recomp snapshots. Verify that
 the staged save hashes match their checkpoint, a relative dump setting is resolved from
 the snapshot, and a corrupt checkpoint fails before staging. Use an explicit checkpoint

@@ -170,6 +170,9 @@ whose shaders are ready. The setup step works without a driver cache. Local pipe
 be recorded separately. Older unversioned `pipelines.tsv` still works in an existing install.
 Fragment entries can include a recorded integer texel-fetch variant. The prewarm reconstructs the
 variant from the original cached shader and leaves the shader cache itself untouched.
+When a vertex and fragment pair needs default values for a missing varying, pipeline creation
+derives the vertex variant from the two stages. Existing histories carry enough information
+to rebuild it, including histories recorded before the fix.
 
 Use a local replay log to find additional archives worth preparing for a scene.
 

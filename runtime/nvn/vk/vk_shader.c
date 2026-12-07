@@ -513,7 +513,7 @@ static const vks_shader *vin_variant_l(const vks_shader *vs_, uint32_t mask, con
     vks_shader *vs = (vks_shader *)vs_;
     if (!mask || !vs->words) return vs;
     uint64_t key = mask; for (int l = 0; l < 32; l++) if (mask >> l & 1) key = key * 31 + ct[l] + 1;
-    for (int i = 0; i < vs->nvar; i++) if (vs->var[i].key == key) return vs->var[i].s;
+    for (int i = 0; i < vs->nvar; i++) if (vs->var[i].kind == VKSH_VAR_INTERFACE && vs->var[i].key == key) return vs->var[i].s;
     if (vs->nvar == 8) { static int n; if (n++ < 4) VKRED("shader %s: more than 8 vertex input variants", vs->key); return vs; }
     size_t nn; uint32_t *nw = vkspv_retype_inputs(vs->words, vs->nwords, mask, ct, &nn);
     VkShaderModule mod = VK_NULL_HANDLE;
@@ -523,7 +523,7 @@ static const vks_shader *vin_variant_l(const vks_shader *vs_, uint32_t mask, con
     s->mod = mod; s->words = nw; s->nwords = nn; s->base = vs; s->nvar = 0;
     for (int i = 0; i < s->nin; i++) if (mask >> s->in[i].loc & 1) s->in[i].ct = ct[s->in[i].loc];
     s->vin_mask = mask; memcpy(s->vin_ct, ct, sizeof s->vin_ct);
-    vs->var[vs->nvar].key = key; vs->var[vs->nvar].s = s; vs->nvar++;
+    vs->var[vs->nvar].key = key; vs->var[vs->nvar].kind = VKSH_VAR_INTERFACE; vs->var[vs->nvar].s = s; vs->nvar++;
     static int nl; if (nl++ < 16) VKLOG("vertex shader %s: inputs %#x declared as their formats' types (variant %d)", vs->key, mask, vs->nvar);
     return s;
 }
@@ -793,7 +793,7 @@ unsupported:
 
 static const vks_shader *fetch_variant_l(const vks_shader *source, uint64_t types) {
     vks_shader *fs = (vks_shader *)source;
-    for (int i = 0; i < fs->nvar; i++) if (fs->var[i].fetch && fs->var[i].key == types) return fs->var[i].s;
+    for (int i = 0; i < fs->nvar; i++) if (fs->var[i].kind == VKSH_VAR_FETCH && fs->var[i].key == types) return fs->var[i].s;
     if (fs->nvar == 8 || fs->stage != VKS_FS || !fs->words || fs->fetch_types) return fs;
     uint32_t *words = NULL;
     size_t n = fs->nwords;
@@ -834,7 +834,7 @@ static const vks_shader *fetch_variant_l(const vks_shader *source, uint64_t type
         if (logged++ < 8) VKRED("shader %s: could not retype integer texture fetches", fs->key);
     }
     fs->var[fs->nvar].key = types;
-    fs->var[fs->nvar].fetch = 1;
+    fs->var[fs->nvar].kind = VKSH_VAR_FETCH;
     fs->var[fs->nvar++].s = s;
     return s;
 }
@@ -847,11 +847,183 @@ const vks_shader *vksh_fetch_variant(const vks_shader *fs, uint64_t types) {
     return r;
 }
 
+
+// The plain 32-bit user interface covered by the guest's vertex-output defaults.
+// Leave component-packed, aggregate, and member-decorated interfaces to their existing linker.
+static int varying_locations(const uint32_t *w, size_t n, uint32_t storage, uint32_t *locs, uint32_t *vec4s) {
+    if (!spv_ok(w, n)) return 0;
+    struct varying_id { size_t type; uint32_t ptr, loc; uint8_t component; };
+    struct varying_id *ids = calloc(w[3], sizeof(*ids));
+    if (!ids) return 0;
+    uint32_t used = 0, full = 0;
+    int entries = 0, ok = 0;
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        uint32_t wc = x[0] >> 16, op = x[0] & 0xffff;
+        if (!wc || wc > n - i) goto done;
+        if (op == OP_ENTRY_POINT && ++entries > 1) goto done;
+        if ((op == OP_MEMBER_DECORATE && wc >= 4 && x[3] == DEC_LOCATION) ||
+            op == 74 /* OpGroupDecorate */ || op == 75 /* OpGroupMemberDecorate */) goto done;
+        if (op >= OP_TYPE_INT && op <= OP_TYPE_POINTER && wc >= 2 && x[1] < w[3])
+            ids[x[1]].type = i;
+        if (op == OP_VARIABLE && wc >= 4 && x[3] == storage && x[2] < w[3])
+            ids[x[2]].ptr = x[1];
+        if (op == OP_DECORATE && wc >= 4 && x[1] < w[3]) {
+            if (x[2] == DEC_LOCATION) {
+                if (x[3] >= 32) goto done;
+                ids[x[1]].loc = x[3] + 1;
+            } else if (x[2] == 31 /* Component */ && x[3]) ids[x[1]].component = 1;
+        }
+    }
+    if (entries != 1) goto done;
+    for (uint32_t i = 1; i < w[3]; i++) {
+        struct varying_id *v = &ids[i];
+        if (!v->ptr || !v->loc) continue;
+        if (v->component || v->ptr >= w[3] || !ids[v->ptr].type) goto done;
+        const uint32_t *ptr = w + ids[v->ptr].type;
+        if (ptr[0] != (4u << 16 | OP_TYPE_POINTER) || ptr[3] >= w[3] || !ids[ptr[3]].type) goto done;
+        const uint32_t *type = w + ids[ptr[3]].type;
+        int count = 1;
+        if (type[0] == (4u << 16 | OP_TYPE_VECTOR)) {
+            if (type[2] >= w[3] || !ids[type[2]].type || type[3] < 2 || type[3] > 4) goto done;
+            count = type[3];
+            type = w + ids[type[2]].type;
+        }
+        int is_float = type[0] == (3u << 16 | OP_TYPE_FLOAT);
+        if ((!is_float && type[0] != (4u << 16 | OP_TYPE_INT)) || type[2] != 32) goto done;
+        uint32_t bit = 1u << (v->loc - 1);
+        if (used & bit) goto done;
+        used |= bit;
+        if (is_float && count == 4) full |= bit;
+    }
+    *locs = used;
+    *vec4s = full;
+    ok = 1;
+done:
+    free(ids);
+    return ok;
+}
+
+// Declare complete missing slots and write the existing NVN unwritten-varying default (0,0,0,1).
+static uint32_t *add_varying_defaults(const uint32_t *w, size_t n, uint32_t mask, size_t *out_n) {
+    if (!mask || !spv_ok(w, n)) return NULL;
+    uint32_t next = w[3], entry = 0, f32 = 0, v4 = 0, ptr = 0, zero = 0, one = 0;
+    uint32_t vars[32] = {0}, nvars = 0;
+    size_t annotation = 0, first_fn = 0;
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        uint32_t wc = x[0] >> 16, op = x[0] & 0xffff;
+        if (!wc || wc > n - i) return NULL;
+        if (op == OP_ENTRY_POINT) {
+            if (wc < 4 || x[1] != 0 || entry) return NULL;
+            entry = x[2];
+        }
+        if (op == OP_DECORATE || op == OP_MEMBER_DECORATE) annotation = i + wc;
+        if (op == OP_FUNCTION && !first_fn) first_fn = i;
+        if (op == OP_TYPE_FLOAT && wc == 3 && x[2] == 32) f32 = x[1];
+        if (op == OP_TYPE_VECTOR && wc == 4 && f32 && x[2] == f32 && x[3] == 4) v4 = x[1];
+        if (op == OP_TYPE_POINTER && wc == 4 && v4 && x[2] == SC_OUTPUT && x[3] == v4) ptr = x[1];
+        if (op == OP_CONSTANT && wc == 4 && f32 && x[1] == f32) {
+            if (!x[3]) zero = x[2];
+            if (x[3] == 0x3f800000u) one = x[2];
+        }
+    }
+    if (!entry || !annotation || !first_fn || annotation > first_fn || !f32) return NULL;
+    for (uint32_t l = 0; l < 32; l++) if (mask >> l & 1) { vars[l] = next++; nvars++; }
+    if (!v4) v4 = next++;
+    if (!ptr) ptr = next++;
+    if (!zero) zero = next++;
+    if (!one) one = next++;
+    uint32_t value = next++;
+    uint32_t decl[][4] = {{4u << 16 | OP_TYPE_VECTOR, v4, f32, 4},
+                         {4u << 16 | OP_TYPE_POINTER, ptr, SC_OUTPUT, v4},
+                         {4u << 16 | OP_CONSTANT, f32, zero, 0},
+                         {4u << 16 | OP_CONSTANT, f32, one, 0x3f800000u}};
+    wbuf out = {0};
+    wput(&out, w, 5);
+    uint32_t fn = 0;
+    int exits = 0;
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        uint32_t wc = x[0] >> 16, op = x[0] & 0xffff;
+        if (i == annotation) for (uint32_t l = 0; l < 32; l++) if (vars[l]) {
+            uint32_t loc[] = {4u << 16 | OP_DECORATE, vars[l], DEC_LOCATION, l};
+            wput(&out, loc, 4);
+        }
+        if (i == first_fn) {
+            for (int d = 0; d < 4; d++) if (decl[d][d < 2 ? 1 : 2] >= w[3]) wput(&out, decl[d], 4);
+            uint32_t composite[] = {7u << 16 | 44 /* OpConstantComposite */, v4, value, zero, zero, zero, one};
+            wput(&out, composite, 7);
+            for (uint32_t l = 0; l < 32; l++) if (vars[l]) {
+                uint32_t var[] = {4u << 16 | OP_VARIABLE, ptr, vars[l], SC_OUTPUT};
+                wput(&out, var, 4);
+            }
+        }
+        if (op == OP_ENTRY_POINT) {
+            uint32_t head = (wc + nvars) << 16 | op;
+            wput(&out, &head, 1);
+            wput(&out, x + 1, wc - 1);
+            for (uint32_t l = 0; l < 32; l++) if (vars[l]) wput(&out, &vars[l], 1);
+            continue;
+        }
+        if (op == OP_FUNCTION) fn = x[2];
+        if (op == OP_FUNCTION_END) fn = 0;
+        if (fn == entry && op == OP_RETURN) {
+            exits++;
+            for (uint32_t l = 0; l < 32; l++) if (vars[l]) {
+                uint32_t store[] = {3u << 16 | OP_STORE, vars[l], value};
+                wput(&out, store, 3);
+            }
+        }
+        wput(&out, x, wc);
+    }
+    if (!exits) { free(out.w); return NULL; }
+    out.w[3] = next;
+    *out_n = out.n;
+    return out.w;
+}
+
+static const vks_shader *varying_variant_l(const vks_shader *source, uint32_t mask) {
+    vks_shader *vs = (vks_shader *)source;
+    for (int i = 0; i < vs->nvar; i++)
+        if (vs->var[i].kind == VKSH_VAR_VARYING && vs->var[i].key == mask) return vs->var[i].s;
+    if (vs->nvar == 8) return vs;
+    size_t n = 0;
+    uint32_t *words = add_varying_defaults(vs->words, vs->nwords, mask, &n);
+    VkShaderModule mod = VK_NULL_HANDLE;
+    VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, n * 4, words};
+    vks_shader *s = vs;
+    if (words && vk_module(&mci, &mod, vs->key, "unwritten varying defaults") == VK_SUCCESS) {
+        s = malloc(sizeof(*s));
+        *s = *vs;
+        s->mod = mod; s->words = words; s->nwords = n;
+        s->base = vs; s->nvar = 0; s->varying_locs |= mask;
+        static int logged;
+        if (logged++ < 16) VKLOG("vertex shader %s: NVN defaults for unwritten varying locations %#x", vs->key, mask);
+    } else free(words);
+    vs->var[vs->nvar].key = mask;
+    vs->var[vs->nvar].kind = VKSH_VAR_VARYING;
+    vs->var[vs->nvar++].s = s;
+    return s;
+}
+
+const vks_shader *vksh_varying_variant(const vks_shader *vs, const vks_shader *fs) {
+    if (!vs || !fs || !vs->varying_ready || !fs->varying_ready) return vs;
+    uint32_t mask = fs->varying_vec4s & ~vs->varying_locs;
+    uint32_t locations = g_vk.props.limits.maxVertexOutputComponents / 4;
+    if (locations < 32) mask &= (1u << locations) - 1;
+    if (!mask) return vs;
+    AcquireSRWLockExclusive(&g_shl);
+    const vks_shader *r = varying_variant_l(vs, mask);
+    ReleaseSRWLockExclusive(&g_shl);
+    return r;
+}
+
 static const vks_shader *fs_variant_l(const vks_shader *fs_, int flags) {
     vks_shader *fs = (vks_shader *)fs_;
     if (!flags || !fs->words || fs->stage != VKS_FS) return fs;
     uint64_t key = 0x100u | (unsigned)flags;
-    for (int i = 0; i < fs->nvar; i++) if (!fs->var[i].fetch && fs->var[i].key == key) return fs->var[i].s;
+    for (int i = 0; i < fs->nvar; i++) if (fs->var[i].kind == VKSH_VAR_INTERFACE && fs->var[i].key == key) return fs->var[i].s;
     if (fs->nvar == 8) return fs;
     size_t n = fs->nwords, nn = 0; uint32_t *w = NULL; int dual = 0, alpha = 0;
     if (flags & VKSH_FS_DUAL) {
@@ -872,12 +1044,14 @@ static const vks_shader *fs_variant_l(const vks_shader *fs_, int flags) {
     }
     VkShaderModule mod = VK_NULL_HANDLE;
     VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, n * 4, w};
-    if (!w || vk_module(&mci, &mod, fs->key, output_ct ? "integer colour 0" : dual && alpha ? "dual source + alpha test" : dual ? "dual source" : "alpha test") != VK_SUCCESS) { free(w); fs->var[fs->nvar].key = key; fs->var[fs->nvar].s = fs; fs->nvar++; return fs; }   // the base, remembered
+    fs->var[fs->nvar].key = key;
+    fs->var[fs->nvar].kind = VKSH_VAR_INTERFACE;
+    if (!w || vk_module(&mci, &mod, fs->key, output_ct ? "integer colour 0" : dual && alpha ? "dual source + alpha test" : dual ? "dual source" : "alpha test") != VK_SUCCESS) { free(w); fs->var[fs->nvar++].s = fs; return fs; }   // the base, remembered
     vks_shader *s = malloc(sizeof *s); *s = *fs;
     s->mod = mod; s->words = w; s->nwords = n; s->base = fs; s->nvar = 0; s->dual = dual; s->alpha = alpha; s->fs_flags = (uint8_t)flags;
     if (output_ct) s->out_ct[0] = (uint8_t)output_ct;
     if (dual) s->out_mask = fs->out_mask & ~2u;   // output 1 is target 0's second source now, not a target of its own
-    fs->var[fs->nvar].key = key; fs->var[fs->nvar].s = s; fs->nvar++;
+    fs->var[fs->nvar++].s = s;
     static int nl; if (nl++ < 16) VKLOG("fragment shader %s: %s%s%s variant", fs->key, output_ct ? "integer colour 0" : dual ? "dual-source" : "", dual && alpha ? " + " : "", alpha ? "alpha test" : "");
     return s;
 }
@@ -1043,6 +1217,8 @@ vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, cons
         lb[i] = (VkDescriptorSetLayoutBinding){b->binding, b->type, b->count, (VkShaderStageFlags)vksh_stage_bit(s), NULL};
     }
     // interface
+    if (s->stage == VKS_VS || s->stage == VKS_FS)
+        s->varying_ready = varying_locations(w, nw, s->stage == VKS_VS ? SC_OUTPUT : SC_INPUT, &s->varying_locs, &s->varying_vec4s);
     const vj *in = vj_get(j, "inputs");
     for (int i = 0; in && i < in->n && s->stage == VKS_VS && s->nin < 32; i++) {
         const vj *e = vj_at(in, i);

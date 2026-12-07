@@ -268,7 +268,7 @@ static void dig(uint8_t out[32], uint32_t tag, const void *a, size_t na) {   // 
     memset(out, 0, 32); memcpy(out, &tag, 4); memcpy(out + 8, &h1, 8); memcpy(out + 16, &h2, 8); memcpy(out + 24, &na, 8);
 }
 // The four parts of ci (the whole-pipeline description vkp_graphics built) and their link
-static VkPipeline gpl_link(const vkp_gkey *k, VkGraphicsPipelineCreateInfo *ci, VkPipelineLayout *out_layout) {
+static VkPipeline gpl_link(const vkp_gkey *k, const vks_shader *vs, VkGraphicsPipelineCreateInfo *ci, VkPipelineLayout *out_layout) {
     int mesh = k->sh[4] && k->sh[4]->mesh, pc = k->sh[1] && k->sh[1]->alpha;
     VkDescriptorSetLayout all[5], pre[5], frag[5]; int nset = 1;
     for (int i = 0; i < 5; i++) { all[i] = vksh_empty_dsl(); pre[i] = frag[i] = VK_NULL_HANDLE; }
@@ -287,7 +287,7 @@ static VkPipeline gpl_link(const vkp_gkey *k, VkGraphicsPipelineCreateInfo *ci, 
     // pre-rasterization: every stage but the fragment shader, viewport, rasterization, tessellation
     { VkPipelineShaderStageCreateInfo st[5]; uint32_t ns = 0; const void *keys[5] = {0};
       for (uint32_t i = 0; i < ci->stageCount; i++) if (ci->pStages[i].stage != VK_SHADER_STAGE_FRAGMENT_BIT) st[ns++] = ci->pStages[i];
-      for (int i = 0; i < 5; i++) if (i != 1) keys[i] = k->sh[i];
+      for (int i = 0; i < 5; i++) if (i != 1) keys[i] = i == 0 ? vs : k->sh[i];
       struct { const void *sh[5]; VkPipelineLayout l; uint8_t m1, clamp, poly, patch; } in; memset(&in, 0, sizeof in);
       memcpy(in.sh, keys, sizeof keys); in.l = lpre; in.m1 = k->depth_m1; in.clamp = k->depth_clamp; in.poly = k->poly; in.patch = k->patch_points;
       dig(key, 2, &in, sizeof in);
@@ -333,7 +333,13 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
     uint64_t t0 = now_ns();
     VkPipelineShaderStageCreateInfo st[5]; uint32_t ns = 0;
     int mesh = k->sh[4] && k->sh[4]->mesh;   // no vertex input, input assembly or tessellation: those states may not be given
-    for (int i = 0; i < 5; i++) if (k->sh[i]) st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, vksh_stage_bit(k->sh[i]), k->sh[i]->mod, "main", NULL};
+    // Both the live replay and manifest prewarm come through here with the original shader pair.
+    const vks_shader *vs = k->sh[0];
+    if (!k->sh[2] && !k->sh[3] && !k->sh[4]) vs = vksh_varying_variant(vs, k->sh[1]);
+    for (int i = 0; i < 5; i++) if (k->sh[i]) {
+        const vks_shader *s = i == 0 ? vs : k->sh[i];
+        st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, vksh_stage_bit(s), s->mod, "main", NULL};
+    }
     VkVertexInputAttributeDescription va[16]; VkVertexInputBindingDescription vb[17]; VkVertexInputBindingDivisorDescriptionKHR vd[17]; uint32_t nvd = 0;
     for (int i = 0; i < k->nattr; i++) va[i] = (VkVertexInputAttributeDescription){k->attr[i].loc, k->attr[i].bind, (VkFormat)k->attr[i].fmt, k->attr[i].off};
     for (int i = 0; i < k->nbind; i++) {
@@ -385,7 +391,7 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
     // NXRT_VK_GPL=1: made from four parts compiled once each and linked (gpl_link, below); the whole pipeline only when that fails
     if (!cap && gpl_on()) {
         VkPipelineLayout gl = VK_NULL_HANDLE;
-        p = gpl_link(k, &ci, &gl);
+        p = gpl_link(k, vs, &ci, &gl);
         if (p) { *layout = gl; note_time(t0); g_st_gpl_linked++;
                  VkPipeline q = put_first(&g_gfx, k, p); g_gpl_layout_put(k, gl);
                  if (q == p) { if (t_prewarm) g_st.prewarmed++; else { g_st.graphics++; manifest_note_gfx(k); } }
