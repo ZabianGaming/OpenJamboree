@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. Opt-in setup prepares Galleria textures directly from the local game archive. See bugs 36–54 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. Opt-in setup prepares Galleria textures and can use a compatible local pipeline history. See bugs 36–54 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -1041,6 +1041,11 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   measured longest present gaps of 1,878 and 1,759 ms. Texture worker waits on the slowest frame were 16 ms in each,
   down from 848 ms in the empty-pack control. Small black objects still appeared at the first turn.
   Parsing and cache creation also passed on the Raceway and Minigame Bay archives.
+- Setup installed a local history of 508 pipelines recorded by the Vulkan branch. Both replays used the
+  prepared shaders and textures with empty driver caches. Without the list, the longest Galleria entry gap
+  was 1,636 ms. With the installed list, it was 327 ms and 318 of the 508 pipelines were built ahead.
+  A separate legacy-list replay measured 356 ms with an empty driver cache. At turn one the black
+  objects were still visible. The setup path requires a history from a prior run on a matching GPU profile.
 
 ## 3. Features added
 
@@ -1054,6 +1059,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   from the player's RomFS. The opt-in step also runs for an already prepared game.
 - Experimental setup accepts repeated `--prewarm-vulkan-textures` archives and builds the local
   texture pack from the player's RomFS with the runtime's conversion code.
+- Experimental setup installs a local Vulkan pipeline history for the matching graphics configuration.
 - The shader archive coverage report uses a completed replay to suggest additional archives to prewarm
   and records which shader keys remain unmatched.
 
@@ -1336,6 +1342,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-06 | Rainbow Galleria, setup-installed Vulkan pipeline history (RTX 4060 Ti, background) | Both replays reached turn one. With the driver cache empty, the longest entry gap went from 1,636 ms without a list to 327 ms with the setup-installed history. Some small objects still rendered black. | Pipeline history verified on the tested hardware (bug 54) |
 | 2026-12-06 | Rainbow Galleria, archive-prepared Vulkan textures (RTX 4060 Ti, background) | Both runs reached the turn-one dice prompt. The setup-made pack brought the longest entry gaps to 1,878 and 1,759 ms with cold pipelines, compared with 2,742 ms with both caches empty. Small black objects remained visible. | setup texture pack verified in play (bug 54) |
 | 2026-12-06 | Rainbow Galleria, expanded archive shaders and warm cache comparison (RTX 4060 Ti, background) | Three replays reached the board and exited normally. Same expanded shader seed, with 10 distinct entry misses in each. The longest gaps were 2,742 ms with empty caches, 1,780 ms with textures warmed, and 301 ms with textures and pipelines warmed. The warmest run still showed small black silhouettes. | texture and pipeline preparation both matter on this route (bug 54) |
 | 2026-12-06 | Rainbow Galleria, archive-prepared Vulkan shaders (RTX 4060 Ti, background) | The runtime used the shader cache built from four local game archives and started with empty texture and pipeline caches. The turn-one capture showed the floor, paths and fountain, with some smaller objects still black. The largest entry pause was 2,555 ms and the run exited normally. | archive preparation verified; first-run coverage and loading open (bug 53) |
@@ -1443,7 +1450,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
-- Use the Galleria cache comparison to prepare useful pipelines at setup or before board entry. Keep
+- Prepare pipelines for a fresh install that has no local replay history. Keep
   the prepared texture pack in the comparison and trace the black silhouettes through their draws.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the

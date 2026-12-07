@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 void vkpc_note_created(int n);
 const wchar_t *vkpc_path(void);
@@ -471,7 +472,8 @@ VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout) {
 void vkp_stats(vkp_stats_t *s) { *s = g_st; }
 
 // ---------- M6 phase B: the pipeline manifest and the prewarm ----------
-// Every graphics and compute pipeline the replay makes is listed in pipelines.tsv beside the pipeline cache (vk_pcache.c's folder), device-independently: its shaders
+// The replay lists pipelines beside the driver cache. The versioned history and setup seed carry the GPU and dynamic-state profile; legacy lists remain readable.
+// Each row names its shaders
 // by key with the variants that made them, then the rest of its key in hex (trailing zeros left out). At start two threads at below-normal priority make every
 // pipeline listed there and in a seed list (NXRT_VK_PIPELINE_SEED: the same format from any device, e.g. one the installer ships) whose shaders the cache has, in the
 // order listed, while the game boots and loads: a pipeline made ahead is found where it is first drawn, so an empty pipeline cache no longer stalls that frame (M5-C,
@@ -480,11 +482,40 @@ void vkp_stats(vkp_stats_t *s) { *s = g_st; }
 static SRWLOCK g_mf_lk = SRWLOCK_INIT; static FILE *g_mf; static int g_mf_state;   // 0 not opened yet, 1 open, -1 off
 static vk_hmap g_mf_seen = {8};   // the lines listed already (by hash)
 static uint64_t line_hash(const char *l) { return vk_hm_hash(l, (uint32_t)strlen(l)) | 1; }
-static int manifest_path(wchar_t *out, size_t n) {
-    const wchar_t *pc = vkpc_path(); if (!pc || !pc[0]) return -1;
-    _snwprintf(out, n, L"%ls", pc); wchar_t *sl = wcsrchr(out, L'\\'); if (!sl) return -1;
-    _snwprintf(sl + 1, n - (size_t)(sl + 1 - out), L"pipelines.tsv");
+// Change the version when the serialized graphics key changes.
+#define PW_PROFILE_NAME "# OpenJamboree pipelines "
+#define PW_PROFILE_PREFIX PW_PROFILE_NAME "v1 "
+#define PW_KEY_BYTES (sizeof(vkp_gkey) - offsetof(vkp_gkey, cfmt))
+static unsigned manifest_dynamic_mask(void) {
+    const int features[] = {
+        g_vkp_dyn.vertex_input, g_vkp_dyn.blend_enable, g_vkp_dyn.blend_eq, g_vkp_dyn.write_mask,
+        g_vkp_dyn.logic_op_enable, g_vkp_dyn.logic_op, g_vkp_dyn.a2c, g_vkp_dyn.polygon_mode,
+        g_vkp_dyn.depth_clamp, g_vkp_dyn.topo_unrestricted, g_vkp_dyn.patch_points
+    };
+    unsigned mask = 0;
+    for (unsigned i = 0; i < sizeof features / sizeof features[0]; ++i) mask |= (unsigned)!!features[i] << i;
+    return mask;
+}
+static void manifest_profile(char *out, size_t n) {
+    snprintf(out, n, PW_PROFILE_PREFIX "%04x-%04x-%03x %zu",
+             g_vk.props.vendorID, g_vk.props.deviceID, manifest_dynamic_mask(), PW_KEY_BYTES);
+}
+static int manifest_path(wchar_t *out, size_t n, const wchar_t *name) {
+    const wchar_t *pc = vkpc_path();
+    if (!pc || !pc[0]) return -1;
+    const wchar_t *sep = wcsrchr(pc, L'\\');
+    if (!sep) return -1;
+    size_t dir = (size_t)(sep + 1 - pc);
+    if (dir + wcslen(name) >= n) return -1;
+    wmemcpy(out, pc, dir);
+    wcscpy(out + dir, name);
     return 0;
+}
+static int manifest_history_path(wchar_t *out, size_t n) {
+    wchar_t name[64];
+    _snwprintf(name, 64, L"pipelines-v1-%04x-%04x-%03x.tsv",
+               g_vk.props.vendorID, g_vk.props.deviceID, manifest_dynamic_mask());
+    return manifest_path(out, n, name);
 }
 static int sh_desc(const vks_shader *s, char *o, size_t n) {
     if (!s) return snprintf(o, n, "-");
@@ -498,7 +529,12 @@ static void manifest_add(const char *line) {   // appended and flushed at once: 
     AcquireSRWLockExclusive(&g_mf_lk);
     if (!g_mf_state) {
         const char *e = getenv("NXRT_VK_MANIFEST"); wchar_t p[MAX_PATH];
-        g_mf_state = (e && *e && !atoi(e)) || manifest_path(p, MAX_PATH) || !(g_mf = _wfopen(p, L"ab")) ? -1 : 1;
+        g_mf_state = (e && *e && !atoi(e)) || manifest_history_path(p, MAX_PATH) || !(g_mf = _wfopen(p, L"ab")) ? -1 : 1;
+        if (g_mf && fseek(g_mf, 0, SEEK_END) == 0 && ftell(g_mf) == 0) {
+            char profile[96];
+            manifest_profile(profile, sizeof profile);
+            fprintf(g_mf, "%s\n", profile);
+        }
     }
     if (g_mf_state > 0 && !vk_hm_get(&g_mf_seen, &h)) { vk_hm_put(&g_mf_seen, &h, (void *)1); fputs(line, g_mf); fputc('\n', g_mf); fflush(g_mf); }
     ReleaseSRWLockExclusive(&g_mf_lk);
@@ -519,32 +555,88 @@ static void manifest_close(void) {
     ReleaseSRWLockExclusive(&g_mf_lk);
 }
 
-typedef struct { char sh[5][64]; uint8_t tail[sizeof(vkp_gkey)]; uint16_t tn; uint8_t cs; } pw_ent;
+typedef struct { char sh[5][64]; vkp_gkey key; uint8_t cs; } pw_ent;
 static struct { pw_ent *e; int n, cap; _Atomic int next, skipped, threads; _Atomic int stop; HANDLE th[2]; uint64_t t0; } g_pw;
-static void pw_read(const wchar_t *path, const char *what) {   // the entries of one list (lines seen before are not listed again)
-    FILE *f = _wfopen(path, L"rb"); if (!f) return;
-    char l[2048]; int n0 = g_pw.n;
-    while (fgets(l, sizeof l, f)) {
-        size_t len = strlen(l); while (len && (l[len - 1] == '\n' || l[len - 1] == '\r')) l[--len] = 0;
-        if (!len || (l[0] != 'G' && l[0] != 'C') || l[1] != '\t') continue;
-        uint64_t h = line_hash(l);
-        AcquireSRWLockExclusive(&g_mf_lk); int seen = vk_hm_get(&g_mf_seen, &h) != NULL; if (!seen) vk_hm_put(&g_mf_seen, &h, (void *)1); ReleaseSRWLockExclusive(&g_mf_lk);
-        if (seen) continue;
-        if (g_pw.n == g_pw.cap) { g_pw.cap = g_pw.cap ? 2 * g_pw.cap : 256; g_pw.e = realloc(g_pw.e, (size_t)g_pw.cap * sizeof *g_pw.e); }
-        pw_ent *e = &g_pw.e[g_pw.n]; memset(e, 0, sizeof *e);
-        char *f2 = l + 2, *tab; int i = 0;
-        e->cs = l[0] == 'C';
-        for (; i < (e->cs ? 1 : 6) && f2; i++) {
-            tab = strchr(f2, '\t'); if (tab) *tab = 0;
-            if (i < 5) snprintf(e->sh[i], sizeof e->sh[i], "%s", f2);
-            else for (size_t k = 0; f2[2 * k] && f2[2 * k + 1] && k < sizeof e->tail; k++) { unsigned v; if (sscanf(f2 + 2 * k, "%2x", &v) != 1) break; e->tail[k] = (uint8_t)v; e->tn = (uint16_t)(k + 1); }
-            f2 = tab ? tab + 1 : NULL;
+static int pw_hex(char ch) {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    return -1;
+}
+static int pw_parse(char *line, pw_ent *e) {
+    if ((line[0] != 'G' && line[0] != 'C') || line[1] != '\t') return 0;
+    e->cs = line[0] == 'C';
+    char *field = line + 2;
+    const int stages = e->cs ? 1 : 5;
+    for (int i = 0; i < stages; ++i) {
+        char *tab = strchr(field, '\t');
+        if (e->cs ? tab != NULL : tab == NULL) return 0;
+        size_t length = tab ? (size_t)(tab - field) : strlen(field);
+        if (length == 1 && *field == '-' && !e->cs) {
+            e->sh[i][0] = '-';
+        } else {
+            if (length < 16 || length >= sizeof e->sh[i]) return 0;
+            for (size_t j = 0; j < 16; ++j) if (pw_hex(field[j]) < 0) return 0;
+            if (length > 16 && field[16] != '/') return 0;
+            memcpy(e->sh[i], field, length);
         }
-        if (strlen(e->sh[0]) < 16 && strlen(e->sh[4]) < 16) continue;   // a mesh pipeline has no vertex shader: left out of the list they were made in the race, 300 to 500 ms each
-        g_pw.n++;
+        if (tab) field = tab + 1;
+    }
+    if (e->cs) return 1;
+    if (e->sh[0][0] == '-' && e->sh[4][0] == '-') return 0;
+    size_t len = strlen(field);
+    if ((len & 1) || len / 2 > PW_KEY_BYTES) return 0;
+    uint8_t *tail = (uint8_t *)&e->key + offsetof(vkp_gkey, cfmt);
+    for (size_t i = 0; i < len / 2; ++i) {
+        int hi = pw_hex(field[2 * i]), lo = pw_hex(field[2 * i + 1]);
+        if (hi < 0 || lo < 0) return 0;
+        tail[i] = (uint8_t)(hi * 16 + lo);
+    }
+    return e->key.ncolor <= 8 && e->key.nattr <= 16 && e->key.nbind <= 17;
+}
+static void pw_read(const wchar_t *path, const char *what, int require_profile) {
+    FILE *f = _wfopen(path, L"rb"); if (!f) return;
+    char profile[96], line[2048];
+    manifest_profile(profile, sizeof profile);
+    if (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (strcmp(line, profile)) {
+            if (require_profile || !strncmp(line, PW_PROFILE_NAME, sizeof PW_PROFILE_NAME - 1)) {
+                VKLOG("pipeline prewarm: ignored %ls (different or missing renderer profile)", path);
+                fclose(f);
+                return;
+            }
+            rewind(f);
+        }
+    }
+    int n0 = g_pw.n, invalid = 0;
+    while (fgets(line, sizeof line, f)) {
+        size_t len = strcspn(line, "\r\n");
+        if (len == sizeof line - 1) {
+            int ch;
+            while ((ch = fgetc(f)) != EOF && ch != '\n') {}
+            ++invalid;
+            continue;
+        }
+        line[len] = 0;
+        if (!len || line[0] == '#') continue;
+        pw_ent entry = {0};
+        if (!pw_parse(line, &entry)) { ++invalid; continue; }
+        uint64_t h = line_hash(line);
+        AcquireSRWLockExclusive(&g_mf_lk);
+        int seen = vk_hm_get(&g_mf_seen, &h) != NULL; if (!seen) vk_hm_put(&g_mf_seen, &h, (void *)1);
+        ReleaseSRWLockExclusive(&g_mf_lk);
+        if (seen) continue;
+        if (g_pw.n == g_pw.cap) {
+            int capacity = g_pw.cap ? 2 * g_pw.cap : 256;
+            pw_ent *entries = realloc(g_pw.e, (size_t)capacity * sizeof *entries);
+            if (!entries) break;
+            g_pw.e = entries;
+            g_pw.cap = capacity;
+        }
+        g_pw.e[g_pw.n++] = entry;
     }
     fclose(f);
-    VKLOG("pipeline prewarm: %d pipelines listed in %ls (%s)", g_pw.n - n0, path, what);
+    VKLOG("pipeline prewarm: %d pipelines listed in %ls (%s), %d invalid entries", g_pw.n - n0, path, what, invalid);
 }
 static const vks_shader *pw_shader(const char *d, int *missing) {   // "-" → NULL; a missing shader sets *missing
     if (!strcmp(d, "-") || !d[0]) return NULL;
@@ -570,11 +662,20 @@ static unsigned __stdcall pw_main(void *a) {
         int i = atomic_fetch_add(&g_pw.next, 1);
         if (i >= g_pw.n || atomic_load(&g_pw.stop)) break;
         pw_ent *e = &g_pw.e[i]; int missing = 0; VkPipelineLayout l;
-        if (e->cs) { const vks_shader *cs = pw_shader(e->sh[0], &missing); if (cs) vkp_compute(cs, &l); else atomic_fetch_add(&g_pw.skipped, 1); continue; }
-        vkp_gkey k; memset(&k, 0, sizeof k);
+        if (e->cs) { const vks_shader *cs = pw_shader(e->sh[0], &missing); if (cs && vksh_stage_bit(cs) == VK_SHADER_STAGE_COMPUTE_BIT) vkp_compute(cs, &l); else atomic_fetch_add(&g_pw.skipped, 1); continue; }
+        vkp_gkey k = e->key;
         for (int s = 0; s < 5 && !missing; s++) k.sh[s] = pw_shader(e->sh[s], &missing);
         if (missing || (!k.sh[0] && !k.sh[4])) { atomic_fetch_add(&g_pw.skipped, 1); continue; }
-        memcpy((uint8_t *)&k + offsetof(vkp_gkey, cfmt), e->tail, e->tn);
+        static const VkShaderStageFlagBits stages[] = {
+            VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_GEOMETRY_BIT,
+            VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT
+        };
+        for (int s = 0; s < 5; ++s) if (k.sh[s]) {
+            VkShaderStageFlagBits stage = vksh_stage_bit(k.sh[s]);
+            if (stage != stages[s] && !(s == 3 && stage == VK_SHADER_STAGE_TASK_BIT_EXT) &&
+                !(s == 4 && stage == VK_SHADER_STAGE_MESH_BIT_EXT)) missing = 1;
+        }
+        if (missing) { atomic_fetch_add(&g_pw.skipped, 1); continue; }
         vkp_graphics(&k, &l);
     }
     if (atomic_fetch_sub(&g_pw.threads, 1) == 1 && !atomic_load(&g_pw.stop))
@@ -586,8 +687,11 @@ void vkpl_prewarm_start(void) {
     const char *e = getenv("NXRT_VK_PREWARM");
     if (e && *e && !atoi(e)) { VKLOG("pipeline prewarm off (NXRT_VK_PREWARM=0)"); return; }
     wchar_t p[MAX_PATH];
-    if (!manifest_path(p, MAX_PATH)) pw_read(p, "pipelines made here before");
-    if ((e = getenv("NXRT_VK_PIPELINE_SEED")) && *e) { MultiByteToWideChar(CP_UTF8, 0, e, -1, p, MAX_PATH); pw_read(p, "the seed list, NXRT_VK_PIPELINE_SEED"); }
+    if (!manifest_path(p, MAX_PATH, L"pipelines-setup.tsv")) pw_read(p, "setup seed", 1);
+    if (!manifest_history_path(p, MAX_PATH)) pw_read(p, "pipelines made here before", 1);
+    if (!manifest_path(p, MAX_PATH, L"pipelines.tsv")) pw_read(p, "legacy pipeline list", 0);
+    if ((e = getenv("NXRT_VK_PIPELINE_SEED")) && *e && MultiByteToWideChar(CP_UTF8, 0, e, -1, p, MAX_PATH))
+        pw_read(p, "the seed list, NXRT_VK_PIPELINE_SEED", 0);
     if (!g_pw.n) return;
     g_pw.t0 = now_ns(); atomic_store(&g_pw.threads, 2);
     for (int i = 0; i < 2; i++) g_pw.th[i] = (HANDLE)_beginthreadex(NULL, 0, pw_main, NULL, 0, NULL);

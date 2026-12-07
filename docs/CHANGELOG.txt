@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Experimental Vulkan setup can reuse a local pipeline history for a matching graphics configuration.
 - Experimental Vulkan setup can prepare Galleria textures from the player's local game archive.
 - Developers can find which local game archives contain shaders missing during a replay.
 - Experimental Vulkan setup can prepare shaders from selected archives in the player's own game files.

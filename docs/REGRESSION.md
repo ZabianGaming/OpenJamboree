@@ -116,6 +116,12 @@ size and stored bytes. Check that out-of-range BNTX pointers and truncated helpe
 Replay Galleria with the same shader seed and input route, hold pipelines cold, confirm pack hits at
 entry, and inspect the turn-one dice prompt.
 
+For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
+`--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
+driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same
+landmark. Check that a different profile is ignored and that malformed input leaves any existing seed
+and local history intact.
+
 To expand a scene's archive preparation, run `tools/nxshader/nxs_archive_coverage.py` on the same replay log.
 Check that the recommended archives cover the reported missing keys, then compare the same gameplay landmark.
 Keep the shader seed fixed when testing cold textures and pipelines, warmed textures alone, and both warmed

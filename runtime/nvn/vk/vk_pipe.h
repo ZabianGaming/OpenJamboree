@@ -63,7 +63,7 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout); // VK_NULL
 VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout);
 typedef struct { uint64_t graphics, compute, failed, layouts; uint64_t create_ns, max_ns; uint64_t prewarmed, prewarm_ns; } vkp_stats_t;   // prewarmed: made ahead (vkpl_prewarm_start)
 void vkp_stats(vkp_stats_t *s);
-// M6 phase B: background threads make the pipelines of pipelines.tsv (the ones made here before, listed beside the pipeline cache) and of NXRT_VK_PIPELINE_SEED ahead of
+// Background threads make pipelines from the setup seed, local histories and NXRT_VK_PIPELINE_SEED ahead of
 // their first use (vk_pipe.c); the replay's lookups find them there
 void vkpl_prewarm_start(void);
 

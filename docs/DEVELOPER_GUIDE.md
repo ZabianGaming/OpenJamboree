@@ -111,6 +111,17 @@ writes `astc_cache/index2.bin` and `pack2.bin` beside the game executable. Close
 before preparing its pack. A second setup reuses existing levels. The current tool also prepares
 small mip levels, including ones that may never use the runtime's disk pack.
 
+You can also prepare pipelines using a history from a completed local replay made with this renderer.
+
+```powershell
+deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-pipelines <recorded-history.tsv>
+```
+
+Look beside the replay's driver cache for `pipelines-v1-*.tsv`. Setup installs it as `pipelines-setup.tsv`.
+At startup Vulkan checks the GPU and dynamic graphics settings recorded in the header, then builds pipelines
+whose shaders are ready. The setup step works without a driver cache. Local pipeline history continues to
+be recorded separately. Older unversioned `pipelines.tsv` still works in an existing install.
+
 Use a local replay log to find additional archives worth preparing for a scene.
 
 ```powershell
