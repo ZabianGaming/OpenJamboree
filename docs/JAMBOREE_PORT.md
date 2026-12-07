@@ -714,6 +714,20 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
   untested graphics note and the opt-in crash dump.
 
+### Bug 38: the balloon map runs at 43-50 FPS (investigated, not fixed; older than local multiplayer)
+- Symptom (owner, 2026-12-07, RTX 4060 Ti, i7-13700F): 60 FPS on the title, menus and Plaza, then 40-45 FPS from
+  the Hot-Air Balloon map (Mario Party, minigames, Bowser, Koopathlon) on, at any resolution (100% gave 43-51 too).
+- Evidence: background replays from `raceway-turn-02` to the balloon map (~1260 draws, ~134k methods per frame).
+  Each run settles at either 60 or 48-50 FPS and stays there: the multi-controller branch 2 of 3 runs slow, `main`
+  2 of 3, the reference build from 84a1534 (2026-11-26) 1 of 3. Not the second controller (a run with
+  `SWR_VIRTUAL_PADS=1` held 60, one without dropped to 48), not P/E cores (P-cores only was slow once in three).
+  With `fps_limit=0` every run (4 of 4) was 47-50: the game misses its 60 Hz vsync slot about one frame in five,
+  and the present limiter (`vi_show_addr`, its own 60 Hz clock) sometimes lands in a phase that hides it.
+  `profile=1`: the game threads mostly wait (49k active of 2M samples), so it isn't CPU bound; GPU time of a frame
+  reads 14-25 ms, most of it one 1920x1080 pass (`rt 519c40000`, fd6) whatever the resolution.
+- Next: find what the game waits for each frame on this screen (the GPU fence/semaphore vs the vsync event) and why
+  that 1080p pass costs 10-14 ms; see next steps.
+
 ### Bug 37: button prompts showed player 1's controller layout for every player (fixed: they follow the player who pressed last)
 - Symptom (owner, after bug 36): with player 1 on a Switch controller and player 2 on an Xbox controller, the
   four-dot prompts kept the Switch positions on player 2's turn.
@@ -1028,6 +1042,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | Date | Where | What | State |
 | --- | --- | --- | --- |
 | 2026-12-03 | Release 1.0.3 (background) | Built from a fresh clone of `main` at a300468 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 16 minutes, wrote `recompdata/setup.log`, and the marker says release `1.0.3`, game 1.1.0. The game booted into the intro movie in background mode, with the new log header (`build: OpenJamboree 1.0.3, game 1.1.0 (code 3d58c3215ca0e8e8)`) and no driver messages. GitHub's `digest` for the uploaded zip matched its local SHA-256 (4778272225b8...), and `OpenJamboree update` from that install reported "You have the latest version (1.0.3)". | works |
+| 2026-12-07 | Balloon map FPS (owner, then background, bug 38) | Owner: 60 FPS up to the Plaza, 40-45 on the Hot-Air Balloon map and after, at any resolution, on the multi-controller branch build. Background replays: every build (branch, `main`, the 2026-11-26 reference) lands on either 60 or ~49 per run; `fps_limit=0` gives ~49 every time. Older than local multiplayer, not fixed |
 | 2026-12-06 | Several controllers (background, bug 36) | Owner: with several controllers paired, the game saw them all as one player. After the fix, from the `raceway-turn-02` checkpoint with `SWR_VIRTUAL_PADS=3`, picking 4 on "How many people will play on this system?" showed a controller with player lights 1-4 on each card and went on to the four-player "Change guest settings?" screen; the log listed controllers 2-4 connected. Without the virtual pads only card 1 had a controller and the game stayed on the count screen. The guest cards' name text reads "ues" (pre-existing text drawing issue, not from this change). | works with virtual pads; physical controllers pending (M20) |
 | 2026-12-06 | Release 1.0.5 (background, owner's Legion Go) | Built from a fresh clone of `main` at 89dece5 (38.1 MB, same file list as 1.0.4, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 14 minutes (554 units); the game booted to the Raceway flyover at 60 FPS in background mode, drawn right, with `build: OpenJamboree 1.0.5` and `gpu: compute results are read back by a driver call` (NVIDIA keeps the old readback). The 1.0.5 runtime on the owner's Legion Go (Radeon 780M, Lenovo driver 25.10.20) used `persistently mapped buffers` and ran without a crash at 42-49 FPS (owner: ran correctly). GitHub's `digest` for the uploaded zip matched its local SHA-256 (4fa5879ee127...), and `releases/latest` is v1.0.5. Not yet confirmed on the cards that crashed (RX 9070, RX 7800 XT). | works on NVIDIA and the Legion Go; AMD cards waiting on reports (#32, #47) |
 | 2026-12-05 | Release 1.0.4 (background) | Built from a fresh clone of `main` at 5b2f1d5 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 15 minutes (554 units), `setup.log` says release 1.0.4, and the marker says release `1.0.4`, game 1.1.0. The game booted into the intro (Mega Wiggler's Tree Party scene) at 60 FPS in background mode, with `build: OpenJamboree 1.0.4` and `gpu: buffers are read back with glGetBufferSubData` (NVIDIA keeps the old readback). GitHub's `digest` for the uploaded zip matched its local SHA-256 (68c9ba5a3aaf...), and `OpenJamboree update --check` reported "You have the latest version (1.0.4)". | works |
@@ -1143,7 +1158,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 7. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
    game's own fade or a rendering bug.
 8. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
-9. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
+9. Balloon map frame rate (bug 38): time the game's per-frame wait on that screen (vsync event vs GPU fence), and
+   the 1920x1080 pass that reads 10-14 ms of GPU time at any resolution.
+   Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
 10. Packaging: make `--link` the tool's default, and a release check that no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
 11. Release: 1.0.5 is out (2026-12-06; 1.0.4 on 2026-12-05, 1.0.3 on 2026-12-03, 1.0.1 and 1.0.2 on 2026-12-01, 1.0.0 on 2026-11-30). Next: submit it to the RecompLauncher catalog (recomplauncher.com/submit?platform=pc,
     after a release carrying the new `recomplauncher.json`) and point the README badge at its game page, and test it on AMD and Intel graphics. Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
