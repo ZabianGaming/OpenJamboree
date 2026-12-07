@@ -168,6 +168,12 @@ and an aggregate that must be left alone. In the Galleria replay, compare valida
 the previous build and verify the turn-one visuals. Test both a recorded history and live
 pipeline creation.
 
+For wider NVIDIA coverage, check Galleria turn one, Raceway turn five, and Minigame Bay
+through Lumber Tumble results. Verify the intended scene in the capture. Run the
+validation log checker with the matching ordered RomFS landmarks, then record errors
+separately from warnings. A missing landmark, validation-disabled log or unfinished
+run cannot count as a pass. Check the same routes with validation off in normal play.
+
 For checkpoint staging, use both newer Jamboree and legacy Recomp snapshots. Verify that
 the staged save hashes match their checkpoint, a relative dump setting is resolved from
 the snapshot, and a corrupt checkpoint fails before staging. Use an explicit checkpoint

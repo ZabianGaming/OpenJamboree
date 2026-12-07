@@ -15,7 +15,7 @@ Last updated 2026-12-07. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results. F7 captures the source image. Opt-in shader preparation restored Raceway's turn-five item balloons. Galleria retains the lighting fix and passes the integer-texture and missing vertex-output checks on NVIDIA. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results. F7 captures the source image. Opt-in shader preparation restored Raceway's turn-five item balloons. Galleria, Raceway turn five and Lumber Tumble through results reported zero Vulkan validation errors on RTX 4060 Ti. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -991,6 +991,12 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   The pair verifies a large drop with the caches warmed together. Isolate the cache types and investigate
   how to prepare the useful entries during normal setup.
 
+- The validated Lumber Tumble route still requested 122 distinct shaders after the minigame
+  archive opened. Its water, arena, characters and results were visible. The archive report
+  matched 115 of the requests to entries in two local archives, with seven unmatched.
+  Preparation published all 115 matching entries in an isolated cache.
+  Verify the prepared cache in a matched replay before closing the coverage gap.
+
 ### Bug 52: Rainbow Galleria can reach turn one before Vulkan has its scenery ready (open)
 
 - Resumed Offline Data slot four with the shared shader seed, Raceway's pipeline seed and an empty
@@ -1437,6 +1443,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | --- | --- | --- | --- |
 | 2026-12-07 | Minigame Bay, Lumber Tumble (RTX 4060 Ti, background) | The first run reached the Free Play picker. An extended replay played Lumber Tumble with the course and characters visible and returned to the Free Play results menu. | Gameplay and results verified |
 | 2026-12-07 | Roll 'em Raceway, turns 1, 5 and 10 (RTX 4060 Ti, background) | Three separate checkpoints reached gameplay. Turn five showed black item balloons with the original replay cache. Preparing two archives restored Yoshi and the balloons on repeat and reduced the first 20 seconds of entry misses from 17 to zero. | Later turns verified and archive preparation reproduced (bug 55) |
+| 2026-12-07 | Minigame Bay, Lumber Tumble validation (RTX 4060 Ti, background) | Bay loaded, Lumber Tumble played through to the Free Play results screen, and validation logged zero errors. The replay still recorded 122 distinct shader misses after the minigame archive opened. | Validation passed for this route. Archive coverage remains open (bug 51) |
+| 2026-12-07 | Roll 'em Raceway, turn-five validation (RTX 4060 Ti, background) | The prepared-cache replay resumed the turn-five checkpoint and ran through Bowser's Double Dice and red-space stop. Vulkan validation logged zero errors. | Validated on this route |
 | 2026-12-07 | Rainbow Galleria, missing vertex outputs (RTX 4060 Ti, background) | The original replay reported two shader-stage linking errors. The candidate supplied the default varying in each pair and logged zero linking errors with the same validation layer. A separate run created both pipelines live and reached the turn-one dice prompt with the fountain shading intact. | Stage-link check passed on this route. Broader validation remains open (bug 52) |
 | 2026-12-07 | Rainbow Galleria, integer texture reads (RTX 4060 Ti, background) | The runtime selected all six integer-fetch variants from the original shader cache and the validation replay logged no sampled-image format mismatch. A normal replay rebuilt all six from a setup-installed pipeline history and reached the turn-one dice prompt with the fountain characters and planter shaded. | Texture-read check passed. Two stage-interface reports remained in this run (bug 52) |
 | 2026-12-07 | Rainbow Galleria, integer output and archive-only cache (RTX 4060 Ti, background) | Validation stopped reporting the integer-attachment writer mismatch. Ordinary and archive-only replays kept the cube-view fix visible at the turn-one dice prompt. The archive-only run logged 10 distinct entry shader misses. | Writer fixed. Integer fetch, stage-interface and first-run gaps open in this run (bugs 52–53) |
@@ -1557,8 +1565,8 @@ tracks the rough percentage after each major iteration.
 
 - Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
   remaining shading differences with OpenGL, including the early directional contribution,
-  and continue board coverage. Extend the validation comparison to Raceway, Minigame Bay
-  and other representative routes after clearing Galleria's two missing stage inputs.
+  and continue board coverage. Extend validation beyond Galleria, Raceway and Lumber Tumble.
+  Repeat the Lumber Tumble route with the two additional archives prepared.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.

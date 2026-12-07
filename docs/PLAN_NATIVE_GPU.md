@@ -122,7 +122,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 | --- | --- | --- |
 | Seven-board visual sweep | Raceway checkpoints and Galleria turn one have Vulkan replay evidence | Compare effects and playable turns across all seven boards with matching OpenGL captures |
 | First-run setup | Galleria and Raceway archive preparations improved entry. A Minigame Bay fixture rebuilt its shader cache after reset | Repeat clean setup and cache reset across supported routes with the normal install workflow |
-| NVIDIA validation | Galleria replay checks cover cube views, integer writes and reads, and missing vertex outputs | Run the representative route suite, close reproducible errors, and verify normal play |
+| NVIDIA validation | No errors logged in Galleria entry, Raceway turn five, and Lumber Tumble through results on RTX 4060 Ti | Extend the suite to other representative routes, close reproducible errors, and verify normal play |
 
 #### Core renderer and playtest setup
 
@@ -225,6 +225,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-07 | ~35% (35/100) | Fixed the integer colour writer, exercised three Raceway checkpoints and Lumber Tumble results, and restored the turn-five item balloons with archive-prepared shaders. Archive-only Galleria retained its visual fix at turn one. | Fix the remaining integer texture reads and stage linking, then expand archive preparation and board coverage. |
 | 2026-12-07 | ~35% (35/100) | Galleria passed the integer texture-read check with six runtime-selected shader variants. The setup prewarm rebuilt the same variants from recorded pipeline history. | Resolve the two stage-interface mismatches and extend validation to more routes and hardware. |
 | 2026-12-07 | ~35% (35/100) | Galleria's two shader-stage linking errors cleared in a matched validation replay. Added evidence within open milestones to the scorecard. | Extend NVIDIA validation to Raceway, Minigame Bay and other representative routes. |
+| 2026-12-07 | ~35% (35/100) | Raceway turn five and Lumber Tumble through results logged zero validation errors on RTX 4060 Ti. Added a replay checker and matched 115 of 122 Lumber Tumble shader misses to local archives. | Extend validation coverage and retest Lumber Tumble with the additional archives prepared. |
 
 ## 7. Setting up (Windows)
 

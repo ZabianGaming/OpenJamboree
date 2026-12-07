@@ -174,6 +174,18 @@ When a vertex and fragment pair needs default values for a missing varying, pipe
 derives the vertex variant from the two stages. Existing histories carry enough information
 to rebuild it, including histories recorded before the fix.
 
+For a validation run, enable the Vulkan validation layer and give the completed replay to
+the log checker. Use ordered RomFS landmarks to confirm the route reached its intended scene.
+
+```powershell
+deps/python/python.exe tools/dev/check-vk-validation.py --landmark /Archive/mgm~mgm00.nx.bea --landmark /Archive/mgm~mgm01.nx.bea <replay-folder>
+```
+
+The JSON groups emitted messages by Vulkan rule ID where the layer provides one. It
+also includes the most recent runtime totals when available, which may precede the end
+of the replay. The checker returns 1 for validation errors and 2 for an incomplete or
+mismatched run. Check the matching gameplay capture to confirm the scene rendered.
+
 Use a local replay log to find additional archives worth preparing for a scene.
 
 ```powershell
