@@ -147,6 +147,17 @@ original alpha and validates the modified shader. To test it, replace the matchi
 fresh, isolated replay cache while keeping its reflection JSON and `CHAIN`. Use the ordinary
 shader cache for the comparison run.
 
+To find the OpenGL shader for an archived Switch 1 Vulkan graphics shader, pass a local archive,
+the OpenGL replay's saved shader inputs, and one or more Vulkan keys.
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_match_gl.py <archive.nx.bea> <shader_inputs_v1.bin> <vulkan-key>
+```
+
+The matcher checks the stage and the recorded instruction bytes. Use the returned OpenGL key to
+search a frame trace. Confirm the draw's target and vertex shader when the same material appears
+in several passes. The script reads the local archive and shader cache in place.
+
 You can also prepare pipelines using a history from a completed local replay made with this renderer.
 
 ```powershell

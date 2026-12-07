@@ -263,6 +263,18 @@ static vkt_image *image_create_(const tex_t *t, int cls, int no_bc1) {
       if (on && !no_bc1 && !sp && fi->conv == VKF_ASTC_BC7 && bc1_of(fi->vk) != fi->vk && opaque_hint(t)) {
           fi = bc1_info(fi); im->fi = fi; im->bc1 = 1; ci.format = fi->vk; atomic_fetch_add(&s_bc1_images, 1); } }
     if (sp) { ci.flags |= VK_IMAGE_CREATE_SPARSE_BINDING_BIT | VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT | (g_vk.has.sparse_aliased ? VK_IMAGE_CREATE_SPARSE_ALIASED_BIT : 0); ci.usage = im->usage = u; sp->gpu = !(fi->flags & VKF_COMPRESSED) && !t->has_layout; im->sp = sp; im->rest = VK_IMAGE_LAYOUT_GENERAL; }
+    // NVN also exposes cube faces through 2D array storage. Keep the original
+    // array usage and add cube views only where the device supports both.
+    if (t->d.target == NVN_TEXTURE_TARGET_2D_ARRAY && im->samples == VK_SAMPLE_COUNT_1_BIT &&
+        im->layers >= 6 && im->w == im->h && im->w <= g_vk.props.limits.maxImageDimensionCube) {
+        VkImageFormatProperties ip;
+        VkImageCreateFlags cube_flags = ci.flags | VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+        if (vkGetPhysicalDeviceImageFormatProperties(g_vk.pd, ci.format, type, ci.tiling, ci.usage, cube_flags, &ip) == VK_SUCCESS &&
+            (ip.sampleCounts & im->samples) && im->w <= ip.maxExtent.width && im->h <= ip.maxExtent.height &&
+            im->levels <= ip.maxMipLevels && im->layers <= ip.maxArrayLayers)
+            ci.flags = cube_flags;
+    }
+    im->cube_compatible = (ci.flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) != 0;
     if (vkCreateImage(g_vk.dev, &ci, NULL, &im->img) != VK_SUCCESS) { VKRED("vkCreateImage %ux%ux%u format %s (%d) levels %u layers %u failed", im->w, im->h, im->depth, fi->name, fi->vk, im->levels, im->layers); free(im); return NULL; }
     VkMemoryRequirements mr; vkGetImageMemoryRequirements(g_vk.dev, im->img, &mr);
     if (sp) { if (sparse_setup(im, sp, &mr)) { static int k; if (k++ < 4) VKRED("sparse texture %ux%u %s could not be set up", im->w, im->h, fi->name); } }
@@ -680,11 +692,6 @@ VkImageView vkt_view(vkt_image *im, const view_t *v, int set_swz, uint16_t swz) 
     }
     VkImageAspectFlags asp = im->aspect;
     if (asp == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) asp = v && v->set_dsmode && v->dsmode == 1 ? VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
-    if ((vt == VK_IMAGE_VIEW_TYPE_CUBE || vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) && !(im->vtype == VK_IMAGE_VIEW_TYPE_CUBE || im->vtype == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)) {
-        static int n; if (n++ < 8) VKRED("a cube view of a %ux%u texture that is not a cube map: viewed as a 2D array", im->w, im->h);
-        vt = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-    }
-    if (vt == VK_IMAGE_VIEW_TYPE_CUBE && nly != 6) nly = b0 + 6 <= im->layers ? 6 : nly;
     return vkt_view_raw_(im, f, vt, bl, nl, b0, nly, asp, &m);
 }
 // A view of exact parameters (attachments, storage images, views the shader's declaration asks for), cached with the image's views
@@ -693,6 +700,12 @@ VkImageView vkt_view_raw_(vkt_image *im, VkFormat f, VkImageViewType vt, uint32_
     if (bl >= im->levels) bl = im->levels - 1; if (!nl || bl + nl > im->levels) nl = im->levels - bl;
     uint32_t all = im->vtype == VK_IMAGE_VIEW_TYPE_3D && vt != VK_IMAGE_VIEW_TYPE_3D ? mip(im->depth, bl) : im->layers;   // a 3D level viewed as a 2D array: its depth slices
     if (b0 >= all) b0 = all - 1; if (!nly || b0 + nly > all) nly = all - b0;
+    int cube = vt == VK_IMAGE_VIEW_TYPE_CUBE || vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
+    if (cube) {
+        if (!im->cube_compatible || nly < 6) return VK_NULL_HANDLE;
+        if (vt == VK_IMAGE_VIEW_TYPE_CUBE) nly = 6;
+        else if (!g_vk.f10.imageCubeArray || nly % 6) return VK_NULL_HANDLE;
+    }
     uint64_t key = (uint64_t)f ^ (uint64_t)vt << 20 ^ (uint64_t)bl << 24 ^ (uint64_t)nl << 28 ^ (uint64_t)b0 << 34 ^ (uint64_t)nly << 46 ^ (uint64_t)asp << 58 ^
                    ((uint64_t)m.r | (uint64_t)m.g << 3 | (uint64_t)m.b << 6 | (uint64_t)m.a << 9) * 0x9E3779B97F4A7C15ull;
     AcquireSRWLockExclusive(&g_lk);
@@ -703,7 +716,7 @@ VkImageView vkt_view_raw_(vkt_image *im, VkFormat f, VkImageViewType vt, uint32_
         im->views[im->nviews].key = key; im->views[im->nviews].v = nv; im->nviews++;
     }
     ReleaseSRWLockExclusive(&g_lk);
-    return nv ? nv : im->view;
+    return cube ? nv : (nv ? nv : im->view);
 }
 
 // ---------- Samplers ----------

@@ -54,7 +54,7 @@ Why:
 | Texture quality | title logo and player-count textures verified with Tegra X1 GOB order |
 | Title backdrop | animated sky, balloons and characters render on Vulkan (port notes bug 39) |
 | Input past the title | posted Q+E (L+R) advances to player count in background mode |
-| Menus, boards, minigames | Offline Data, first-turn Raceway and Galleria, and Lumber Tumble Free Play results reached. Warmed Galleria still has black materials that render in color on OpenGL |
+| Menus, boards, minigames | Offline Data, first-turn Raceway and Galleria, and Lumber Tumble Free Play results reached. The Vulkan cube-view fix restores shading on Galleria's fountain Toad, Boo and planter |
 | Vulkan screenshots | F7 saves a full-resolution PNG on Windows; optional scaled captures also work |
 | Window closing at the end of a test | baseline and both updated builds exited with code 0 on `WM_CLOSE` |
 | AMD (owner's Legion Go) | not tried yet |
@@ -112,8 +112,8 @@ weights so the estimate remains comparable over time.
 | Packaging and release | 0 | 20 |
 | **Total** | **35** | **100** |
 
-Galleria's missing lighting is now localized to values before final shading. The matching
-OpenGL inputs and the visual fix are still open.
+Galleria's fountain Toad, Boo and planter now show shading at the first-turn prompt. The
+seven-board visual check and lighting parity with OpenGL remain open.
 
 #### Core renderer and playtest setup
 
@@ -212,6 +212,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-06 | ~35% (35/100) | A pixel trace identified the opaque draw that writes black over the Toad by Galleria's fountain. One of its sampled textures had a mismatched view dimension. | Verify that sampled input against OpenGL and isolate the remaining black objects. |
 | 2026-12-06 | ~35% (35/100) | Filling the suspected 3D lookup left the Toad black. The fragment probe confirmed the base texture supplies colour at the affected pixel. | Trace the material calculations after that sample to find where the colour is lost. |
 | 2026-12-06 | ~35% (35/100) | Galleria probes found zero incoming lighting at the black Toad pixel and a zero mask that skips the second lighting loop. The fragment probe now accepts shader intermediates. | Compare the light-list index, mask and earlier lighting inputs on the equivalent OpenGL draw. |
+| 2026-12-07 | ~35% (35/100) | Matched the OpenGL draw, ruled out the zero light-list masks at the selected pixel and restored Galleria shading by fixing cubemap views of six-layer textures. | Check the remaining lighting differences, broaden board coverage and continue first-run pipeline preparation. |
 
 ## 7. Setting up (Windows)
 

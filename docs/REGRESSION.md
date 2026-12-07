@@ -140,6 +140,16 @@ Check that they appear in the requested channel order with the original alpha. R
 integer or boolean ID and a branch-local value unavailable at a return. Repeat the same
 input to check deterministic output and verify that an existing probe stays intact.
 
+For the OpenGL shader matcher, compare the same archived graphics shader against captured
+OpenGL inputs. Verify the reported vertex and fragment keys against the same draw in a
+frame trace. Check that a changed instruction and a different stage fail to match and that
+truncated shader input records produce an error.
+
+For Vulkan cube lighting, use the ordinary shaders on the Galleria turn-one route. Check
+that the two six-layer inputs are bound for cube sampling and that the fountain Toad, Boo
+and the planter are shaded. Repeat with Vulkan validation and check for view-type errors.
+Also smoke-test Raceway first turn for regressions in existing texture views.
+
 For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
 `--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
 driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same

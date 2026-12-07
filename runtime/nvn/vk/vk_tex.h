@@ -19,6 +19,7 @@ typedef struct vkt_image {
     uint64_t storage;                    // bytes of storage it reads (t->L.size)
     // Vulkan
     uint8_t superseded;   // a newer texture sits over the same storage: freed once idle (a change of the game's dynamic resolution)
+    uint8_t cube_compatible;   // a square 2D array can also supply cube views
     uint32_t min_lod;   // levels under this one have no memory: its views never reach them (vk_sparse.inc)
     const vkf_info *fi; VkImage img; vk_alloc alloc; VkImageViewType vtype; VkImageAspectFlags aspect;
     uint32_t w, h, depth, layers, levels; VkSampleCountFlagBits samples;

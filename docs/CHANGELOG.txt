@@ -1,5 +1,8 @@
 OpenJamboree (unreleased)
 
+- Vulkan restores shading to the fountain Toad, Boo and the planter in Rainbow Galleria.
+- Developers can match archived Switch 1 Vulkan shader keys to the corresponding OpenGL shader
+  keys for draw comparisons.
 - Vulkan developers can display a selected texture sample or three intermediate shader values as
   the fragment colour in an isolated replay.
 - Vulkan developers can trace changes to one render-target pixel across the draws of a frame.

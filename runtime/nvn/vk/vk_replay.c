@@ -813,9 +813,6 @@ static VkImageView tex_view(int tid, const vks_bind *b, VkImageLayout *layout, v
         VkImageView dv = dcmp_view(im, b->vtype);
         if (dv) { *layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; return dv; }
     }
-    if (b->count > 1 && (b->vtype == VK_IMAGE_VIEW_TYPE_CUBE || b->vtype == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) &&
-        im->vtype != VK_IMAGE_VIEW_TYPE_CUBE && im->vtype != VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
-        return VK_NULL_HANDLE;
     int cf = vkr_fmt_as_ct(v.set_format ? v.format : r.t.d.format, b->ct);
     if (cf >= 0 && !(im->aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) { v.set_format = 1; v.format = (uint16_t)cf; use = 1; }
     *layout = im->rest; *out_im = im; td_note(im);

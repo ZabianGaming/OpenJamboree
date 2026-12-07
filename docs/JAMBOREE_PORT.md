@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-07. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. Opt-in setup prepares Galleria textures and can use a compatible local pipeline history. Some Galleria materials still render black at turn one. Probes narrowed the Toad's black material to zero lighting terms. See bugs 36–54 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. Opt-in setup prepares Galleria textures and can use a compatible local pipeline history. The Galleria turn-one replay shows shading on the fountain Toad, Boo and the planter after the cube-view fix. See bugs 36–54 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -1030,6 +1030,21 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   stage at zero, and a zero mask read from the fragment storage buffer skipped that stage's loop.
   Compare the light-list index and mask, and the earlier lighting inputs, on the matching OpenGL
   draw to locate the first difference.
+- The matching OpenGL and Vulkan draws addressed the same first light-list word (5260) and
+  both saw zero masks. OpenGL still had nonzero values in both lighting accumulators before
+  the second loop. The directional contribution also differed at the sample, about 0.83
+  on OpenGL and zero on Vulkan. The base texture alpha and the red light colour both read 1.
+- Two ambient lighting inputs (bindings 9 and 11) were square, six-layer NVN textures
+  registered as 2D arrays. OpenGL sampled them as cubemaps. Vulkan had supplied 2D array
+  views to the cube samplers. Vulkan now creates compatible arrays with cube-view support
+  where the GPU supports the original format and usage, and binds matching cube views.
+- With the original material shader, Vulkan's selected HDR pixel gained colour on the same
+  Toad draw. The Galleria capture shows a shaded Toad, Boo and planter. Lighting still differs
+  from OpenGL in this capture, and first-run loading and the other boards still need coverage.
+- An NVIDIA validation replay reported cube-view mismatch errors on the previous runtime
+  and none on the candidate. Both runs reported the same shader-interface error. Validation
+  also reported a float-versus-integer texture-format mismatch on the candidate during board
+  entry. Its origin is still open.
 
 ### Bug 53: setup has no shader cache for a board's first visit (partially addressed)
 
@@ -1379,6 +1394,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-07 | Roll 'em Raceway, cube-view regression (RTX 4060 Ti, background) | The same Vulkan build resumed Raceway. The first-turn capture showed the karts, characters, course and HUD while Bowser took his turn. The replay exited normally. | First-turn smoke check passed |
+| 2026-12-07 | Rainbow Galleria, cube lighting views (RTX 4060 Ti, background) | Matched OpenGL and Vulkan draws by shader instructions and compared their lighting inputs. With regular shaders, the candidate restored shading on the fountain Toad, Boo and the planter at the turn-one prompt. | Black materials fixed on this replay. Lighting parity and first-run checks open (bug 52) |
 | 2026-12-06 | Rainbow Galleria, intermediate lighting probes (RTX 4060 Ti, background) | Three isolated replays captured the same turn-one pixel and exited normally. The base colour was present at the final calculation. Both lighting terms and both incoming accumulators read zero, and a zero mask skipped the second lighting loop. | Compare the light-list inputs on OpenGL (bug 52) |
 | 2026-12-06 | Rainbow Galleria, fragment sample probe (RTX 4060 Ti, background) | Three replays reached the dice prompt and exited normally. The neutral 3D lookup trial left the Toad black. Both probes returned a coloured base texture sample, and the unmarked probe showed the Toad in colour. | The ordinary material shader still needs investigation after the texture sample (bug 52) |
 | 2026-12-06 | Rainbow Galleria, Toad pixel trace (RTX 4060 Ti, background) | Three replays reached turn one and exited normally. An opaque draw wrote black at the selected point before post-processing. The draw bound a null view for a 3D texture whose registered source was 2D. | Exact draw identified, texture view behavior open (bug 52) |
@@ -1492,9 +1509,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
-- Prepare pipelines for a fresh install that has no local replay history. Compare the Toad
-  material's light-list index, mask and earlier lighting inputs against OpenGL, then trace
-  Boo and the planter.
+- Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
+  remaining shading differences with OpenGL, including the early directional contribution,
+  investigate the validation format mismatch, and check the Raceway crowd and materials on other boards.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.
@@ -1544,8 +1561,8 @@ tracks the rough percentage after each major iteration.
 Experimental Vulkan coverage includes a Roll 'em Raceway resume from a copied save. The first-turn HUD and later CPU
 dice roll were reached. Prewarming captured shaders cleared the first-turn black course on the paired replay
 (bug 40). The warm replay also verified the attachment-less drawing fix (bug 41).
-Rainbow Galleria also reached its first-turn dice menu on Vulkan. Its scenery appeared as live shader
-translation caught up (bug 52).
+Rainbow Galleria also reached its first-turn dice menu on Vulkan. The cube-view fix restored
+shading on the fountain Toad, Boo and the planter at that prompt (bug 52).
 
 Background Party Rules smoke tests on Switch 1 v1.1.0 with an isolated save. The first pass checked board entry,
 intro dialogue, the turn HUD, spaces and movement. Full parties and later board events remain open.
