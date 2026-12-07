@@ -30,10 +30,15 @@ KNOWN_BUILD_ID = {
     '5a7a58268e5f214883526141dbe4bf2ed2ccc691': '1.1.0',
 }
 SUPPORTED = '1.1.0'
+VULKAN_SHARED_SHADER_ARCHIVES = ('bq.nx.bea', 'flow~op.nx.bea', 'menu~menu00.nx.bea', 'menu~menu01.nx.bea')
 VULKAN_SHADER_PROFILES = {
-    'lumber-tumble': (
-        'bq.nx.bea', 'flow~op.nx.bea', 'menu~menu00.nx.bea', 'menu~menu01.nx.bea',
+    'lumber-tumble': VULKAN_SHARED_SHADER_ARCHIVES + (
         'mgm~mgm00.nx.bea', 'mgm~mgmet.nx.bea', 'mgm~mgm01.nx.bea', 'mg~mg0101.nx.bea',
+    ),
+    'raceway': VULKAN_SHARED_SHADER_ARCHIVES + (
+        'bd~bd00.nx.bea', 'bd~bd04.nx.bea', 'chara~pc07.nx.bea', 'chara~pc03.nx.bea',
+        'chara~npc003.nx.bea', 'chara~pc50.nx.bea', 'chara~pc58.nx.bea', 'chara~npc001.nx.bea',
+        'chara~npc053.nx.bea', 'chara~npc020.nx.bea',
     ),
 }
 

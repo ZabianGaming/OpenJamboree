@@ -177,7 +177,7 @@ likely to want:
 
 ## Developers
 
-For Vulkan development builds, setup can prepare a local Lumber Tumble shader cache.
+For Vulkan development builds, setup can prepare local shader caches for Lumber Tumble and Roll 'em Raceway.
 See the [experimental Vulkan setup instructions](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development).
 
 **From source.**

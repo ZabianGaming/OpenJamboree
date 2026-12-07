@@ -121,7 +121,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 | Open milestone | Verified so far | Still required |
 | --- | --- | --- |
 | Seven-board visual sweep | Raceway checkpoints and Galleria turn one have Vulkan replay evidence | Compare effects and playable turns across all seven boards with matching OpenGL captures |
-| First-run setup | Galleria and Raceway archive preparations improved entry. Lumber Tumble reached results from a fresh development setup profile, and a repeat repaired a damaged entry | Repeat clean setup and cache reset across supported routes with the normal install workflow |
+| First-run setup | Galleria and Raceway archive preparations improved entry. Development setup profiles reached Lumber Tumble results and Raceway turn five. The Raceway repeat cut entry misses from 43 to 12 | Repeat clean setup and cache reset across supported routes with the normal install workflow |
 | NVIDIA validation | No errors logged in Galleria entry, Raceway turn five, and Lumber Tumble through results on RTX 4060 Ti | Extend the suite to other representative routes, close reproducible errors, and verify normal play |
 
 #### Core renderer and playtest setup
@@ -228,6 +228,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-07 | ~35% (35/100) | Raceway turn five and Lumber Tumble through results logged zero validation errors on RTX 4060 Ti. Added a replay checker and matched 115 of 122 Lumber Tumble shader misses to local archives. | Extend validation coverage and retest Lumber Tumble with the additional archives prepared. |
 | 2026-12-07 | ~35% (35/100) | Preparing two local archives reduced Lumber Tumble's distinct shader misses from 122 to seven across the same scene landmarks. The full replay reached results with zero validation errors. | Verify normal first-run setup and broaden coverage beyond this local replay seed. |
 | 2026-12-07 | ~35% (35/100) | The opt-in Lumber Tumble profile built a fresh shader cache through the development setup path. Normal Vulkan play reached results without replay caches. | Broaden first-run setup coverage and verify it on a release package. |
+| 2026-12-07 | ~35% (35/100) | Added and tested Raceway's development setup profile. The expanded archive set reduced distinct entry misses from 43 to 12 and drew the item balloons in colour. | Verify the packaged setup path and widen first-run coverage. |
 
 ## 7. Setting up (Windows)
 

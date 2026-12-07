@@ -98,11 +98,13 @@ under the selected install and reuses valid translations on repeat runs. It curr
 shader records in selected archives. Other shaders can still be translated while playing. Normal release packages
 still need the Vulkan tooling before this can run there.
 
-On a development install, the Lumber Tumble shader profile selects the shared,
-menu, Minigame Bay and minigame archives together.
+On a development install, choose a shader profile to prepare the shared, menu and
+route archives together. Raceway includes the shared board and Yoshi shaders used
+in the turn-five check.
 
 ```powershell
 deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile lumber-tumble
+deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile raceway
 ```
 
 Add individual archives with `--prewarm-vulkan` if needed. Setup processes each

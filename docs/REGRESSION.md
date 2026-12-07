@@ -189,6 +189,8 @@ For the Lumber Tumble setup profile, start with an isolated development install 
 graphics caches. Run the standard setup script with the profile, then repeat with a duplicate
 archive flag and verify reuse. If testing textures as well, let setup build the pack. Resume
 Minigame Bay and verify gameplay and results without copying a previous replay cache.
+Repeat the fresh-cache check with the Raceway profile and the turn-five checkpoint.
+Inspect the board, CPU movement, and item balloons on that replay.
 
 To expand a scene's archive preparation, run `tools/nxshader/nxs_archive_coverage.py` on the same replay log. Compare
 before and after using the same start archive and `--until-romfs` landmark when validating
