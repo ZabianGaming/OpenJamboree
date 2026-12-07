@@ -154,7 +154,13 @@ For integer colour writes, validate the signed and unsigned output variants with
 including both whole-colour and component stores. Run Vulkan validation through Galleria
 entry and check that the output type matches the integer attachment. Inspect the pipeline
 history for the recorded fragment variant. Compare normal turn-one captures and record
-integer texture-read or shader-interface reports that remain.
+shader-interface reports that remain.
+
+For integer texture reads, check signed and unsigned fetch variants with SPIRV-Tools.
+Cover multiple fetches and reject bindings that also use filtered sampling. Run the Galleria
+turn-one route with the original shader cache and Vulkan validation. Verify that it selects the
+integer variants for the bound textures and compare the fountain scene to the previous build.
+Check that setup accepts the updated pipeline history and that prewarm reconstructs the variants.
 
 For checkpoint staging, use both newer Jamboree and legacy Recomp snapshots. Verify that
 the staged save hashes match their checkpoint, a relative dump setting is resolved from

@@ -168,6 +168,8 @@ Look beside the replay's driver cache for `pipelines-v1-*.tsv`. Setup installs i
 At startup Vulkan checks the GPU and dynamic graphics settings recorded in the header, then builds pipelines
 whose shaders are ready. The setup step works without a driver cache. Local pipeline history continues to
 be recorded separately. Older unversioned `pipelines.tsv` still works in an existing install.
+Fragment entries can include a recorded integer texel-fetch variant. The prewarm reconstructs the
+variant from the original cached shader and leaves the shader cache itself untouched.
 
 Use a local replay log to find additional archives worth preparing for a scene.
 

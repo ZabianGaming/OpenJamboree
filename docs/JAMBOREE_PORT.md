@@ -15,7 +15,7 @@ Last updated 2026-12-07. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results. F7 captures the source image. Opt-in shader preparation restored Raceway's turn-five item balloons. Archive-prepared shaders retained the Galleria lighting fix at turn one. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results. F7 captures the source image. Opt-in shader preparation restored Raceway's turn-five item balloons. Galleria retains the lighting fix and passes the integer-texture read check on NVIDIA. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -1050,15 +1050,19 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   Vulkan now selects an output-0 variant of the correct signed or unsigned type and
   preserves those bits. The matching diagnostics-enabled replay no longer reported the
   integer-attachment writer warning. The ordinary turn-one replay kept the cube lighting fix.
-- The format-read report comes from five fragment shaders that use the fetched channels
-  as integer flags or indices. The descriptor names in validation logs identify the reading
-  shader. An isolated cache trial changed those five fetches to integer and kept their
-  original register bits. Validation then named another fragment shader using the same
-  fetch pattern. The production shader cache still needs format-aware fetch variants.
+- Six fragment shaders use unfiltered texel fetches to read integer flags or indices from
+  colour textures. Vulkan now selects an integer variant for scalar fetch-only samplers
+  when their bound texture is integer. It keeps the original register bits for later shader
+  operations and preserves the regular shader for floating-point textures. The variant is
+  selected during replay and can be reconstructed from pipeline history. A Galleria validation
+  replay selected all six variants from the original shader cache and reported no sampled-image
+  format mismatch. Signed, unsigned and multiple-fetch variants also passed SPIRV-Tools checks.
 - The two shader-interface reports came from separate prewarmed pipeline pairs whose
   fragments consume location 3 while their vertices export only locations 1 and 2. The
   reads from location 3 feed a third texture under a constant-buffer condition. Verify
   how the game supplies those coordinates before substituting a value.
+  Both builds also reported six multisample-state messages near startup with the same validation
+  layer. Those reports precede board entry.
 
 ### Bug 53: setup has no shader cache for a board's first visit (partially addressed)
 
@@ -1429,7 +1433,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | --- | --- | --- | --- |
 | 2026-12-07 | Minigame Bay, Lumber Tumble (RTX 4060 Ti, background) | The first run reached the Free Play picker. An extended replay played Lumber Tumble with the course and characters visible and returned to the Free Play results menu. | Gameplay and results verified |
 | 2026-12-07 | Roll 'em Raceway, turns 1, 5 and 10 (RTX 4060 Ti, background) | Three separate checkpoints reached gameplay. Turn five showed black item balloons with the original replay cache. Preparing two archives restored Yoshi and the balloons on repeat and reduced the first 20 seconds of entry misses from 17 to zero. | Later turns verified and archive preparation reproduced (bug 55) |
-| 2026-12-07 | Rainbow Galleria, integer output and archive-only cache (RTX 4060 Ti, background) | Validation stopped reporting the integer-attachment writer mismatch. Ordinary and archive-only replays kept the cube-view fix visible at the turn-one dice prompt. The archive-only run logged 10 distinct entry shader misses. | Writer fixed. Integer fetch, stage-interface and first-run gaps open (bugs 52–53) |
+| 2026-12-07 | Rainbow Galleria, integer texture reads (RTX 4060 Ti, background) | The runtime selected all six integer-fetch variants from the original shader cache and the validation replay logged no sampled-image format mismatch. A normal replay rebuilt all six from a setup-installed pipeline history and reached the turn-one dice prompt with the fountain characters and planter shaded. | Texture-read check passed. Two stage-interface reports remained (bug 52) |
+| 2026-12-07 | Rainbow Galleria, integer output and archive-only cache (RTX 4060 Ti, background) | Validation stopped reporting the integer-attachment writer mismatch. Ordinary and archive-only replays kept the cube-view fix visible at the turn-one dice prompt. The archive-only run logged 10 distinct entry shader misses. | Writer fixed. Integer fetch, stage-interface and first-run gaps open in this run (bugs 52–53) |
 | 2026-12-07 | Roll 'em Raceway, cube-view regression (RTX 4060 Ti, background) | The same Vulkan build resumed Raceway. The first-turn capture showed the karts, characters, course and HUD while Bowser took his turn. The replay exited normally. | First-turn smoke check passed |
 | 2026-12-07 | Rainbow Galleria, cube lighting views (RTX 4060 Ti, background) | Matched OpenGL and Vulkan draws by shader instructions and compared their lighting inputs. With regular shaders, the candidate restored shading on the fountain Toad, Boo and the planter at the turn-one prompt. | Black materials fixed on this replay. Lighting parity and first-run checks open (bug 52) |
 | 2026-12-06 | Rainbow Galleria, intermediate lighting probes (RTX 4060 Ti, background) | Three isolated replays captured the same turn-one pixel and exited normally. The base colour was present at the final calculation. Both lighting terms and both incoming accumulators read zero, and a zero mask skipped the second lighting loop. | Compare the light-list inputs on OpenGL (bug 52) |
@@ -1547,7 +1552,7 @@ tracks the rough percentage after each major iteration.
 
 - Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
   remaining shading differences with OpenGL, including the early directional contribution,
-  add format-aware integer fetches, verify the two missing stage inputs, and continue board coverage.
+  verify the two missing stage inputs, and continue board coverage.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.

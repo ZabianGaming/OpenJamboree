@@ -21,7 +21,7 @@ typedef struct {
     uint16_t c0_off, samp_off; // byte offsets of reflected pointers or handles inside a uniform buffer
     // the image the shader declares (SPIR-V OpTypeImage): view type, sampled type, depth comparison, multisample
     VkImageViewType vtype; uint8_t ct, depth, ms, dim;
-    uint8_t dref, plain;   // the shader samples it with a depth comparison (OpImage*Dref*), and without one
+    uint8_t dref, plain, fetch;   // sampling with or without depth comparison, and unfiltered texel fetches
 } vks_bind;
 
 typedef struct vks_shader {
@@ -40,8 +40,10 @@ typedef struct vks_shader {
     uint64_t uses;
     uint32_t *words; size_t nwords;                         // the module as created (vertex shaders: the source of their input variants)
     struct vks_shader *base;                                // a variant's shader; NULL for one from the cache
-    struct { uint64_t key; struct vks_shader *s; } var[8]; int nvar;
+    struct { uint64_t key; struct vks_shader *s; uint8_t fetch; } var[8]; int nvar;
     uint8_t dual, alpha, fs_flags;                          // fragment variant features, also recorded in pipeline history
+    uint64_t fetch_types;                                  // two bits per binding, zero for an unchanged sampled type
+    uint32_t fetch_mask;                                   // float sampled bindings eligible for integer retyping
     uint32_t vin_mask; uint8_t vin_ct[32];                  // a vertex input variant: what made it (the pipeline manifest names variants by these)
     uint8_t ds_reuse;                                       // vk_replay.c set_reusable: 0 not looked at yet, 1 its set may serve the next draw, 2 never
 } vks_shader;
@@ -69,6 +71,7 @@ const vks_shader *vksh_vin_variant(const vks_shader *vs, uint32_t mask, const ui
 // The base shader when no variant can be made (logged once).
 enum { VKSH_FS_DUAL = 1, VKSH_FS_ALPHA = 2, VKSH_FS_UINT0 = 4, VKSH_FS_INT0 = 8 };
 const vks_shader *vksh_fs_variant(const vks_shader *fs, int flags);
+const vks_shader *vksh_fetch_variant(const vks_shader *fs, uint64_t types);
 const vks_shader *vksh_id_variant(const vks_shader *fs);
 uint32_t *vkspv_dual_source(const uint32_t *words, size_t nwords, size_t *out_n);   // the edits themselves (tests): new words, or NULL
 uint32_t *vkspv_alpha_test(const uint32_t *words, size_t nwords, size_t *out_n);
@@ -77,7 +80,7 @@ uint32_t *vkspv_retype_inputs(const uint32_t *words, size_t nwords, uint32_t mas
 
 // SPIR-V helpers (vk_shader.c): descriptor set decorations moved to set; per binding the declared image type. Exposed for the tests
 int vkspv_set_descriptor_set(uint32_t *words, size_t nwords, uint32_t set);   // decorations changed, or -1 when the module is malformed
-typedef struct { uint32_t binding; uint8_t found, dim, arrayed, ms, depth, ct, is_image, dref, plain; } vkspv_img;   // dref / plain: sampled with / without a depth comparison
+typedef struct { uint32_t binding; uint8_t found, dim, arrayed, ms, depth, ct, is_image, dref, plain, fetch; } vkspv_img;
 int vkspv_image_of(const uint32_t *words, size_t nwords, uint32_t binding, vkspv_img *out);   // 0 when the binding exists
 // gl_PerVertex's CullDistance member removed when the clip and cull arrays exceed limit and nothing reads or writes it: the new word count (*words replaced),
 // nwords when nothing needed changing, 0 when it could not be done

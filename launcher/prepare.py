@@ -267,7 +267,7 @@ def install_pipeline_seed(source, games):
     if not separator or not match:
         raise ValueError('select a versioned pipeline history recorded by this renderer')
     key_length = int(match[1]) * 2
-    desc = re.compile(rb'[0-9a-f]{16}(?:/v[0-9a-f]{1,8}:[012]{0,32})?(?:/f[0-9]{1,3})?')
+    desc = re.compile(rb'[0-9a-f]{16}(?:/v[0-9a-f]{1,8}:[012]{0,32})?(?:/f[0-9]{1,3})?(?:/t[1-9a-f][0-9a-f]{0,15})?')
     count = 0
     for line in records.split(b'\n'):
         record = line.removesuffix(b'\r')

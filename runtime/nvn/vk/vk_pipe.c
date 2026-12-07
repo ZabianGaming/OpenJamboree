@@ -522,6 +522,7 @@ static int sh_desc(const vks_shader *s, char *o, size_t n) {
     int k = snprintf(o, n, "%s", s->key);
     if (s->vin_mask) { k += snprintf(o + k, n - k, "/v%x:", s->vin_mask); for (int l = 0; l < 32; l++) if (s->vin_mask >> l & 1) k += snprintf(o + k, n - k, "%u", s->vin_ct[l]); }
     if (s->fs_flags) k += snprintf(o + k, n - k, "/f%u", s->fs_flags);
+    if (s->fetch_types) k += snprintf(o + k, n - k, "/t%llx", (unsigned long long)s->fetch_types);
     return k;
 }
 static void manifest_add(const char *line) {   // appended and flushed at once: a run that is killed keeps what it listed
@@ -651,6 +652,16 @@ static const vks_shader *pw_shader(const char *d, int *missing) {   // "-" → N
     }
     const char *f = strstr(d, "/f");
     if (f) s = vksh_fs_variant(s, atoi(f + 2));
+    const char *t = strstr(d, "/t");
+    if (t) {
+        char *end;
+        size_t len = strlen(t + 2);
+        uint64_t types = strtoull(t + 2, &end, 16);
+        if (!types || len > 16 || *end) { *missing = 1; return NULL; }
+        const vks_shader *variant = vksh_fetch_variant(s, types);
+        if (variant == s) { *missing = 1; return NULL; }
+        s = variant;
+    }
     return s;
 }
 static unsigned __stdcall pw_main(void *a) {

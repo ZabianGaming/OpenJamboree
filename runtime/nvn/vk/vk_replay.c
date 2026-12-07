@@ -984,11 +984,31 @@ static VkDescriptorSet write_set(const vks_shader *sh, int st, int *swrites) {
     }
     VkDescriptorSet r = write_set_(sh, st, swrites); PH1(PH_WSET); return r;
 }
+static uint64_t sampled_handle(int st, const vks_bind *b, uint32_t offset) {
+    return b->kind == VKB_TEX_UBO ? ubo_handle(st, b->reg, b->c0_off + offset) : tex_slot_h(st, (unsigned)b->reg);
+}
+
+static const vks_shader *fragment_fetch_types(const vks_shader *fs) {
+    if (!fs || !fs->fetch_mask) return fs;
+    uint64_t types = 0;
+    for (int i = 0; i < fs->nb; i++) {
+        const vks_bind *b = &fs->b[i];
+        if (!b->fetch) continue;
+        int id = (int)(sampled_handle(VKS_FS, b, 0) & 0xfffff);
+        vkt_reg r;
+        if (!id || !vkt_reg_copy(id, &r) || r.gone || r.t.d.target == NVN_TEXTURE_TARGET_BUFFER) continue;
+        int format = r.has_view && r.v.set_format ? r.v.format : r.t.d.format;
+        int ct = fmt_int_kind(vkf_view_format(r.t.d.format, format));
+        types |= (uint64_t)ct << (2 * b->binding);
+    }
+    return vksh_fetch_variant(fs, types);
+}
+
 static void sampled_descriptor(const vks_shader *sh, const vks_bind *b, int st, uint32_t offset,
                                int note, VkDescriptorImageInfo *o) {
     *o = (VkDescriptorImageInfo){R0.samp, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     if (b->kind == VKB_TEX || b->kind == VKB_TEX_UBO) {
-        uint64_t h = b->kind == VKB_TEX_UBO ? ubo_handle(st, b->reg, b->c0_off + offset) : tex_slot_h(st, (unsigned)b->reg);
+        uint64_t h = sampled_handle(st, b, offset);
         int tid = (int)(h & 0xfffff), sid = bound_sampler(st, b, h);
         vkt_image *im;
         o->imageView = tex_view_m(tid, b, &o->imageLayout, &im);
@@ -1348,6 +1368,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     }
     if (sh[1] && !colour0_kind && S->color.alpha_func && S->color.alpha_func != NVN_ALPHA_FUNC_ALWAYS && (sh[1]->out_mask & 1)) fsv |= VKSH_FS_ALPHA;
     if (fsv) { sh[1] = vksh_fs_variant(sh[1], fsv); atest = sh[1]->alpha; }
+    sh[1] = fragment_fetch_types(sh[1]);
     if (g_id_on && sh[1]) sh[1] = vksh_id_variant(sh[1]);
     // pipeline: what is not dynamic here
     vkp_gkey k; memset(&k, 0, sizeof k);

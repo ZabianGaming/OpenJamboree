@@ -272,7 +272,12 @@ int vkspv_image_of(const uint32_t *w, size_t n, uint32_t binding, vkspv_img *o) 
             if (wc >= 4) {
                 int dref = op == 89 || op == 90 || op == 91 || op == 92 || op == 97 || op == 307 || op == 308 || op == 311 || op == 312 || op == 316;
                 int plain = op == 87 || op == 88 || op == 93 || op == 94 || op == 96 || op == 305 || op == 306 || op == 309 || op == 310 || op == 315;
-                if (dref || plain) for (int k = 1; k < nid; k++) if (w[i + 3] == ids[k]) { if (dref) o->dref = 1; else o->plain = 1; }
+                if (dref || plain || op == 95 /* OpImageFetch */)
+                    for (int k = 1; k < nid; k++) if (w[i + 3] == ids[k]) {
+                        if (dref) o->dref = 1;
+                        else if (plain) o->plain = 1;
+                        else o->fetch = 1;
+                    }
             }
             i += wc;
         }
@@ -643,11 +648,210 @@ uint32_t *vkspv_alpha_test(const uint32_t *w, size_t n, size_t *out_n) {
     free(ty.w); free(dec.w);
     *out_n = o.n; return o.w;
 }
+
+enum { OP_IMAGE_FETCH = 95, OP_IMAGE = 100 };
+enum { FETCH_VAR = 1, FETCH_SAMPLED, FETCH_IMAGE };
+
+// Only a scalar combined sampler used exclusively by load -> image -> fetch is safe to retype.
+static uint32_t *retype_fetch(const uint32_t *w, size_t n, uint32_t binding, int ct, size_t *out_n) {
+    if (!spv_ok(w, n) || (ct != VKS_CT_UINT && ct != VKS_CT_INT)) return NULL;
+    uint32_t bound = w[3], var = 0, ptr = 0, sampled = 0, image = 0, flt = 0, integer = 0;
+    uint32_t ivec = 0, iimage = 0, isampled = 0, iptr = 0;
+    size_t first_fn = 0, vd = 0, id = 0;
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        uint32_t wc = x[0] >> 16, op = x[0] & 0xffff;
+        if (!wc || wc > n - i) return NULL;
+        if (op == OP_DECORATE && wc == 4 && x[2] == DEC_BINDING && x[3] == binding) var = x[1];
+        if (op == OP_TYPE_FLOAT && wc == 3 && x[2] == 32) flt = x[1];
+        if (op == OP_TYPE_INT && wc == 4 && x[2] == 32 && x[3] == (uint32_t)(ct == VKS_CT_INT)) integer = x[1];
+        if (op == OP_VARIABLE && wc == 4 && var && x[2] == var && x[3] == 0) { vd = i; ptr = x[1]; }
+        if (op == OP_FUNCTION && !first_fn) first_fn = i;
+    }
+    if (!var || var >= bound || !vd || !flt || !first_fn || vd >= first_fn) return NULL;
+    for (size_t i = 5; i < vd; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        uint32_t wc = x[0] >> 16, op = x[0] & 0xffff;
+        if (op == OP_TYPE_POINTER && wc == 4 && x[1] == ptr && x[2] == 0) sampled = x[3];
+    }
+    if (!sampled) return NULL;
+    for (size_t i = 5; i < vd; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        if (x[0] == (3u << 16 | OP_TYPE_SAMPLED_IMAGE) && x[1] == sampled) image = x[2];
+    }
+    if (!image) return NULL;
+    for (size_t i = 5; i < first_fn; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        if (x[0] == (9u << 16 | OP_TYPE_IMAGE) && x[1] == image &&
+            x[2] == flt && !x[4] && x[7] == 1) id = i; // Float, non-depth, sampled image
+        if (integer && x[0] == (4u << 16 | OP_TYPE_VECTOR) && x[2] == integer && x[3] == 4) ivec = x[1];
+    }
+    if (!id) return NULL;
+    // Type declarations precede the instructions that use them. Reuse identical types where present.
+    for (size_t i = 5; integer && i < first_fn; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        if (x[0] == w[id] && x[2] == integer && !memcmp(x + 3, w + id + 3, 6 * 4)) iimage = x[1];
+        if (iimage && x[0] == (3u << 16 | OP_TYPE_SAMPLED_IMAGE) && x[2] == iimage) isampled = x[1];
+        if (isampled && x[0] == (4u << 16 | OP_TYPE_POINTER) && !x[2] && x[3] == isampled) iptr = x[1];
+    }
+    uint8_t *flow = calloc(bound, 1);
+    if (!flow) return NULL;
+    flow[var] = FETCH_VAR;
+    for (size_t i = first_fn; i < n; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        uint32_t wc = x[0] >> 16, op = x[0] & 0xffff;
+        if (wc < 4 || x[3] >= bound) continue;
+        int read = flow[x[3]];
+        if ((read == FETCH_VAR && op == OP_LOAD && x[1] == sampled) ||
+            (read == FETCH_SAMPLED && op == OP_IMAGE && wc == 4 && x[1] == image)) {
+            if (!x[2] || x[2] >= bound) goto unsupported;
+            flow[x[2]] = read == FETCH_VAR ? FETCH_SAMPLED : FETCH_IMAGE;
+        }
+    }
+    int fetches = 0;
+    for (size_t i = first_fn; i < n; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        uint32_t wc = x[0] >> 16, op = x[0] & 0xffff;
+        int read = wc >= 4 && x[3] < bound ? flow[x[3]] : 0;
+        int load = read == FETCH_VAR && op == OP_LOAD && wc >= 4 && x[1] == sampled;
+        int unwrap = read == FETCH_SAMPLED && op == OP_IMAGE && wc == 4 && x[1] == image;
+        int fetch = read == FETCH_IMAGE && op == OP_IMAGE_FETCH && wc >= 5;
+        // Reject other uses of the opaque values. A literal that aliases an ID can also
+        // conservatively rule a shader out, but never admit an unsupported use.
+        for (uint32_t j = 1; j < wc; j++)
+            if (x[j] < bound && flow[x[j]] && !(j == 3 && (load || unwrap || fetch)) &&
+                !(j == 2 && (load || unwrap))) goto unsupported;
+        if (fetch) {
+            int vec4 = 0;
+            for (size_t d = 5; d < first_fn; d += w[d] >> 16)
+                if (w[d] == (4u << 16 | OP_TYPE_VECTOR) && w[d + 1] == x[1] && w[d + 2] == flt && w[d + 3] == 4) { vec4 = 1; break; }
+            if (!vec4) goto unsupported;
+            fetches++;
+        }
+    }
+    if (!fetches) goto unsupported;
+
+    wbuf out = {0};
+    uint32_t next = bound;
+    wput(&out, w, 5);
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        const uint32_t *x = w + i;
+        uint32_t wc = x[0] >> 16, op = x[0] & 0xffff;
+        if (i == vd) continue;
+        if (i == first_fn) {
+            if (!integer) {
+                integer = next++;
+                uint32_t decl[] = {4u << 16 | OP_TYPE_INT, integer, 32, ct == VKS_CT_INT};
+                wput(&out, decl, 4);
+            }
+            if (!ivec) {
+                ivec = next++;
+                uint32_t decl[] = {4u << 16 | OP_TYPE_VECTOR, ivec, integer, 4};
+                wput(&out, decl, 4);
+            }
+            if (!iimage) {
+                iimage = next++;
+                uint32_t decl[9];
+                memcpy(decl, w + id, sizeof decl);
+                decl[1] = iimage; decl[2] = integer;
+                wput(&out, decl, 9);
+            }
+            if (!isampled) {
+                isampled = next++;
+                uint32_t decl[] = {3u << 16 | OP_TYPE_SAMPLED_IMAGE, isampled, iimage};
+                wput(&out, decl, 3);
+            }
+            if (!iptr) {
+                iptr = next++;
+                uint32_t decl[] = {4u << 16 | OP_TYPE_POINTER, iptr, 0, isampled};
+                wput(&out, decl, 4);
+            }
+            uint32_t decl[] = {4u << 16 | OP_VARIABLE, iptr, var, 0};
+            wput(&out, decl, 4);
+        }
+        int read = i >= first_fn && wc >= 4 && x[3] < bound ? flow[x[3]] : 0;
+        size_t start = out.n;
+        wput(&out, x, wc);
+        if (read == FETCH_VAR && op == OP_LOAD) out.w[start + 1] = isampled;
+        if (read == FETCH_SAMPLED && op == OP_IMAGE) out.w[start + 1] = iimage;
+        if (read == FETCH_IMAGE && op == OP_IMAGE_FETCH) {
+            uint32_t bits = next++;
+            out.w[start + 1] = ivec;
+            out.w[start + 2] = bits;
+            uint32_t cast[] = {4u << 16 | OP_BITCAST, x[1], x[2], bits};
+            wput(&out, cast, 4);
+        }
+    }
+    out.w[3] = next;
+    *out_n = out.n;
+    free(flow);
+    return out.w;
+unsupported:
+    free(flow);
+    return NULL;
+}
+
+static const vks_shader *fetch_variant_l(const vks_shader *source, uint64_t types) {
+    vks_shader *fs = (vks_shader *)source;
+    for (int i = 0; i < fs->nvar; i++) if (fs->var[i].fetch && fs->var[i].key == types) return fs->var[i].s;
+    if (fs->nvar == 8 || fs->stage != VKS_FS || !fs->words || fs->fetch_types) return fs;
+    uint32_t *words = NULL;
+    size_t n = fs->nwords;
+    for (uint32_t b = 0; b < 32; b++) {
+        int ct = (types >> (2 * b)) & 3;
+        if (!ct) continue;
+        size_t nn;
+        uint32_t *next = (fs->fetch_mask >> b & 1) ?
+            retype_fetch(words ? words : fs->words, n, b, ct, &nn) : NULL;
+        free(words);
+        words = next;
+        if (!words) break;
+        n = nn;
+    }
+    VkShaderModule mod = VK_NULL_HANDLE;
+    VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, n * 4, words};
+    vks_shader *s = fs;
+    if (words && vk_module(&mci, &mod, fs->key, "integer texture fetch") == VK_SUCCESS) {
+        size_t bindings = fs->nb * sizeof(*fs->b);
+        s = malloc(sizeof(*s) + bindings);
+        *s = *fs;
+        s->b = (vks_bind *)(s + 1);
+        memcpy(s->b, fs->b, bindings);
+        for (int i = 0; i < s->nb; i++) {
+            vks_bind *b = &s->b[i];
+            if (b->binding >= 32) continue;
+            int ct = (types >> (2 * b->binding)) & 3;
+            if (ct) b->ct = (uint8_t)ct;
+        }
+        s->mod = mod; s->words = words; s->nwords = n;
+        s->base = fs; s->nvar = 0; s->fetch_types = types;
+        s->ds_reuse = 0;
+        static int logged;
+        if (logged++ < 16) VKLOG("fragment shader %s: integer texture fetch variant %#llx", fs->key, (unsigned long long)types);
+    } else {
+        free(words);
+        static int logged;
+        if (logged++ < 8) VKRED("shader %s: could not retype integer texture fetches", fs->key);
+    }
+    fs->var[fs->nvar].key = types;
+    fs->var[fs->nvar].fetch = 1;
+    fs->var[fs->nvar++].s = s;
+    return s;
+}
+
+const vks_shader *vksh_fetch_variant(const vks_shader *fs, uint64_t types) {
+    if (!types) return fs;
+    AcquireSRWLockExclusive(&g_shl);
+    const vks_shader *r = fetch_variant_l(fs, types);
+    ReleaseSRWLockExclusive(&g_shl);
+    return r;
+}
+
 static const vks_shader *fs_variant_l(const vks_shader *fs_, int flags) {
     vks_shader *fs = (vks_shader *)fs_;
     if (!flags || !fs->words || fs->stage != VKS_FS) return fs;
     uint64_t key = 0x100u | (unsigned)flags;
-    for (int i = 0; i < fs->nvar; i++) if (fs->var[i].key == key) return fs->var[i].s;
+    for (int i = 0; i < fs->nvar; i++) if (!fs->var[i].fetch && fs->var[i].key == key) return fs->var[i].s;
     if (fs->nvar == 8) return fs;
     size_t n = fs->nwords, nn = 0; uint32_t *w = NULL; int dual = 0, alpha = 0;
     if (flags & VKSH_FS_DUAL) {
@@ -828,7 +1032,14 @@ vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, cons
             b->samp_off = (uint16_t)vj_int(vj_get(sm, "off"), 0); }
         else if (b->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) { b->samp_kind = VKB_SAMP_TEX; b->samp_reg = b->reg; }
         vkspv_img im; b->vtype = VK_IMAGE_VIEW_TYPE_2D;
-        if (!vkspv_image_of(w, nw, b->binding, &im) && im.is_image) { b->dim = im.dim; b->vtype = view_type(im.dim, im.arrayed); b->ct = im.ct; b->depth = im.depth; b->ms = im.ms; b->dref = im.dref; b->plain = im.plain; }
+        if (!vkspv_image_of(w, nw, b->binding, &im) && im.is_image) {
+            b->dim = im.dim; b->vtype = view_type(im.dim, im.arrayed); b->ct = im.ct; b->depth = im.depth;
+            b->ms = im.ms; b->dref = im.dref; b->plain = im.plain;
+            b->fetch = s->stage == VKS_FS && im.fetch && !im.depth && !im.ct && !im.dref && !im.plain &&
+                b->binding < 32 && b->count == 1 && b->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER &&
+                (b->kind == VKB_TEX || b->kind == VKB_TEX_UBO);
+            if (b->fetch) s->fetch_mask |= 1u << b->binding;
+        }
         lb[i] = (VkDescriptorSetLayoutBinding){b->binding, b->type, b->count, (VkShaderStageFlags)vksh_stage_bit(s), NULL};
     }
     // interface
