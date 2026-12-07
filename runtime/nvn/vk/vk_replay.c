@@ -38,7 +38,9 @@ void vkpc_note_created(int n);
 enum { SUPPORT_SIZE = 1408, ZERO_SIZE = 65536, NTEX = 256, MAXB = 192, NQ = 4096 };
 
 static vkr_stats_t g_st;
-static uint64_t g_pd_frame, g_pd_last; static int g_pd;   // NXRT_VK_PASSDUMP=<present>[-<present>]: the frames after those presents, pass by pass and draw by draw, in the log
+// NXRT_VK_PASSDUMP=<present>[-<present>]: trace the frames after those presents.
+static uint64_t g_pd_frame, g_pd_last; static int g_pd;
+static unsigned g_pd_draw;
 #define PD(...) do { if (g_pd) nxrt_logf("[pd] " __VA_ARGS__); } while (0)
 static vkt_image *g_td[1024]; static int g_ntd, g_td_on; static uint64_t g_td_frame;   // NXRT_VK_TEXDUMP=<present>: the images that frame drew into or wrote, as PNG at the next present
 static int g_no_tex, g_raw_on; static void td_note(vkt_image *im) { if (!g_td_on || !im || g_no_tex) return; for (int i = 0; i < g_ntd; i++) if (g_td[i] == im) return; if (g_ntd < 1024) g_td[g_ntd++] = im; }
@@ -865,6 +867,7 @@ static VkDescriptorSet write_set(const vks_shader *sh, int st, int *swrites) {
     uint64_t seq = vks_take_seq(); LONG regen = g_vkt_reg_gen; uint32_t pgen = vkm_pool_gen(), binst = sh->drv_read[0] && st != 5 ? g_draw_binst : 0;
     if (on && st >= 0 && st < 6 && g_vk.has.checkpoints < 2 && !g_dl_on && set_reusable(sh)) {
         if (g_lset[st].ds && g_lset[st].sh == sh && g_lset[st].rs == S && g_lset[st].ver == g_bver[st] && g_lset[st].seq == seq && g_lset[st].regen == regen && g_lset[st].pgen == pgen && g_lset[st].binst == binst) {
+            PD("descriptor set st%d shader=%s set=%p reused", st, sh->key, (void *)g_lset[st].ds);
             g_n_set_reused++; PH1(PH_WSET); return g_lset[st].ds; }
         VkDescriptorSet r = write_set_(sh, st, swrites);
         g_lset[st].sh = sh; g_lset[st].rs = S; g_lset[st].ver = g_bver[st]; g_lset[st].seq = seq; g_lset[st].regen = regen; g_lset[st].pgen = pgen; g_lset[st].binst = binst; g_lset[st].ds = r;
@@ -875,6 +878,7 @@ static VkDescriptorSet write_set(const vks_shader *sh, int st, int *swrites) {
 static VkDescriptorSet write_set_(const vks_shader *sh, int st, int *swrites) {
     PH0(); VkDescriptorSet ds = dset_alloc(sh->dsl); PH1(PH_WS_ALLOC);
     if (!ds) return VK_NULL_HANDLE;
+    PD("descriptor set st%d shader=%s set=%p written", st, sh->key, (void *)ds);
     int note = st == 0 && (g_vk.has.checkpoints >= 2 || dl_find(sh->key) >= 0);   // the draw log notes only the shaders it watches
     if (note) { g_vsnote_n = 0; g_vsnote[0] = 0; }
     g_cur_sh = sh;
@@ -885,7 +889,9 @@ static VkDescriptorSet write_set_(const vks_shader *sh, int st, int *swrites) {
         const vks_bind *b = &sh->b[i];
         VkWriteDescriptorSet *x = &w[nw];
         *x = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, ds, b->binding, 0, 1, b->type, NULL, NULL, NULL};
-        if (b->count != 1) { RED_ONCE(43, "shader %s: an array binding (%u elements) is not replayed: left unwritten", sh->key, b->count); continue; }
+        if (b->count != 1) {
+            PD("  bind st%d b%u array count=%u unwritten", st, b->binding, b->count);
+            RED_ONCE(43, "shader %s: an array binding (%u elements) is not replayed: left unwritten", sh->key, b->count); continue; }
         uint64_t phb_ = ph_on() ? PH_T() : 0; int phk_ = b->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ? PH_WS_UBO : b->type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ? PH_WS_SBUF : PH_WS_TEX;
         switch (b->type) {
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: {
@@ -968,6 +974,9 @@ static VkDescriptorSet write_set_(const vks_shader *sh, int st, int *swrites) {
                               why, tid, im ? (unsigned long long)im->serial : 0ull, im ? im->fi->name : "(depth view)", im ? im->w : 0, im ? im->h : 0, sid, nocmp ? " (bound without comparison)" : ""); }
                 }
             }
+            PD("  bind st%d b%u sampled view=%s sampler=%s", st, b->binding,
+               o->imageView ? "bound" : "null",
+               b->type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ? "separate" : o->sampler == R0.samp ? "default" : "bound");
             x->pImageInfo = o; break; }
         case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: {
             VkDescriptorImageInfo *o = &ii[nw]; *o = (VkDescriptorImageInfo){VK_NULL_HANDLE, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_GENERAL};
@@ -1104,9 +1113,23 @@ static vkf_row *fl_draw(const p_draw *dw, const p_draw_idx *di) {
     else { r->a[0] = (uint32_t)di->count; r->a[1] = (uint32_t)di->instances; r->a[3] = (uint32_t)di->base_vertex; r->a[4] = (uint32_t)di->base_instance; }
     return r;
 }
+// List the keys registered for a program even when one never becomes a usable Vulkan shader.
+static void pd_program(const prog_t *p, int stage) {
+    if (!p) return;
+    for (unsigned i = 0; i < p->nstage && i < sizeof p->sd / sizeof p->sd[0]; ++i) {
+        uint8_t k[8];
+        if (prog_key(p, i, k))
+            PD("  unresolved st%d program %llu slot%u registered key=%02x%02x%02x%02x%02x%02x%02x%02x",
+               stage, (unsigned long long)p->serial, i, k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]);
+    }
+}
 static void draw(const p_draw *dw, const p_draw_idx *di) {
+    if (g_pd) PD("draw attempt %u", ++g_pd_draw);
     vkf_row *fr = fl_draw(dw, di);
-    if (S->render_skip) { g_st.draws_skipped++; if (fr) fr->flags |= FL_RC_SKIP; return; }
+    if (S->render_skip) {
+        PD("draw skipped: conditional rendering");
+        g_st.draws_skipped++; if (fr) fr->flags |= FL_RC_SKIP; return;
+    }
     int prim = dw ? dw->prim : di->prim, expand;
     int mesh = dw && prim == DM_PRIM_MESH_TASKS;
     if (mesh && vkc_int("no_mesh", 0)) return;
@@ -1127,9 +1150,18 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     if (mesh) {   // a mesh program has no vertex or geometry stage, and a task shader only if it is the same program's: what an earlier program left in those places goes
         sh[0] = sh[2] = NULL;
         if (sh[3] && (sh[3]->mesh != 1 || S->bst[3] != S->bst[4])) sh[3] = NULL;
-        if (!sh[4] || sh[4]->mesh != 2) { g_st.skip_no_shader++; g_st.draws_skipped++; return; }
+        if (!sh[4] || sh[4]->mesh != 2) {
+            PD("draw skipped: no usable mesh shader");
+            if (g_pd) pd_program(S->bst[4], 4);
+            g_st.skip_no_shader++; g_st.draws_skipped++; return;
+        }
     } else if (sh[4] && sh[4]->mesh) sh[3] = sh[4] = NULL;
-    if (!mesh && (!sh[0] || (S->bst[1] && !sh[1] && !S->rast_discard))) { g_st.skip_no_shader++; g_st.draws_skipped++; return; }
+    if (!mesh && (!sh[0] || (S->bst[1] && !sh[1] && !S->rast_discard))) {
+        PD("draw skipped: no usable shader, vs=%s fs=%s", sh[0] ? sh[0]->key : "-", sh[1] ? sh[1]->key : "-");
+        if (g_pd && !sh[0]) pd_program(S->bst[0], 0);
+        if (g_pd && !sh[1] && !S->rast_discard) pd_program(S->bst[1], 1);
+        g_st.skip_no_shader++; g_st.draws_skipped++; return;
+    }
     if (!mesh) sh[0] = vin_shader(sh[0]);
     if (S->rast_discard) sh[1] = NULL;
     // the render pass, its scissor and viewport (nvn_mtl.m draw_: viewport flipped for the lower-left origin there; Vulkan's y axis runs the other way)
@@ -1208,7 +1240,10 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     if (!mesh) set_vertex_input(cb, sh[0], &k, &used, &use_zero);
     VkPipelineLayout layout;
     VkPipeline pipe = vkp_graphics(&k, &layout);
-    if (!pipe) { g_st.skip_no_pipeline++; g_st.draws_skipped++; return; }
+    if (!pipe) {
+        PD("draw skipped: no usable pipeline");
+        g_st.skip_no_pipeline++; g_st.draws_skipped++; return;
+    }
     if (pipe != g_last_pipe) { vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); g_last_pipe = pipe;
         // a pipeline without some of the draws' dynamic states (vk_pipe.c: no blend state without colour targets, no topology, restart or vertex input in a mesh pipeline)
         // applies its static values: what g_ds holds for those no longer counts
@@ -2091,7 +2126,10 @@ void vkr_frame(uint64_t frame) {
     if (g_td_on && getenv("NXRT_VK_DUMP_RAW")) { g_raw_on = 1; g_td_frame = 0; }
     g_td_on = g_td_frame && frame == g_td_frame;
     g_id_on = g_id_mode && g_td_frame && frame == g_td_frame + 1;
-    if (g_pd) PD("---- the frame after present %llu ----", (unsigned long long)frame);
+    if (g_pd) {
+        g_pd_draw = 0;
+        PD("---- the frame after present %llu ----", (unsigned long long)frame);
+    }
 
     if (frame % 60 || frame == pf) return;
     static uint64_t pgn, pgs; uint64_t gn = atomic_load(&g_gpu_ns), gs = atomic_load(&g_gpu_subs);

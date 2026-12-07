@@ -15,7 +15,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. Opt-in setup prepares Galleria textures and can use a compatible local pipeline history. See bugs 36–54 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway resumed and Lumber Tumble reached the Free Play results menu. F7 captures the source image. Prewarmed shaders render Raceway and Minigame Bay scenery during entry. Warm caches shorten Raceway's entry hitch. Opt-in setup prepares Galleria textures and can use a compatible local pipeline history. Some Galleria materials still render black at turn one. See bugs 36–54 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -1000,6 +1000,14 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - The longest present gap in the first 20 seconds was 1,133 ms, with 16 gaps over 50 ms. The corresponding
   frame spent 924 ms creating pipelines. Another frame recorded 662 ms of ASTC worker joins. Repeat with
   Galleria's own warmed assets and verify the scenery at the same turn-one prompt.
+- With the prior replay's shader cache, Vulkan prepared 507 of 508 recorded pipelines before play.
+  The trace for frame 5570 recorded 1,152 draw attempts and no unavailable shaders, pipeline failures,
+  or unusable render targets. Boo's face, the Toad by the fountain, and parts of the upper-right planter
+  still rendered black. On the same checkpoint and turn-one prompt, OpenGL drew those areas in color.
+- The Vulkan frame logged 210 unwritten texture-array bindings across 32 distinct shader bindings.
+  These include indexed cube maps and 2D textures obtained from uniforms in the material shaders.
+  The trace also recorded 324 null sampled views. Trace the affected objects to their draws and verify
+  the texture handle layout before changing how Vulkan fills those arrays.
 
 ### Bug 53: setup has no shader cache for a board's first visit (partially addressed)
 
@@ -1176,6 +1184,9 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 ## 4. Diagnostic switches added
 
+- Vulkan's existing `NXRT_VK_PASSDUMP` trace numbers draw attempts and reports skipped draws, shader
+  keys, and whether sampled texture views were written or came from a reused descriptor set.
+
 - Native Vulkan (bugs 37–38): `NXRT_TEX_ORDER=tx1` or `switch2` overrides the runtime's texture byte order selection for
   Vulkan texture I/O. `NXRT_VK_SHOT_WINDOW=1` adds a `.window.png` for the same present as each requested source capture.
 | Env var | Effect |
@@ -1342,6 +1353,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-06 | Rainbow Galleria, warmed Vulkan and OpenGL turn-one comparison (RTX 4060 Ti, background) | Vulkan still showed black material regions with no shader, pipeline, or target skips in the captured frame. OpenGL drew the affected characters and planter in color. | Missing texture-array bindings are the next lead (bug 52) |
 | 2026-12-06 | Rainbow Galleria, setup-installed Vulkan pipeline history (RTX 4060 Ti, background) | Both replays reached turn one. With the driver cache empty, the longest entry gap went from 1,636 ms without a list to 327 ms with the setup-installed history. Some small objects still rendered black. | Pipeline history verified on the tested hardware (bug 54) |
 | 2026-12-06 | Rainbow Galleria, archive-prepared Vulkan textures (RTX 4060 Ti, background) | Both runs reached the turn-one dice prompt. The setup-made pack brought the longest entry gaps to 1,878 and 1,759 ms with cold pipelines, compared with 2,742 ms with both caches empty. Small black objects remained visible. | setup texture pack verified in play (bug 54) |
 | 2026-12-06 | Rainbow Galleria, expanded archive shaders and warm cache comparison (RTX 4060 Ti, background) | Three replays reached the board and exited normally. Same expanded shader seed, with 10 distinct entry misses in each. The longest gaps were 2,742 ms with empty caches, 1,780 ms with textures warmed, and 301 ms with textures and pipelines warmed. The warmest run still showed small black silhouettes. | texture and pipeline preparation both matter on this route (bug 54) |
@@ -1450,8 +1462,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
-- Prepare pipelines for a fresh install that has no local replay history. Keep
-  the prepared texture pack in the comparison and trace the black silhouettes through their draws.
+- Prepare pipelines for a fresh install that has no local replay history. Trace the Galleria materials
+  through their draws and validate the indexed texture handles before binding the missing arrays.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.

@@ -116,6 +116,11 @@ size and stored bytes. Check that out-of-range BNTX pointers and truncated helpe
 Replay Galleria with the same shader seed and input route, hold pipelines cold, confirm pack hits at
 entry, and inspect the turn-one dice prompt.
 
+For a Vulkan visual discrepancy, take a source frame and enable `NXRT_VK_PASSDUMP` for the
+preceding present. Verify that the log distinguishes skipped draws from draws with null sampled
+views. Keep the capture and trace together and check whether the symptom persists with the
+prior run's locally prepared shaders.
+
 For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
 `--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
 driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same

@@ -54,7 +54,7 @@ Why:
 | Texture quality | title logo and player-count textures verified with Tegra X1 GOB order |
 | Title backdrop | animated sky, balloons and characters render on Vulkan (port notes bug 39) |
 | Input past the title | posted Q+E (L+R) advances to player count in background mode |
-| Menus, boards, minigames | Offline Data, first-turn Raceway and Galleria, and Lumber Tumble Free Play results reached. Galleria still needs scene-specific setup for its first load |
+| Menus, boards, minigames | Offline Data, first-turn Raceway and Galleria, and Lumber Tumble Free Play results reached. Warmed Galleria still has black materials that render in color on OpenGL |
 | Vulkan screenshots | F7 saves a full-resolution PNG on Windows; optional scaled captures also work |
 | Window closing at the end of a test | baseline and both updated builds exited with code 0 on `WM_CLOSE` |
 | AMD (owner's Legion Go) | not tried yet |
@@ -204,6 +204,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-06 | ~35% (35/100) | The expanded Galleria archive seed cut entry shader misses to 10. Holding it fixed, the longest pause fell from 2.74 s with empty caches to 1.78 s with textures warmed and 0.30 s with both warmed. | Generate useful texture and pipeline entries during normal setup and investigate the remaining black objects. |
 | 2026-12-06 | ~35% (35/100) | Opt-in setup generated a reusable Galleria texture pack from the local archive. The setup pack brought the longest entry gap to 1.76 and 1.88 s with pipelines cold. | Prepare useful pipelines on first run and identify the draws behind the black scenery. Verify the first-run path across more scenes. |
 | 2026-12-06 | ~35% (35/100) | Setup installed a compatible local history. With an empty driver cache, it rebuilt 318 pipelines ahead and Galleria's entry gap fell from 1.64 s to 0.33 s. | Prepare a similarly useful set of pipelines without a prior replay and investigate the remaining black objects. |
+| 2026-12-06 | ~35% (35/100) | With 507 of 508 pipelines ready and no skipped draws at the captured turn-one frame, Vulkan still showed black materials. OpenGL drew the same areas in color. | Verify indexed texture bindings on the affected draws and work toward first-run pipeline preparation without replay history. |
 
 ## 7. Setting up (Windows)
 
