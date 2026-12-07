@@ -109,6 +109,11 @@ reuses published shaders on a second run, and repairs a deliberately truncated S
 archive should fail the shader step while keeping the prepared game usable. Replay from the resulting
 shader cache and check the same first-turn image. Record the texture and pipeline cache conditions.
 
+To expand a scene's archive preparation, run `tools/nxshader/nxs_archive_coverage.py` on the same replay log.
+Check that the recommended archives cover the reported missing keys, then compare the same gameplay landmark.
+Keep the shader seed fixed when testing cold textures and pipelines, warmed textures alone, and both warmed
+together. Record the source of each cache seed and the measurements with diagnostics off.
+
 ## Level 1: unit tests
 
 ```sh

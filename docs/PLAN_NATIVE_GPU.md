@@ -47,6 +47,7 @@ Why:
 | Pipeline prewarming | a seeded pipeline list reduces the warm-texture Raceway gap to roughly 0.3 seconds |
 | Board load | Vulkan registers memory pools without a full re-sort. The largest warm Raceway pause still needs investigation |
 | Warm Raceway timing | The main thread spends most of the early pause in waits. A later pause includes substantial work on the main thread |
+| Galleria cache coverage | 10 distinct entry shader misses with the expanded archive seed. Warming textures and pipelines cut the longest measured entry gap to about 0.3 seconds |
 | ASTC pack RAM preload | optional mode serves existing pack data without disk reads during texture upload |
 | Opening movie | plays (NVDEC/VIC frames into the NVN texture) |
 | Title screen | reached after about 3 minutes, 393 draws a frame |
@@ -182,9 +183,9 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
    party and minigame sweep.
 3. **Exercise AMD early.** Use the same repeatable NVIDIA routes on the Legion Go and a discrete Radeon as
    hardware is available. Keep scene and performance work moving while waiting for hardware.
-4. **Make first run self-contained.** Expand the opt-in archive reader's shader coverage, then isolate
-   first-use texture and pipeline costs and make preparation part of normal setup. Use Minigame Bay's
-   first-use pause and Galleria's first-turn scenery as checks, and finish GPU coverage and compatibility.
+4. **Make first run self-contained.** Use the tracked shader gaps and the Galleria cache comparison to
+   guide preparation of shaders, textures and pipelines from the player's install. Check Minigame Bay's
+   first-use pause and Galleria's first-turn scenery, and finish GPU coverage and compatibility.
 5. **Run a packaged preview and prepare the default switch.** Test install, update, fallback and rollback,
    then get owner sign-off for the release.
 
@@ -200,6 +201,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-06 | ~35% (35/100) | Repeated Raceway traces identified the main wakeup source and game CPU hotspots. Removed a texture scan that the default Vulkan settings cannot use. | Identify the worker's loading work and verify improvements to the visible pauses across scenes. |
 | 2026-12-06 | ~35% (35/100) | Two paired Raceway comparisons showed overlapping pause times. Bay entry benefited from its own warmed caches. Galleria reached turn one and its scenery appeared as shader translation caught up. | Bring prepared caches into normal setup, verify Galleria's first-turn visuals and continue investigating the warm Raceway pauses. |
 | 2026-12-06 | ~35% (35/100) | Opt-in setup builds shaders from the player's archives. A fresh Galleria replay showed the floor, paths and fountain at the first-turn prompt with an archive-built shader cache. | Prepare the remaining shaders and address cold texture and pipeline work before closing the first-run milestone. |
+| 2026-12-06 | ~35% (35/100) | The expanded Galleria archive seed cut entry shader misses to 10. Holding it fixed, the longest pause fell from 2.74 s with empty caches to 1.78 s with textures warmed and 0.30 s with both warmed. | Generate useful texture and pipeline entries during normal setup and investigate the remaining black objects. |
 
 ## 7. Setting up (Windows)
 

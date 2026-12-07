@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Developers can find which local game archives contain shaders missing during a replay.
 - Experimental Vulkan setup can prepare shaders from selected archives in the player's own game files.
 - Developers can compare Vulkan replay frame timings over the same window after a level opens.
 - Developers can trace which threads wake the game during board loading and sample where the main thread spends the later pause.

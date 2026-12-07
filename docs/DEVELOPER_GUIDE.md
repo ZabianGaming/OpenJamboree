@@ -98,6 +98,17 @@ under the selected install and reuses valid translations on repeat runs. It curr
 shader records in selected archives. Other shaders can still be translated while playing. Normal release packages
 still need the Vulkan tooling before this can run there.
 
+Use a local replay log to find additional archives worth preparing for a scene.
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_archive_coverage.py <Jamboree.log> --romfs <romfs-folder> --scene bd~bd05.nx.bea
+```
+
+The report checks archives opened by the end of the measurement window and suggests the archives covering
+the most remaining shader misses first. The default window is 20 seconds from the selected archive's first
+read. Pass the suggested archive names to `--prewarm-vulkan`. Unmatched keys and unreadable archives are
+reported separately for follow-up. Run another replay with the new cache to verify coverage on screen.
+
 To prewarm a Vulkan replay from a previous run's local shader dumps, run this from the repo root while the
 destination replay is closed:
 
