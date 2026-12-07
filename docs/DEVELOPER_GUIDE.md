@@ -115,7 +115,11 @@ To investigate missing objects, set `NXRT_VK_PASSDUMP` to the present immediatel
 captured frame. For example, pair `NXRT_VK_PASSDUMP=5569` with a source capture at frame 5570. Follow
 the numbered draw attempts in the log. If a shader is unavailable, the trace names the program's
 registered keys. Descriptor records show writes and reuse, including null texture views and array
-bindings left unwritten. Use the same checkpoint, scene controls and shader cache for a follow-up.
+bindings left unwritten. The trace counts written array bindings and reports how many elements
+have real image views. The current indexed path handles combined texture and sampler words from
+one uniform-buffer table with eight-byte entries on devices with null descriptor support. Empty
+or invalid handles use null views. Use the same checkpoint, scene controls and shader cache for
+a follow-up.
 
 You can also prepare pipelines using a history from a completed local replay made with this renderer.
 

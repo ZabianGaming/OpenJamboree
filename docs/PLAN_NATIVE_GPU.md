@@ -205,6 +205,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-06 | ~35% (35/100) | Opt-in setup generated a reusable Galleria texture pack from the local archive. The setup pack brought the longest entry gap to 1.76 and 1.88 s with pipelines cold. | Prepare useful pipelines on first run and identify the draws behind the black scenery. Verify the first-run path across more scenes. |
 | 2026-12-06 | ~35% (35/100) | Setup installed a compatible local history. With an empty driver cache, it rebuilt 318 pipelines ahead and Galleria's entry gap fell from 1.64 s to 0.33 s. | Prepare a similarly useful set of pipelines without a prior replay and investigate the remaining black objects. |
 | 2026-12-06 | ~35% (35/100) | With 507 of 508 pipelines ready and no skipped draws at the captured turn-one frame, Vulkan still showed black materials. OpenGL drew the same areas in color. | Verify indexed texture bindings on the affected draws and work toward first-run pipeline preparation without replay history. |
+| 2026-12-06 | ~35% (35/100) | Vulkan filled the 210 formerly unwritten indexed texture-array bindings in the Galleria turn-one trace. The black regions persisted. | Isolate the draws that paint those regions and verify their inputs. First-run pipeline preparation without replay history remains open. |
 
 ## 7. Setting up (Windows)
 

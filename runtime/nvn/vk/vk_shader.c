@@ -266,7 +266,7 @@ int vkspv_image_of(const uint32_t *w, size_t n, uint32_t binding, vkspv_img *o) 
             uint32_t wc = w[i] >> 16, op = w[i] & 0xffff;
             if (!wc || i + wc > n) break;
             int in = 0;
-            if ((op == 61 /* OpLoad */ || op == 86 /* OpSampledImage */ || op == 100 /* OpImage */ || op == 124 /* OpBitcast */ || op == 83 /* OpCopyObject */) && wc >= 4)
+            if ((op == 61 /* OpLoad */ || op == 65 /* OpAccessChain */ || op == 66 /* OpInBoundsAccessChain */ || op == 86 /* OpSampledImage */ || op == 100 /* OpImage */ || op == 124 /* OpBitcast */ || op == 83 /* OpCopyObject */) && wc >= 4)
                 for (int k = 0; k < nid; k++) in |= w[i + 3] == ids[k];
             if (in && nid < 64) ids[nid++] = w[i + 2];
             if (wc >= 4) {

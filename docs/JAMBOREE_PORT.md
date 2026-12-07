@@ -1008,6 +1008,12 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   These include indexed cube maps and 2D textures obtained from uniforms in the material shaders.
   The trace also recorded 324 null sampled views. Trace the affected objects to their draws and verify
   the texture handle layout before changing how Vulkan fills those arrays.
+- The translated shaders index the material handle table in eight-byte steps. Vulkan now writes
+  the indexed arrays whose texture and sampler come from the same handle word. Both follow-up
+  replays wrote all 210 previously unwritten array bindings at the turn-one frame. Across their
+  6,720 entries, 102 resolved to image views on the tested NVIDIA device. Boo, the Toad by the
+  fountain and parts of the planter still rendered black. The longest entry gaps were 484 and
+  320 ms, compared with 316 ms in the earlier trace, so a consistent timing change is undetermined.
 
 ### Bug 53: setup has no shader cache for a board's first visit (partially addressed)
 
@@ -1353,6 +1359,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-06 | Rainbow Galleria, indexed Vulkan texture arrays (RTX 4060 Ti, background) | Both replays reached turn one and Vulkan filled the previously unwritten texture arrays. The black material regions remained visible. | Indexed binding support verified, visual issue open (bug 52) |
 | 2026-12-06 | Rainbow Galleria, warmed Vulkan and OpenGL turn-one comparison (RTX 4060 Ti, background) | Vulkan still showed black material regions with no shader, pipeline, or target skips in the captured frame. OpenGL drew the affected characters and planter in color. | Missing texture-array bindings are the next lead (bug 52) |
 | 2026-12-06 | Rainbow Galleria, setup-installed Vulkan pipeline history (RTX 4060 Ti, background) | Both replays reached turn one. With the driver cache empty, the longest entry gap went from 1,636 ms without a list to 327 ms with the setup-installed history. Some small objects still rendered black. | Pipeline history verified on the tested hardware (bug 54) |
 | 2026-12-06 | Rainbow Galleria, archive-prepared Vulkan textures (RTX 4060 Ti, background) | Both runs reached the turn-one dice prompt. The setup-made pack brought the longest entry gaps to 1,878 and 1,759 ms with cold pipelines, compared with 2,742 ms with both caches empty. Small black objects remained visible. | setup texture pack verified in play (bug 54) |
@@ -1462,8 +1469,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
-- Prepare pipelines for a fresh install that has no local replay history. Trace the Galleria materials
-  through their draws and validate the indexed texture handles before binding the missing arrays.
+- Prepare pipelines for a fresh install that has no local replay history. Isolate the Vulkan draws
+  that paint the black Galleria regions and verify their sampled inputs against OpenGL.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.

@@ -121,6 +121,11 @@ preceding present. Verify that the log distinguishes skipped draws from draws wi
 views. Keep the capture and trace together and check whether the symptom persists with the
 prior run's locally prepared shaders.
 
+For indexed Vulkan textures, use the Galleria turn-one route with a warmed local shader cache
+and a frame 5569 pass dump. Check that formerly unwritten uniform-buffer arrays are written and
+look at how many entries resolve to image views. Verify the board reaches turn one and compare
+Boo, the Toad by the fountain and the planter with the existing OpenGL capture.
+
 For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
 `--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
 driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same

@@ -620,7 +620,7 @@ typedef struct { float v; VkImage img; vk_alloc mem; VkImageView view[4]; } dcmp
 static dcmp_twin g_dct[8]; static int g_ndct;
 static vk_hmap g_dct_of = {8};   // texture serial → its value + 1 (0: not read yet)
 static int read_u32(uint64_t a, uint32_t *v);
-static uint32_t ubo_handle(int st, int slot, uint16_t off) {
+static uint32_t ubo_handle(int st, int slot, uint32_t off) {
     if (slot < 0 || slot >= 16) return 0;
     const p_bind_buf *u = &S->ubo[st][slot];
     uint32_t handle = 0;
@@ -705,6 +705,9 @@ static VkImageView tex_view(int tid, const vks_bind *b, VkImageLayout *layout, v
         VkImageView dv = dcmp_view(im, b->vtype);
         if (dv) { *layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; return dv; }
     }
+    if (b->count > 1 && (b->vtype == VK_IMAGE_VIEW_TYPE_CUBE || b->vtype == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) &&
+        im->vtype != VK_IMAGE_VIEW_TYPE_CUBE && im->vtype != VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)
+        return VK_NULL_HANDLE;
     int cf = vkr_fmt_as_ct(v.set_format ? v.format : r.t.d.format, b->ct);
     if (cf >= 0 && !(im->aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) { v.set_format = 1; v.format = (uint16_t)cf; use = 1; }
     *layout = im->rest; *out_im = im; td_note(im);
@@ -719,7 +722,8 @@ static tex_memo_e g_tmemo[8192]; static struct { uint32_t key; uint32_t sub; LON
 static int memo_on(void) { static int v = -1; if (v < 0) v = vkc_int("tex_memo", 1); return v; }
 static VkImageView tex_view_m(int tid, const vks_bind *b, VkImageLayout *layout, vkt_image **out_im) {
     if (!memo_on() || tid <= 0) return tex_view(tid, b, layout, out_im);
-    uint64_t key = (uint64_t)(uint32_t)tid | (uint64_t)(b->vtype & 0xff) << 32 | (uint64_t)(b->ms & 1) << 40 | (uint64_t)(b->depth & 1) << 41 | (uint64_t)(b->ct & 0xff) << 42;
+    uint64_t key = (uint64_t)(uint32_t)tid | (uint64_t)(b->vtype & 0xff) << 32 | (uint64_t)(b->ms & 1) << 40 | (uint64_t)(b->depth & 1) << 41 | (uint64_t)(b->ct & 0xff) << 42 |
+                   (uint64_t)(b->count > 1) << 50;
     LONG gen = g_vkt_reg_gen; uint64_t h = key * 0x9E3779B97F4A7C15ull; tex_memo_e *e = &g_tmemo[h >> 51];
     if (e->key == key && e->sub == g_memo_sub && e->gen == gen) { *layout = e->layout; *out_im = e->im; return e->view; }
     VkImageView v = tex_view(tid, b, layout, out_im);
@@ -875,6 +879,67 @@ static VkDescriptorSet write_set(const vks_shader *sh, int st, int *swrites) {
     }
     VkDescriptorSet r = write_set_(sh, st, swrites); PH1(PH_WSET); return r;
 }
+static void sampled_descriptor(const vks_shader *sh, const vks_bind *b, int st, uint32_t offset,
+                               int note, VkDescriptorImageInfo *o) {
+    *o = (VkDescriptorImageInfo){R0.samp, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    if (b->kind == VKB_TEX || b->kind == VKB_TEX_UBO) {
+        uint64_t h = b->kind == VKB_TEX_UBO ? ubo_handle(st, b->reg, b->c0_off + offset) : tex_slot_h(st, (unsigned)b->reg);
+        int tid = (int)(h & 0xfffff), sid = bound_sampler(st, b, h);
+        vkt_image *im;
+        o->imageView = tex_view_m(tid, b, &o->imageLayout, &im);
+        o->sampler = samp_get_m(sid);
+        { static int vsnt = -1; if (vsnt < 0) { const char *e = getenv("NXRT_VK_VS_NOTEX"); vsnt = e && *e == '1'; }   // test switch: vertex shaders sample null textures (zeros)
+          if (vsnt && st == 0) { o->imageView = VK_NULL_HANDLE; im = NULL; } }
+        if (note) vsnote("t%u id%d %s%ux%u ", b->binding, tid, im ? "" : "null ", im ? im->w : 0, im ? im->h : 0);
+        if (!o->imageView) o->imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        if ((b->dref || b->plain) && o->imageView) {   // the shader's depth comparison against what is bound: Vulkan leaves a mismatch undefined
+            samp_par sp_; int cmp = sid > 0 && vkt_samp_copy(sid, &sp_) && sp_.cmp_mode == NVN_COMPARE_MODE_COMPARE_R_TO_TEXTURE;
+            int dview = im ? (im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0 : 1;   // no image: the depth-compare view of dcmp_view
+            const char *why = b->dref && !dview ? "a depth comparison on a colour image" : b->dref && !cmp ? "a depth comparison with a sampler that does not compare" :
+                              b->plain && cmp ? "a sample without comparison through a comparing sampler" : NULL;
+            // The console's sampler compares only when the instruction asks for it (TEX.DC): a plain sample through a comparing sampler reads the depth itself.
+            // In Vulkan a comparing sampler under a plain OpImageSample is undefined; on NVIDIA it is the suspect of the GPU freeze (docs/PLAN_NEXT.md 5b).
+            // Such a binding gets the same sampler without comparison. gamectl set plain_nocmp 0 (NXRT_VK_PLAIN_NOCMP=0): the comparing sampler, as before
+            int nocmp = 0;
+            if (b->plain && !b->dref && cmp && vkc_int("plain_nocmp", 1)) { samp_par q = sp_; q.cmp_mode = NVN_COMPARE_MODE_NONE; VkSampler s2 = vkt_sampler(&q); if (s2) { o->sampler = s2; nocmp = 1; g_st.plain_nocmp++; } }
+            static uint64_t seen[512]; static int nseen; uint64_t sk = 1469598103934665603ull;   // once per shader, binding and kind
+            for (const char *c = sh->key; *c; c++) sk = (sk ^ (uint8_t)*c) * 1099511628211ull;
+            sk = (sk ^ b->binding) * 1099511628211ull; sk = (sk ^ (uintptr_t)why) * 1099511628211ull;
+            int fresh = why != NULL; for (int k = 0; fresh && k < nseen; k++) if (seen[k] == sk) fresh = 0;
+            if (fresh && nseen < 512) seen[nseen++] = sk; else fresh = 0;
+            if (fresh) {
+                VKLOG("descriptor mismatch: shader %s binding %u (%s%s): %s; texture ID %d ser%llu %s %ux%u, sampler ID %d%s", sh->key, b->binding, b->dref ? "compare" : "", b->dref && b->plain ? " and plain" : b->plain ? "plain" : "",
+                      why, tid, im ? (unsigned long long)im->serial : 0ull, im ? im->fi->name : "(depth view)", im ? im->w : 0, im ? im->h : 0, sid, nocmp ? " (bound without comparison)" : ""); }
+        }
+    }
+}
+
+// The translator indexes these uniform-buffer handle tables in eight-byte steps.
+// Each entry's low word carries the same texture/sampler pair as a scalar binding.
+static int write_ubo_texture_array(const vks_shader *sh, const vks_bind *b, int st, VkWriteDescriptorSet write) {
+    if (b->kind != VKB_TEX_UBO || b->type != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+        b->samp_kind != VKB_SAMP_UBO || b->samp_reg != b->reg || b->samp_off != b->c0_off ||
+        !g_vk.has.null_descriptor || !b->count ||
+        b->count > g_vk.props.limits.maxPerStageDescriptorSamplers) return 0;
+    VkDescriptorImageInfo images[32];
+    uint32_t bound = 0;
+    for (uint32_t first = 0; first < b->count; ) {
+        uint32_t n = b->count - first;
+        if (n > sizeof images / sizeof images[0]) n = sizeof images / sizeof images[0];
+        for (uint32_t i = 0; i < n; ++i) {
+            sampled_descriptor(sh, b, st, (first + i) * DMSH_C2_ROW, 0, &images[i]);
+            bound += images[i].imageView != VK_NULL_HANDLE;
+        }
+        write.dstArrayElement = first;
+        write.descriptorCount = n;
+        write.pImageInfo = images;
+        vkUpdateDescriptorSets(g_vk.dev, 1, &write, 0, NULL);
+        first += n;
+    }
+    PD("  bind st%d b%u array count=%u written, %u bound views", st, b->binding, b->count, bound);
+    return 1;
+}
+
 static VkDescriptorSet write_set_(const vks_shader *sh, int st, int *swrites) {
     PH0(); VkDescriptorSet ds = dset_alloc(sh->dsl); PH1(PH_WS_ALLOC);
     if (!ds) return VK_NULL_HANDLE;
@@ -890,6 +955,7 @@ static VkDescriptorSet write_set_(const vks_shader *sh, int st, int *swrites) {
         VkWriteDescriptorSet *x = &w[nw];
         *x = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, ds, b->binding, 0, 1, b->type, NULL, NULL, NULL};
         if (b->count != 1) {
+            if (write_ubo_texture_array(sh, b, st, *x)) continue;
             PD("  bind st%d b%u array count=%u unwritten", st, b->binding, b->count);
             RED_ONCE(43, "shader %s: an array binding (%u elements) is not replayed: left unwritten", sh->key, b->count); continue; }
         uint64_t phb_ = ph_on() ? PH_T() : 0; int phk_ = b->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ? PH_WS_UBO : b->type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ? PH_WS_SBUF : PH_WS_TEX;
@@ -943,37 +1009,8 @@ static VkDescriptorSet write_set_(const vks_shader *sh, int st, int *swrites) {
             }
             x->pBufferInfo = o; break; }
         case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE: {
-            VkDescriptorImageInfo *o = &ii[nw]; *o = (VkDescriptorImageInfo){R0.samp, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            if (b->kind == VKB_TEX || b->kind == VKB_TEX_UBO) {
-                uint64_t h = b->kind == VKB_TEX_UBO ? ubo_handle(st, b->reg, b->c0_off) : tex_slot_h(st, (unsigned)b->reg);
-                int tid = (int)(h & 0xfffff), sid = bound_sampler(st, b, h);
-                vkt_image *im;
-                o->imageView = tex_view_m(tid, b, &o->imageLayout, &im);
-                o->sampler = samp_get_m(sid);
-                { static int vsnt = -1; if (vsnt < 0) { const char *e = getenv("NXRT_VK_VS_NOTEX"); vsnt = e && *e == '1'; }   // test switch: vertex shaders sample null textures (zeros)
-                  if (vsnt && st == 0) { o->imageView = VK_NULL_HANDLE; im = NULL; } }
-                if (note) vsnote("t%u id%d %s%ux%u ", b->binding, tid, im ? "" : "null ", im ? im->w : 0, im ? im->h : 0);
-                if (!o->imageView) o->imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                if ((b->dref || b->plain) && o->imageView) {   // the shader's depth comparison against what is bound: Vulkan leaves a mismatch undefined
-                    samp_par sp_; int cmp = sid > 0 && vkt_samp_copy(sid, &sp_) && sp_.cmp_mode == NVN_COMPARE_MODE_COMPARE_R_TO_TEXTURE;
-                    int dview = im ? (im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0 : 1;   // no image: the depth-compare view of dcmp_view
-                    const char *why = b->dref && !dview ? "a depth comparison on a colour image" : b->dref && !cmp ? "a depth comparison with a sampler that does not compare" :
-                                      b->plain && cmp ? "a sample without comparison through a comparing sampler" : NULL;
-                    // The console's sampler compares only when the instruction asks for it (TEX.DC): a plain sample through a comparing sampler reads the depth itself.
-                    // In Vulkan a comparing sampler under a plain OpImageSample is undefined; on NVIDIA it is the suspect of the GPU freeze (docs/PLAN_NEXT.md 5b).
-                    // Such a binding gets the same sampler without comparison. gamectl set plain_nocmp 0 (NXRT_VK_PLAIN_NOCMP=0): the comparing sampler, as before
-                    int nocmp = 0;
-                    if (b->plain && !b->dref && cmp && vkc_int("plain_nocmp", 1)) { samp_par q = sp_; q.cmp_mode = NVN_COMPARE_MODE_NONE; VkSampler s2 = vkt_sampler(&q); if (s2) { o->sampler = s2; nocmp = 1; g_st.plain_nocmp++; } }
-                    static uint64_t seen[512]; static int nseen; uint64_t sk = 1469598103934665603ull;   // once per shader, binding and kind
-                    for (const char *c = sh->key; *c; c++) sk = (sk ^ (uint8_t)*c) * 1099511628211ull;
-                    sk = (sk ^ b->binding) * 1099511628211ull; sk = (sk ^ (uintptr_t)why) * 1099511628211ull;
-                    int fresh = why != NULL; for (int k = 0; fresh && k < nseen; k++) if (seen[k] == sk) fresh = 0;
-                    if (fresh && nseen < 512) seen[nseen++] = sk; else fresh = 0;
-                    if (fresh) {
-                        VKLOG("descriptor mismatch: shader %s binding %u (%s%s): %s; texture ID %d ser%llu %s %ux%u, sampler ID %d%s", sh->key, b->binding, b->dref ? "compare" : "", b->dref && b->plain ? " and plain" : b->plain ? "plain" : "",
-                              why, tid, im ? (unsigned long long)im->serial : 0ull, im ? im->fi->name : "(depth view)", im ? im->w : 0, im ? im->h : 0, sid, nocmp ? " (bound without comparison)" : ""); }
-                }
-            }
+            VkDescriptorImageInfo *o = &ii[nw];
+            sampled_descriptor(sh, b, st, 0, note, o);
             PD("  bind st%d b%u sampled view=%s sampler=%s", st, b->binding,
                o->imageView ? "bound" : "null",
                b->type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ? "separate" : o->sampler == R0.samp ? "default" : "bound");
