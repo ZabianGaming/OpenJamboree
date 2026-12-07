@@ -991,11 +991,13 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   The pair verifies a large drop with the caches warmed together. Isolate the cache types and investigate
   how to prepare the useful entries during normal setup.
 
-- The validated Lumber Tumble route still requested 122 distinct shaders after the minigame
-  archive opened. Its water, arena, characters and results were visible. The archive report
-  matched 115 of the requests to entries in two local archives, with seven unmatched.
-  Preparation published all 115 matching entries in an isolated cache.
-  Verify the prepared cache in a matched replay before closing the coverage gap.
+- The validated Lumber Tumble route requested 122 distinct shaders between the minigame
+  archive opening and the results track. Preparing two local archives over the same seed
+  brought that to seven (94% fewer), the same seven keys the archive report could not match.
+  Both replays rendered gameplay and results and logged zero Vulkan validation errors.
+  They used the same checkpoint, runtime and texture pack with no replay pipeline seed.
+  CPU opponents varied. The standard archive reader found no exact key for the remaining
+  seven in the 934 local archives. Default first-run setup and those remaining shaders are open.
 
 ### Bug 52: Rainbow Galleria can reach turn one before Vulkan has its scenery ready (open)
 
@@ -1443,6 +1445,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | --- | --- | --- | --- |
 | 2026-12-07 | Minigame Bay, Lumber Tumble (RTX 4060 Ti, background) | The first run reached the Free Play picker. An extended replay played Lumber Tumble with the course and characters visible and returned to the Free Play results menu. | Gameplay and results verified |
 | 2026-12-07 | Roll 'em Raceway, turns 1, 5 and 10 (RTX 4060 Ti, background) | Three separate checkpoints reached gameplay. Turn five showed black item balloons with the original replay cache. Preparing two archives restored Yoshi and the balloons on repeat and reduced the first 20 seconds of entry misses from 17 to zero. | Later turns verified and archive preparation reproduced (bug 55) |
+| 2026-12-07 | Minigame Bay, prepared Lumber Tumble shaders (RTX 4060 Ti, background) | Between the same archive and results landmarks, misses fell from 122 to seven after archive preparation. The run reached Free Play results and reported zero Vulkan validation errors. | Archive coverage improved on this route. Clean setup and seven misses remain open (bug 51) |
 | 2026-12-07 | Minigame Bay, Lumber Tumble validation (RTX 4060 Ti, background) | Bay loaded, Lumber Tumble played through to the Free Play results screen, and validation logged zero errors. The replay still recorded 122 distinct shader misses after the minigame archive opened. | Validation passed for this route. Archive coverage remains open (bug 51) |
 | 2026-12-07 | Roll 'em Raceway, turn-five validation (RTX 4060 Ti, background) | The prepared-cache replay resumed the turn-five checkpoint and ran through Bowser's Double Dice and red-space stop. Vulkan validation logged zero errors. | Validated on this route |
 | 2026-12-07 | Rainbow Galleria, missing vertex outputs (RTX 4060 Ti, background) | The original replay reported two shader-stage linking errors. The candidate supplied the default varying in each pair and logged zero linking errors with the same validation layer. A separate run created both pipelines live and reached the turn-one dice prompt with the fountain shading intact. | Stage-link check passed on this route. Broader validation remains open (bug 52) |
@@ -1566,7 +1569,7 @@ tracks the rough percentage after each major iteration.
 - Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
   remaining shading differences with OpenGL, including the early directional contribution,
   and continue board coverage. Extend validation beyond Galleria, Raceway and Lumber Tumble.
-  Repeat the Lumber Tumble route with the two additional archives prepared.
+  Work the verified Lumber Tumble archive coverage into normal first-run setup and investigate the remaining misses.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.

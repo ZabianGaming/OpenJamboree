@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Developers can compare shader cache coverage between the same gameplay landmarks across replays.
 - Developers can verify that a Vulkan replay reached the expected scenes and report its validation errors and warnings.
 - Vulkan supplies the game's default coordinates when a vertex shader leaves a whole fragment input unwritten.
 - Vulkan preserves integer texture values read by compatible fragment texel fetches.

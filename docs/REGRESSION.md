@@ -185,7 +185,10 @@ driver cache. Confirm the setup list is read, cached shaders are used and the sc
 landmark. Check that a different profile is ignored and that malformed input leaves any existing seed
 and local history intact.
 
-To expand a scene's archive preparation, run `tools/nxshader/nxs_archive_coverage.py` on the same replay log.
+To expand a scene's archive preparation, run `tools/nxshader/nxs_archive_coverage.py` on the same replay log. Compare
+before and after using the same start archive and `--until-romfs` landmark when validating
+a full route. Verify an earlier occurrence of the landmark cannot end the window and
+that an absent endpoint is rejected.
 Check that the recommended archives cover the reported missing keys, then compare the same gameplay landmark.
 Keep the shader seed fixed when testing cold textures and pipelines, warmed textures alone, and both warmed
 together. Record the source of each cache seed and the measurements with diagnostics off.

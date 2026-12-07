@@ -18,17 +18,23 @@ from nxs_archive import read_archive
 
 STAMP = r'^\[\s*(\d+(?:\.\d+)?)\] '
 OPENED = re.compile(STAMP + r'romfs: /Archive/([A-Za-z0-9_.~-]+\.nx\.bea) \(', re.MULTILINE)
+ROMFS = re.compile(STAMP + r'romfs: (/.*?) \(', re.MULTILINE)
 MISSES = re.compile(STAMP + r'\[RED\] shader ([0-9a-f]{16}) is not in the shader cache', re.MULTILINE)
 
 
-def recommend(log, romfs, scene, seconds):
+def recommend(log, romfs, scene, seconds=20, until_romfs=None):
     opened = [(float(t), name) for t, name in OPENED.findall(log)]
     start = next((t for t, name in opened if name == scene), None)
     if start is None:
         raise ValueError(f'archive did not open in the replay: {scene}')
-    end = start + seconds
-    if max(map(float, re.findall(STAMP, log, re.MULTILINE))) < end:
-        raise ValueError('replay log ends before the requested window')
+    if until_romfs is None:
+        end = start + seconds
+        if max(map(float, re.findall(STAMP, log, re.MULTILINE))) < end:
+            raise ValueError('replay log ends before the requested window')
+    else:
+        end = next((float(t) for t, path in ROMFS.findall(log) if float(t) > start and path == until_romfs), None)
+        if end is None:
+            raise ValueError(f'RomFS landmark did not occur after scene entry: {until_romfs}')
     root = (romfs / 'Archive').resolve()
     if not root.is_dir():
         raise ValueError('expected an extracted RomFS folder with Archive/')
@@ -58,7 +64,8 @@ def recommend(log, romfs, scene, seconds):
         remaining -= covered
     return {
         'scene': scene,
-        'window_s': seconds,
+        'window_s': seconds if until_romfs is None else round(end - start, 3),
+        **({'until_romfs': until_romfs} if until_romfs is not None else {}),
         'missing_keys': count,
         'covered_keys': count - len(remaining),
         'archive_candidates': len(archives),
@@ -73,13 +80,15 @@ def main():
     parser.add_argument('log', type=Path, help='completed replay Jamboree.log')
     parser.add_argument('--romfs', type=Path, required=True)
     parser.add_argument('--scene', required=True, help='archive file name marking scene entry')
-    parser.add_argument('--seconds', type=float, default=20)
+    window = parser.add_mutually_exclusive_group()
+    window.add_argument('--seconds', type=float, default=20, help='seconds after scene entry (default: 20)')
+    window.add_argument('--until-romfs', help='exact RomFS path that ends the window after scene entry')
     args = parser.parse_args()
     if not math.isfinite(args.seconds) or args.seconds <= 0:
         parser.error('--seconds must be finite and positive')
     try:
         report = recommend(args.log.read_text(encoding='utf-8', errors='replace'),
-                           args.romfs, args.scene, args.seconds)
+                           args.romfs, args.scene, args.seconds, until_romfs=args.until_romfs)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(json.dumps(report, indent=2))

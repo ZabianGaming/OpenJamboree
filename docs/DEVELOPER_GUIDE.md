@@ -197,6 +197,14 @@ the most remaining shader misses first. The default window is 20 seconds from th
 read. Pass the suggested archive names to `--prewarm-vulkan`. Unmatched keys and unreadable archives are
 reported separately for follow-up. Run another replay with the new cache to verify coverage on screen.
 
+Use an exact RomFS endpoint for full-route comparisons when replays reach the same
+scenes at different speeds. For Lumber Tumble, start at the minigame archive and
+stop when the results track opens.
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_archive_coverage.py <Jamboree.log> --romfs <romfs-folder> --scene mgm~mgm01.nx.bea --until-romfs /stream/SM_BGM_MGM01_RESULT.dspadpcm.bfstm
+```
+
 The Raceway turn-five replay used `--prewarm-vulkan bd~bd00.nx.bea --prewarm-vulkan chara~pc07.nx.bea`
 with its existing shader seed. The repeat restored the item balloons and filled the entry shader gaps
 reported by the archive coverage check.
