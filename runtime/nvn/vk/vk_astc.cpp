@@ -1,6 +1,7 @@
 // ASTC -> BC7 with a persistent cache (vk_astc.h; docs/m5-vulkan.md §4.3). astc-encoder 5.7.0 (Apache-2.0, third_party/astcenc) decodes, bc7enc
 // (MIT / Unlicense, third_party/bc7enc) encodes. Written from their public headers.
 #include "vk_astc.h"
+#include "vk_bc3.h"
 #include "third_party/astcenc/astcenc.h"
 #include "third_party/bc7enc/bc7enc.h"
 #include "third_party/bc7enc/bc7decomp.h"
@@ -50,7 +51,7 @@ static vka_key make_key(const uint8_t *astc, size_t n, uint32_t w, uint32_t h, u
     vka_key k; k.lo = hash64(astc, n, VKA_VERSION ^ shape); k.hi = hash64(astc, n, ~VKA_VERSION ^ (shape * 0x2545F4914F6CDD1Dull)); return k;
 }
 
-// the pack key of one level's ASTC bytes (tools/texprep computes keys the same way the runtime does)
+// the pack key of one level's ASTC bytes (the archive prep helper calls this too)
 extern "C" void vka_key_of(const uint8_t *astc, size_t n, uint32_t w, uint32_t h, uint32_t s, int bw, int bh, int srgb, vka_key *out) { *out = make_key(astc, n, w, h, s, bw, bh, srgb); }
 static void path_of(const vka_key &k, int q, wchar_t *out) { _snwprintf(out, MAX_PATH, L"%ls\\%016llx%016llx-q%d.bc7", g_dir, (unsigned long long)k.hi, (unsigned long long)k.lo, q); }
 static int cache_read(const vka_key &k, int q, uint8_t *out, size_t size, uint32_t w, uint32_t h, uint32_t s) {
@@ -170,7 +171,7 @@ extern "C" size_t vka_bc7_size(uint32_t w, uint32_t h, uint32_t slices) { return
 // Keyed by the ASTC bytes, shape and encoder version: nothing here knows the game. NXRT_VK_ASTC_PACK=0 turns it off, NXRT_VK_ASTC_PACK_MB is the most it holds (default 32000),
 // NXRT_VK_ASTC_PACK_DIR another folder (default astc_cache beside the exe). Format 2 (pack2.bin / index2.bin, 2026-11-09): a fully opaque level keeps only the colour half of
 // each BC3 block (pad bit 0) and is read back with an alpha block of 255s, which decodes to the same texels, so a whole game's textures fit (MKW: ~36 GB as BC3, ~20 GB so).
-// The old pack.bin is left alone (an older build reads it). tools/texprep fills it ahead of play from the game's BNTX files.
+// The old pack.bin is left alone (an older build reads it). The archive prep helper fills pack2.bin ahead of play.
 #include <unordered_map>
 struct pk_ent { uint64_t lo, hi, off; uint32_t size, pad; };   // size: the level's BC3 bytes; pad bit 0: stored compact (size / 2 bytes)
 static inline uint64_t pk_stored(const pk_ent &x) { return (x.pad & 1) ? x.size / 2 : x.size; }
@@ -240,7 +241,6 @@ static int pf_take(const vka_key &k, uint8_t *out, size_t size) {
     auto it = g_pf.find(k.lo); if (it == g_pf.end() || it->second.hi != k.hi || it->second.data.size() != size) return 0;
     memcpy(out, it->second.data.data(), size); g_pf_bytes -= size; g_pf.erase(it); s_pf_hit++; return 1;
 }
-extern "C" int vkt_bc3_opaque(const uint8_t *src, size_t size);   // vk_tex.c
 // 1: ready and opaque, 0: ready with some alpha, -1: not looked at (already held, or it failed)
 extern "C" int vka_take(const vka_key *key, uint8_t *out, size_t size) { return pf_take(*key, out, size); }
 extern "C" int vka_has(const vka_key *key, size_t size) {

@@ -33,7 +33,7 @@ def fits(size, offset, length):
     return 0 <= offset <= size and 0 <= length <= size - offset
 
 
-def archive_assets(data):
+def archive_assets(data, tags=SHADER_TAGS):
     if len(data) < 0x58 or data[:4] != b'SCNE' or data[0xc:0xe] != b'\xff\xfe':
         raise ValueError('expected a little-endian SCNE archive')
     count, = struct.unpack_from('<I', data, 0x20)
@@ -43,20 +43,20 @@ def archive_assets(data):
     for (entry,) in struct.iter_unpack('<Q', data[table:table + count * 8]):
         if not fits(len(data), entry, 0x48) or data[entry:entry + 4] != b'ASST':
             raise ValueError('invalid SCNE asset entry')
-        if data[entry + 0x1c:entry + 0x28].rstrip(b'\0') not in SHADER_TAGS:
+        if data[entry + 0x1c:entry + 0x28].rstrip(b'\0') not in tags:
             continue
         packed, size = struct.unpack_from('<II', data, entry + 0x14)
         offset, = struct.unpack_from('<Q', data, entry + 0x38)
         if not 0 < size <= MAX_ASSET or not 0 < packed <= MAX_ASSET or not fits(len(data), offset, packed):
-            raise ValueError('shader asset size is outside the supported range')
+            raise ValueError('SCNE asset size is outside the supported range')
         payload = data[offset:offset + packed]
         if payload.startswith(b'\x28\xb5\x2f\xfd'):
             frame = zstd.ZstdDecompressor()
             payload = frame.decompress(payload, max_length=size + 1)
             if not frame.eof or frame.unused_data:
-                raise ValueError('invalid compressed shader asset')
+                raise ValueError('invalid compressed SCNE asset')
         if len(payload) != size:
-            raise ValueError('shader asset length does not match the archive')
+            raise ValueError('SCNE asset length does not match the archive')
         yield payload
 
 
@@ -126,6 +126,16 @@ def say(message):
     print(message, flush=True)
 
 
+def archive_paths(parser, romfs, names):
+    root = (romfs / 'Archive').resolve()
+    paths = []
+    for name in dict.fromkeys(names):
+        if not re.fullmatch(r'[A-Za-z0-9_.~-]+\.nx\.bea', name) or (root / name).resolve().parent != root:
+            parser.error('select archive file names inside RomFS/Archive')
+        paths.append(root / name)
+    return paths
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--romfs', type=Path, required=True)
@@ -133,12 +143,7 @@ def main():
     parser.add_argument('--archive', action='append', required=True, help='file name inside RomFS/Archive')
     parser.add_argument('--dotnet', default='dotnet')
     args = parser.parse_args()
-    root = (args.romfs / 'Archive').resolve()
-    paths = []
-    for name in dict.fromkeys(args.archive):
-        if not re.fullmatch(r'[A-Za-z0-9_.~-]+\.nx\.bea', name) or (root / name).resolve().parent != root:
-            parser.error('select archive file names inside RomFS/Archive')
-        paths.append(root / name)
+    paths = archive_paths(parser, args.romfs, args.archive)
 
     N.below_normal()
     corpus = ArchiveCorpus()

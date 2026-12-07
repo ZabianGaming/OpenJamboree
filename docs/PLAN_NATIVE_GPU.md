@@ -47,7 +47,7 @@ Why:
 | Pipeline prewarming | a seeded pipeline list reduces the warm-texture Raceway gap to roughly 0.3 seconds |
 | Board load | Vulkan registers memory pools without a full re-sort. The largest warm Raceway pause still needs investigation |
 | Warm Raceway timing | The main thread spends most of the early pause in waits. A later pause includes substantial work on the main thread |
-| Galleria cache coverage | 10 distinct entry shader misses with the expanded archive seed. Warming textures and pipelines cut the longest measured entry gap to about 0.3 seconds |
+| Galleria cache coverage | Setup builds a texture pack directly from the board archive. It reproduced 218 of the 250 gameplay-built entries byte for byte. With prepared textures and cold pipelines, the longest entry gaps were 1.76 and 1.88 seconds. The fully warmed replay reached about 0.3 seconds |
 | ASTC pack RAM preload | optional mode serves existing pack data without disk reads during texture upload |
 | Opening movie | plays (NVDEC/VIC frames into the NVN texture) |
 | Title screen | reached after about 3 minutes, 393 draws a frame |
@@ -202,6 +202,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-06 | ~35% (35/100) | Two paired Raceway comparisons showed overlapping pause times. Bay entry benefited from its own warmed caches. Galleria reached turn one and its scenery appeared as shader translation caught up. | Bring prepared caches into normal setup, verify Galleria's first-turn visuals and continue investigating the warm Raceway pauses. |
 | 2026-12-06 | ~35% (35/100) | Opt-in setup builds shaders from the player's archives. A fresh Galleria replay showed the floor, paths and fountain at the first-turn prompt with an archive-built shader cache. | Prepare the remaining shaders and address cold texture and pipeline work before closing the first-run milestone. |
 | 2026-12-06 | ~35% (35/100) | The expanded Galleria archive seed cut entry shader misses to 10. Holding it fixed, the longest pause fell from 2.74 s with empty caches to 1.78 s with textures warmed and 0.30 s with both warmed. | Generate useful texture and pipeline entries during normal setup and investigate the remaining black objects. |
+| 2026-12-06 | ~35% (35/100) | Opt-in setup generated a reusable Galleria texture pack from the local archive. The setup pack brought the longest entry gap to 1.76 and 1.88 s with pipelines cold. | Prepare useful pipelines on first run and identify the draws behind the black scenery. Verify the first-run path across more scenes. |
 
 ## 7. Setting up (Windows)
 

@@ -98,6 +98,19 @@ under the selected install and reuses valid translations on repeat runs. It curr
 shader records in selected archives. Other shaders can still be translated while playing. Normal release packages
 still need the Vulkan tooling before this can run there.
 
+To prepare textures on Windows, use the same development install and the repeatable
+`--prewarm-vulkan-textures` flag. You can combine it with shader preparation.
+
+```powershell
+deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-textures bd~bd05.nx.bea
+```
+
+The tool builds a helper with the Windows NVN toolchain and reads single-layer, block-linear 2D
+ASTC textures from selected Switch 1 archives. It uses the Vulkan runtime's conversion code and
+writes `astc_cache/index2.bin` and `pack2.bin` beside the game executable. Close the target game
+before preparing its pack. A second setup reuses existing levels. The current tool also prepares
+small mip levels, including ones that may never use the runtime's disk pack.
+
 Use a local replay log to find additional archives worth preparing for a scene.
 
 ```powershell

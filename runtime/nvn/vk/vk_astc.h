@@ -26,6 +26,9 @@ int vka_has(const vka_key *key, size_t size);   // a level's transcoded bytes in
 void vka_prefetch_stats(uint64_t *done, uint64_t *hits, uint64_t *skipped, uint64_t *bytes);
 // The pack (vk_astc.cpp): one slice of ASTC blocks whose transcoded form is on disk goes to out, 1; else 0 and key tells vka_pack_put where the result belongs
 int vka_pack_get(const uint8_t *astc, uint32_t w, uint32_t h, int bw, int bh, int srgb, uint8_t *out, size_t size, vka_key *key);
+void vka_key_of(const uint8_t *astc, size_t n, uint32_t w, uint32_t h, uint32_t slices, int bw, int bh, int srgb, vka_key *out);
+int vka_pack_ready(void);
+int vka_pack_has(const vka_key *key, size_t size);
 void vka_pack_put(const vka_key *key, const uint8_t *data, size_t size);
 void vka_pack_stats(uint64_t *hits, uint64_t *misses, uint64_t *hit_bytes, uint64_t *read_ns, uint64_t *ram_hits);
 int vka_decode_bc7_block(const uint8_t *block, uint8_t rgba[64]);   // bc7enc's decoder (tests)

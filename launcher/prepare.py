@@ -255,7 +255,7 @@ def gamepads():
         subprocess.run([PY, '-u', '-I', os.path.join(HERE, 'tools', 'get_deps.py'), 'sdl3'], cwd=HERE)
 
 
-def finish_setup(root, games, vulkan_archives, status):
+def finish_setup(root, games, vulkan_archives, texture_archives, status):
     if vulkan_archives:
         script = os.path.join(HERE, 'tools', 'nxshader', 'nxs_archive.py')
         if not os.path.isfile(script):
@@ -264,7 +264,16 @@ def finish_setup(root, games, vulkan_archives, status):
                 '--cache', os.path.join(games, GAME + '_nvn', 'cache')]
         for archive in vulkan_archives:
             args.extend(('--archive', archive))
-        run(args, 'Preparing Vulkan shaders', scale=(0.97, 0.995))
+        run(args, 'Preparing Vulkan shaders', scale=(0.97, 0.982 if texture_archives else 0.995))
+    if texture_archives:
+        script = os.path.join(HERE, 'tools', 'nxshader', 'nxs_texture_cache.py')
+        if not os.path.isfile(script):
+            fail('Preparing Vulkan textures requires the experimental Vulkan development tools.')
+        args = [PY, '-I', script, '--romfs', os.path.join(root, 'romfs'),
+                '--cache', os.path.join(games, 'astc_cache')]
+        for archive in texture_archives:
+            args.extend(('--archive', archive))
+        run(args, 'Preparing Vulkan textures', scale=(0.982, 0.995))
     progress(1.0, status)
 
 
@@ -277,6 +286,8 @@ def main():
     ap.add_argument('--data', default=os.environ.get('RECOMPLAUNCHER_DATA') or os.path.join(HERE, 'recompdata'))
     ap.add_argument('--prewarm-vulkan', metavar='ARCHIVE', action='append',
                     help='prepare Vulkan shaders from this local RomFS archive (repeat for more archives)')
+    ap.add_argument('--prewarm-vulkan-textures', metavar='ARCHIVE', action='append',
+                    help='prepare Vulkan textures from this local RomFS archive (repeat for more archives)')
     a = ap.parse_args()
     check_launcher(a.data, False)
 
@@ -374,14 +385,14 @@ def main():
         if old.get('runtime') == rt_hash and os.path.isfile(exe):
             if old.get('release') != release():
                 old['release'] = release(); write_marker(marker, old)
-            finish_setup(root, games, a.prewarm_vulkan, 'Already built')
+            finish_setup(root, games, a.prewarm_vulkan, a.prewarm_vulkan_textures, 'Already built')
             return
         # only the runtime is new (a release that changed nothing in the game code): put it in, no recompile
         shutil.copy2(runtime, exe)
         old['runtime'] = rt_hash
         old['release'] = release()
         write_marker(marker, old)
-        finish_setup(root, games, a.prewarm_vulkan, 'Updated the game runtime')
+        finish_setup(root, games, a.prewarm_vulkan, a.prewarm_vulkan_textures, 'Updated the game runtime')
         return
     check_launcher(a.data, True)
     if os.path.isfile(marker): os.remove(marker)   # a build cut short must never look finished
@@ -419,7 +430,7 @@ def main():
 
     write_marker(marker, {'source': source, 'main_sha256': h, 'version': ver, 'code': code_key, 'runtime': rt_hash,
                           'build': BUILD_VERSION, 'release': release()})
-    finish_setup(root, games, a.prewarm_vulkan, 'Ready')
+    finish_setup(root, games, a.prewarm_vulkan, a.prewarm_vulkan_textures, 'Ready')
 
 
 if __name__ == '__main__':

@@ -73,7 +73,12 @@ def compile1(src):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--jobs', type=int, default=8); a = ap.parse_args()
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--jobs', type=int, default=8)
+    ap.add_argument('--texture-prep', action='store_true', help='also link the Windows texture cache helper')
+    a = ap.parse_args()
+    if LINUX and a.texture_prep:
+        ap.error('--texture-prep requires the Windows toolchain')
     os.makedirs(OUT, exist_ok=True)
     shaders()
     with cf.ThreadPoolExecutor(a.jobs) as ex: res = list(ex.map(compile1, sources()))
@@ -85,6 +90,12 @@ def main():
         rsp = os.path.join(OUT, 'objs.rsp'); open(rsp, 'w').write('\n'.join('"%s"' % o.replace(chr(92), '/') for o, _ in res))   # quoted: paths with spaces
         subprocess.run([AR, 'rcs', lib, '@' + rsp], check=True)
     print('libnvn.a: %d objects' % len(res))
+    if a.texture_prep:
+        source = os.path.join(ROOT, 'tools', 'nxshader', 'vk_texture_prep.cpp')
+        exe = os.path.join(OUT, 'vk_texture_prep.exe')
+        if not os.path.isfile(exe) or any(os.path.getmtime(p) > os.path.getmtime(exe) for p in (lib, source)):
+            subprocess.run([CXX, '-std=gnu++17', '-O2', '-static', *INC,
+                            source, lib, '-lshell32', '-lole32', '-luuid', '-o', exe], check=True)
 
 
 if __name__ == '__main__':

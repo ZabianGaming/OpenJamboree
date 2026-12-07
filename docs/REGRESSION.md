@@ -109,6 +109,13 @@ reuses published shaders on a second run, and repairs a deliberately truncated S
 archive should fail the shader step while keeping the prepared game usable. Replay from the resulting
 shader cache and check the same first-turn image. Record the texture and pipeline cache conditions.
 
+For archive-based texture preparation, pass `--prewarm-vulkan-textures bd~bd05.nx.bea` to setup
+on a closed, isolated Windows install. Check that a second run reuses all levels and preserves both pack
+files byte for byte. Compare the prepared pack with a prior gameplay-built pack by full key, decoded
+size and stored bytes. Check that out-of-range BNTX pointers and truncated helper inputs fail cleanly.
+Replay Galleria with the same shader seed and input route, hold pipelines cold, confirm pack hits at
+entry, and inspect the turn-one dice prompt.
+
 To expand a scene's archive preparation, run `tools/nxshader/nxs_archive_coverage.py` on the same replay log.
 Check that the recommended archives cover the reported missing keys, then compare the same gameplay landmark.
 Keep the shader seed fixed when testing cold textures and pipelines, warmed textures alone, and both warmed

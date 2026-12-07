@@ -1,3 +1,4 @@
+#include "vk_bc3.h"
 // Textures: images, views, uploads through s2tex, sharing, the CPU-written rule, samplers, registrations (vk_tex.h; docs/m5-vulkan.md §4).
 // Behaviour follows nxnative's Metal backend (nvn_mtl.m: tex_mtl_, the g_alias sharing table and alias_take_over, mtl_alias_drop_pool, tex_from_storage,
 // tex_cpu_content, mtl_tex_cpu_written, the packaged-texture dirty check); the Vulkan side and the IMAGE rule for block-compressed textures are ours.
@@ -190,14 +191,6 @@ static SRWLOCK g_op_lk = SRWLOCK_INIT; static vk_hmap g_opaque = {8};   // textu
 static uint64_t opaque_key(const tex_t *t) { return ((uint64_t)(uintptr_t)t->mem ^ ((uint64_t)t->d.format << 48)) * 0x9E3779B97F4A7C15ull ^ ((uint64_t)t->d.width | (uint64_t)t->d.height << 20 | (uint64_t)t->d.levels << 40); }
 static void opaque_note(const tex_t *t, int opaque) { uint64_t k = opaque_key(t); AcquireSRWLockExclusive(&g_op_lk); vk_hm_put(&g_opaque, &k, (void *)(uintptr_t)(opaque ? 1 : 2)); ReleaseSRWLockExclusive(&g_op_lk); }
 static int opaque_hint(const tex_t *t) { uint64_t k = opaque_key(t); AcquireSRWLockShared(&g_op_lk); int r = (int)(uintptr_t)vk_hm_get(&g_opaque, &k); ReleaseSRWLockShared(&g_op_lk); return r == 1; }
-static int bc3_block_opaque(const uint8_t *b) {   // all 16 alpha values 255, for the form encoders write (both endpoints 255: every code but 6 is 255); any other form counts as not
-    if (b[0] != 255 || b[1] != 255) return 0;
-    uint64_t ix = 0; memcpy(&ix, b + 2, 6);
-    uint64_t c6 = ~(ix ^ 0xDB6DB6DB6DB6ull) & 0xFFFFFFFFFFFFull;   // per 3-bit index: its bits equal to 6 (110)
-    c6 = c6 & (c6 >> 1) & (c6 >> 2) & 0x249249249249ull;        // a 1 at the low bit of each index that is 6
-    return c6 == 0;
-}
-int vkt_bc3_opaque(const uint8_t *src, size_t size) { for (size_t o = 0; o + 16 <= size; o += 16) if (!bc3_block_opaque(src + o)) return 0; return 1; }
 // BC3 blocks to BC1 (dst holds size / 2 bytes); 1 when every alpha was 255
 static int bc3_to_bc1(const uint8_t *src, size_t size, uint8_t *dst) {
     int op = 1;
