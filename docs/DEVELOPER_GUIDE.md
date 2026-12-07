@@ -121,6 +121,16 @@ one uniform-buffer table with eight-byte entries on devices with null descriptor
 or invalid handles use null views. Use the same checkpoint, scene controls and shader cache for
 a follow-up.
 
+For pixel tracing, add `NXRT_VK_PIXELTRACE=5569,1152,648,658,151` to a Vulkan replay. The
+arguments select the preceding present, the colour target's width and height, and its pixel
+coordinates. The trace samples colour attachment zero for eligible single-sample, four-byte
+formats, along with depth when a compatible attachment is present. It logs the draw number,
+shader key, image subresource and raw pixel value after each draw. The 1,024-sample limit bounds
+readback work. Use the pass dump to identify the image format and relate the values to surrounding
+draws, clears and copies. For the packed R11G11B10 HDR target, append `,mark` to set the probe pixel
+to magenta before each eligible draw. This makes writes of the same colour visible in the log.
+Collect a separate ordinary capture for visual comparison because the marker changes the probe pixel.
+
 You can also prepare pipelines using a history from a completed local replay made with this renderer.
 
 ```powershell

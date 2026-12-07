@@ -41,6 +41,13 @@ static vkr_stats_t g_st;
 // NXRT_VK_PASSDUMP=<present>[-<present>]: trace the frames after those presents.
 static uint64_t g_pd_frame, g_pd_last; static int g_pd;
 static unsigned g_pd_draw;
+// NXRT_VK_PIXELTRACE=present,width,height,x,y[,mark]. Coordinates are in the colour target.
+static struct {
+    uint64_t present;
+    uint32_t w, h, x, y, n;
+    int active, mark;
+} g_pixel;
+
 #define PD(...) do { if (g_pd) nxrt_logf("[pd] " __VA_ARGS__); } while (0)
 static vkt_image *g_td[1024]; static int g_ntd, g_td_on; static uint64_t g_td_frame;   // NXRT_VK_TEXDUMP=<present>: the images that frame drew into or wrote, as PNG at the next present
 static int g_no_tex, g_raw_on; static void td_note(vkt_image *im) { if (!g_td_on || !im || g_no_tex) return; for (int i = 0; i < g_ntd; i++) if (g_td[i] == im) return; if (g_ntd < 1024) g_td[g_ntd++] = im; }
@@ -324,6 +331,107 @@ static void pass_end(void) {
     vkf_args_flush(cb);
     vkw_flush(cb);
 }
+typedef struct {
+    const uint32_t *value;
+    uint64_t serial, depth_serial, present;
+    uint32_t level, layer, draw;
+    char shader[17];
+} pixel_post;
+
+static void pixel_log(void *arg) {
+    pixel_post *sample = arg;
+    uint32_t value;
+    memcpy(&value, sample->value, sizeof value);
+    char depth[64] = "";
+    if (sample->depth_serial) {
+        uint32_t word;
+        memcpy(&word, sample->value + 1, sizeof word);
+        snprintf(depth, sizeof depth, " depth-target=%llu depth=%08x",
+                 (unsigned long long)sample->depth_serial, word);
+    }
+    VKLOG("pixel trace: after present %llu draw %u target %llu level %u layer %u fs=%s raw=%08x%s",
+          (unsigned long long)sample->present, sample->draw, (unsigned long long)sample->serial,
+          sample->level, sample->layer, sample->shader, value, depth);
+    free(sample);
+}
+
+static void pixel_copy(VkCommandBuffer cb, vkt_image *im, VkImageAspectFlags aspect, uint32_t level,
+                       uint32_t layer, VkBuffer buffer, VkDeviceSize off) {
+    vk_image_barrier(cb, im->img, im->aspect, im->rest, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
+                     VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    VkBufferImageCopy region = {off, 0, 0, {aspect, level, layer, 1},
+                                {(int32_t)g_pixel.x, (int32_t)g_pixel.y, 0}, {1, 1, 1}};
+    vkCmdCopyImageToBuffer(cb, im->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &region);
+    vk_image_barrier(cb, im->img, im->aspect, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, im->rest,
+                     VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
+                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+}
+
+enum { PIXEL_SAMPLE_MAX = 1024 };
+
+static vkt_image *pixel_target(void) {
+    vkt_image *im = P.ci[0];
+    if (!P.open || !im || !P.cv[0] || P.cw[0] != g_pixel.w ||
+        P.ch[0] != g_pixel.h || P.samples != 1 || P.cnl[0] != 1 ||
+        im->vtype == VK_IMAGE_VIEW_TYPE_3D || im->aspect != VK_IMAGE_ASPECT_COLOR_BIT ||
+        !(im->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ||
+        (im->fi->flags & VKF_COMPRESSED) || im->fi->vbpb != 4) return NULL;
+    if (g_pixel.mark && (P.cf[0] != VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
+        g_pixel.x >= P.w || g_pixel.y >= P.h)) return NULL;
+    return im;
+}
+
+static void pixel_mark(VkCommandBuffer cb) {
+    if (g_pixel.n >= PIXEL_SAMPLE_MAX || !pixel_target()) return;
+    // Magenta in the packed HDR target. A draw that changes it touched the selected pixel.
+    VkClearAttachment clear = {VK_IMAGE_ASPECT_COLOR_BIT, 0, {.color = {.float32 = {1, 0, 1, 1}}}};
+    VkClearRect rect = {{{(int32_t)g_pixel.x, (int32_t)g_pixel.y}, {1, 1}}, 0, 1};
+    vkCmdClearAttachments(cb, 1, &clear, 1, &rect);
+}
+
+static void pixel_trace(const vks_shader *fs) {
+    vkt_image *im = pixel_target();
+    if (!im) return;
+    if (g_pixel.n >= PIXEL_SAMPLE_MAX) {
+        if (g_pixel.n == PIXEL_SAMPLE_MAX) VKLOG("pixel trace: sample limit reached");
+        g_pixel.n = PIXEL_SAMPLE_MAX + 1;
+        return;
+    }
+
+    pixel_post *sample = malloc(sizeof *sample);
+    if (!sample) return;
+    sample->serial = im->serial;
+    sample->depth_serial = 0;
+    vkt_image *di = P.di;
+    uint32_t depth_level = P.dlv, depth_layer = P.dl0;
+    if (P.hd && di && di->samples == 1 && P.dw == g_pixel.w && P.dh == g_pixel.h &&
+        P.dnl == 1 && di->vtype != VK_IMAGE_VIEW_TYPE_3D && (di->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
+        (di->fi->vk == VK_FORMAT_D24_UNORM_S8_UINT || di->fi->vk == VK_FORMAT_D32_SFLOAT ||
+         di->fi->vk == VK_FORMAT_D32_SFLOAT_S8_UINT))
+        sample->depth_serial = di->serial;
+    sample->present = g_pixel.present;
+    sample->draw = g_pd_draw;
+    sample->level = P.clv[0];
+    sample->layer = P.cl0[0];
+    snprintf(sample->shader, sizeof sample->shader, "%s", fs ? fs->key : "-");
+
+    // End rendering so the attachment is stored before the copy. The next draw resumes with a load.
+    pass_end();
+    VkBuffer buffer;
+    VkDeviceSize off;
+    sample->value = arena(sample->depth_serial ? 8 : 4, 4, &buffer, &off);
+    if (!sample->value) { free(sample); return; }
+    VkCommandBuffer cb = vks_cb();
+    pixel_copy(cb, im, VK_IMAGE_ASPECT_COLOR_BIT, sample->level, sample->layer, buffer, off);
+    if (sample->depth_serial)
+        pixel_copy(cb, di, VK_IMAGE_ASPECT_DEPTH_BIT, depth_level, depth_layer, buffer, off + 4);
+    vk_mem_barrier(cb, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                   VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
+    vks_post_fn(pixel_log, sample);   // read before subres_done returns this submission's arena chunks
+    g_pixel.n++;
+}
+
 // An attachment's view: one level, the layers the NVN view names (else all from its first), the view's format through the image's fallback, identity swizzle
 static VkImageView att_view(vkt_image *im, const tex_t *t, const view_t *v, int has_v, int depth, uint32_t *w, uint32_t *h, uint32_t *nl, VkFormat *fmt, uint32_t *lv, uint32_t *l0) {
     uint32_t level = has_v && v->set_levels ? v->base_level : 0, b0 = has_v && v->set_layers ? v->min_layer : 0;
@@ -1161,7 +1269,10 @@ static void pd_program(const prog_t *p, int stage) {
     }
 }
 static void draw(const p_draw *dw, const p_draw_idx *di) {
-    if (g_pd) PD("draw attempt %u", ++g_pd_draw);
+    if (g_pd || g_pixel.active) {
+        ++g_pd_draw;
+        PD("draw attempt %u", g_pd_draw);
+    }
     vkf_row *fr = fl_draw(dw, di);
     if (S->render_skip) {
         PD("draw skipped: conditional rendering");
@@ -1421,6 +1532,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
               VKLOG("drawlog: %s vertex input: %s", dl[k], vi); }
           dn[k]++; if (now - dt[k] > 5000000000ull) { VKLOG("drawlog: %s drawn %llu times in %.1f s (frame %llu)", dl[k], (unsigned long long)dn[k], (now - dt[k]) / 1e9, (unsigned long long)g_dl_frame); dn[k] = 0; dt[k] = now; }
           } }
+    if (g_pixel.active && g_pixel.mark) pixel_mark(cb);
     if (mesh) {
         static uint64_t nm; if (!(nm++ & 0xfff)) VKLOG("mesh draws so far: %llu; this one %d workgroups, task shader %s, mesh shader %s, fragment shader %s", (unsigned long long)nm, dw->count, sh[3] ? sh[3]->key : "-", sh[4]->key, sh[1] ? sh[1]->key : "-");
         vkCmdDrawMeshTasksEXT(cb, (uint32_t)dw->count, 1, 1);
@@ -1462,6 +1574,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
         }
     }
     g_st.draws++;
+    if (g_pixel.active) pixel_trace(sh[1]);
     (void)swrites;
     if (g_nwb >= 240) pass_end();   // the write-back list is nearly full: record the copies now
 }
@@ -2163,7 +2276,13 @@ void vkr_frame(uint64_t frame) {
     if (g_td_on && getenv("NXRT_VK_DUMP_RAW")) { g_raw_on = 1; g_td_frame = 0; }
     g_td_on = g_td_frame && frame == g_td_frame;
     g_id_on = g_id_mode && g_td_frame && frame == g_td_frame + 1;
-    if (g_pd) {
+    g_pixel.active = g_pixel.present && frame == g_pixel.present;
+    if (g_pixel.active) {
+        VKLOG("pixel trace: present %llu target %ux%u point %u,%u (colour slot 0%s)",
+              (unsigned long long)frame, g_pixel.w, g_pixel.h, g_pixel.x, g_pixel.y,
+              g_pixel.mark ? ", marked" : "");
+    }
+    if (g_pd || g_pixel.active) {
         g_pd_draw = 0;
         PD("---- the frame after present %llu ----", (unsigned long long)frame);
     }
@@ -2229,6 +2348,18 @@ int vkr_init(void) {
     if (g_vk.props.limits.timestampComputeAndGraphics && vkCreateQueryPool(g_vk.dev, &tci, NULL, &g_tqp) == VK_SUCCESS) vkResetQueryPool(g_vk.dev, g_tqp, 0, 2 * NTQ);
     S = rs_get(0);
     const char *e = getenv("NXRT_VK_PASSDUMP"); if (e) { char *end; g_pd_frame = strtoull(e, &end, 0); g_pd_last = *end == '-' ? strtoull(end + 1, NULL, 0) : g_pd_frame; }
+    if ((e = getenv("NXRT_VK_PIXELTRACE")) && *e) {
+        unsigned long long present;
+        int end = 0;
+        if (sscanf(e, "%llu,%u,%u,%u,%u%n", &present, &g_pixel.w, &g_pixel.h,
+                   &g_pixel.x, &g_pixel.y, &end) == 5 &&
+            present && g_pixel.w <= INT32_MAX && g_pixel.h <= INT32_MAX &&
+            g_pixel.x < g_pixel.w && g_pixel.y < g_pixel.h &&
+            (!e[end] || !strcmp(e + end, ",mark"))) {
+            g_pixel.present = present;
+            g_pixel.mark = e[end] != 0;
+        } else VKRED("pixel trace: expected present,width,height,x,y[,mark] with a point inside the target");
+    }
     if ((e = getenv("NXRT_VK_TEXDUMP"))) g_td_frame = strtoull(e, NULL, 0);
     vkpl_prewarm_start();   // M6 phase B: pipelines listed before, made ahead in the background
     return 0;

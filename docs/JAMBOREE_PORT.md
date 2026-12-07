@@ -1014,6 +1014,12 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   6,720 entries, 102 resolved to image views on the tested NVIDIA device. Boo, the Toad by the
   fountain and parts of the planter still rendered black. The longest entry gaps were 484 and
   320 ms, compared with 316 ms in the earlier trace, so a consistent timing change is undetermined.
+- A pixel trace targeted the Toad by the fountain. Two ordinary traces showed black at that point in
+  the scene's HDR target. In the marked trace the selected colour changed from magenta to black on
+  one opaque draw. Two later full-screen passes changed the marker to another value. The opaque
+  draw declared a 3D texture at one binding that Vulkan left null because the registered texture
+  was 1x1 and 2D. The same point in the OpenGL capture was pink. Verify what the shader should
+  sample through that binding before changing texture view handling.
 
 ### Bug 53: setup has no shader cache for a board's first visit (partially addressed)
 
@@ -1190,6 +1196,10 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 ## 4. Diagnostic switches added
 
+- `NXRT_VK_PIXELTRACE=present,width,height,x,y[,mark]` reads a selected pixel after each eligible Vulkan draw
+  in the following frame, with a limit of 1,024 samples. Combine it with a pass dump to resolve raw
+  pixel values to the draw and shader key.
+
 - Vulkan's existing `NXRT_VK_PASSDUMP` trace numbers draw attempts and reports skipped draws, shader
   keys, and whether sampled texture views were written or came from a reused descriptor set.
 
@@ -1359,6 +1369,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-06 | Rainbow Galleria, Toad pixel trace (RTX 4060 Ti, background) | Three replays reached turn one and exited normally. An opaque draw wrote black at the selected point before post-processing. The draw bound a null view for a 3D texture whose registered source was 2D. | Exact draw identified, texture view behavior open (bug 52) |
 | 2026-12-06 | Rainbow Galleria, indexed Vulkan texture arrays (RTX 4060 Ti, background) | Both replays reached turn one and Vulkan filled the previously unwritten texture arrays. The black material regions remained visible. | Indexed binding support verified, visual issue open (bug 52) |
 | 2026-12-06 | Rainbow Galleria, warmed Vulkan and OpenGL turn-one comparison (RTX 4060 Ti, background) | Vulkan still showed black material regions with no shader, pipeline, or target skips in the captured frame. OpenGL drew the affected characters and planter in color. | Missing texture-array bindings are the next lead (bug 52) |
 | 2026-12-06 | Rainbow Galleria, setup-installed Vulkan pipeline history (RTX 4060 Ti, background) | Both replays reached turn one. With the driver cache empty, the longest entry gap went from 1,636 ms without a list to 327 ms with the setup-installed history. Some small objects still rendered black. | Pipeline history verified on the tested hardware (bug 54) |
@@ -1469,8 +1480,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
-- Prepare pipelines for a fresh install that has no local replay history. Isolate the Vulkan draws
-  that paint the black Galleria regions and verify their sampled inputs against OpenGL.
+- Prepare pipelines for a fresh install that has no local replay history. Verify the Toad draw's
+  3D texture input against OpenGL and trace Boo and the planter in the same way.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.

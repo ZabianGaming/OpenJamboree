@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Vulkan developers can trace changes to one render-target pixel across the draws of a frame.
 - Vulkan now fills indexed texture and sampler arrays backed by the same uniform-buffer handle.
 - Vulkan frame traces now show skipped draws and the texture descriptors used by the renderer.
 - Experimental Vulkan setup can reuse a local pipeline history for a matching graphics configuration.

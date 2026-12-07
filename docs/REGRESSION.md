@@ -126,6 +126,10 @@ and a frame 5569 pass dump. Check that formerly unwritten uniform-buffer arrays 
 look at how many entries resolve to image views. Verify the board reaches turn one and compare
 Boo, the Toad by the fountain and the planter with the existing OpenGL capture.
 
+For a pixel trace, use `NXRT_VK_PIXELTRACE=5569,1152,648,658,151` with the Galleria checkpoint.
+Check the recorded target, shader and draw against the same frame's pass dump. Compare the traced
+screenshot with an ordinary capture at the same turn-one prompt.
+
 For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
 `--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
 driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same
