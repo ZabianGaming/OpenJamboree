@@ -185,6 +185,11 @@ driver cache. Confirm the setup list is read, cached shaders are used and the sc
 landmark. Check that a different profile is ignored and that malformed input leaves any existing seed
 and local history intact.
 
+For the Lumber Tumble setup profile, start with an isolated development install and empty
+graphics caches. Run the standard setup script with the profile, then repeat with a duplicate
+archive flag and verify reuse. If testing textures as well, let setup build the pack. Resume
+Minigame Bay and verify gameplay and results without copying a previous replay cache.
+
 To expand a scene's archive preparation, run `tools/nxshader/nxs_archive_coverage.py` on the same replay log. Compare
 before and after using the same start archive and `--until-romfs` landmark when validating
 a full route. Verify an earlier occurrence of the landmark cannot end the window and

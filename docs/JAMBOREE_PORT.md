@@ -15,7 +15,7 @@ Last updated 2026-12-07. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results. F7 captures the source image. Opt-in shader preparation restored Raceway's turn-five item balloons. Galleria, Raceway turn five and Lumber Tumble through results reported zero Vulkan validation errors on RTX 4060 Ti. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. Opt-in shader preparation restored Raceway's turn-five item balloons. Galleria, Raceway turn five and Lumber Tumble through results reported zero Vulkan validation errors on RTX 4060 Ti. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
@@ -999,6 +999,14 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   CPU opponents varied. The standard archive reader found no exact key for the remaining
   seven in the 934 local archives. Default first-run setup and those remaining shaders are open.
 
+- The Lumber Tumble development setup profile now prepares shaders from eight local
+  archives. A first-run test used the existing game build with fresh graphics caches.
+  Setup produced 1,861 shader entries and the separate texture option prepared 21 levels.
+  A repeat repaired one damaged shader and reused the rest. Normal Vulkan play reached
+  results and the live translator prepared all 11 minigame misses. Earlier Bay entry
+  recorded 46 misses, of which the archive report matched 36. Broader first-run coverage
+  and release packaging remain open.
+
 ### Bug 52: Rainbow Galleria can reach turn one before Vulkan has its scenery ready (open)
 
 - Resumed Offline Data slot four with the shared shader seed, Raceway's pipeline seed and an empty
@@ -1151,6 +1159,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - The Vulkan replay timing tool compares completed replays over the same window after a named archive read.
 - Experimental setup accepts repeated `--prewarm-vulkan` archives and builds the local Vulkan shader cache
   from the player's RomFS. The opt-in step also runs for an already prepared game.
+- Experimental setup accepts `--prewarm-vulkan-profile lumber-tumble` for the local Lumber Tumble shader set. It can be combined with individual archives.
 - Experimental setup accepts repeated `--prewarm-vulkan-textures` archives and builds the local
   texture pack from the player's RomFS with the runtime's conversion code.
 - Experimental setup installs a local Vulkan pipeline history for the matching graphics configuration.
@@ -1445,6 +1454,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | --- | --- | --- | --- |
 | 2026-12-07 | Minigame Bay, Lumber Tumble (RTX 4060 Ti, background) | The first run reached the Free Play picker. An extended replay played Lumber Tumble with the course and characters visible and returned to the Free Play results menu. | Gameplay and results verified |
 | 2026-12-07 | Roll 'em Raceway, turns 1, 5 and 10 (RTX 4060 Ti, background) | Three separate checkpoints reached gameplay. Turn five showed black item balloons with the original replay cache. Preparing two archives restored Yoshi and the balloons on repeat and reduced the first 20 seconds of entry misses from 17 to zero. | Later turns verified and archive preparation reproduced (bug 55) |
+| 2026-12-07 | Lumber Tumble, fresh graphics setup profile (RTX 4060 Ti, background) | Setup populated a fresh shader cache and texture pack. With no saved pipeline history, normal Vulkan play drew the arena and reached Free Play results. The live translator published all 11 shader entries missed during the minigame window. | Development first run verified for this route. Bay entry coverage remains open (bug 51) |
 | 2026-12-07 | Minigame Bay, prepared Lumber Tumble shaders (RTX 4060 Ti, background) | Between the same archive and results landmarks, misses fell from 122 to seven after archive preparation. The run reached Free Play results and reported zero Vulkan validation errors. | Archive coverage improved on this route. Clean setup and seven misses remain open (bug 51) |
 | 2026-12-07 | Minigame Bay, Lumber Tumble validation (RTX 4060 Ti, background) | Bay loaded, Lumber Tumble played through to the Free Play results screen, and validation logged zero errors. The replay still recorded 122 distinct shader misses after the minigame archive opened. | Validation passed for this route. Archive coverage remains open (bug 51) |
 | 2026-12-07 | Roll 'em Raceway, turn-five validation (RTX 4060 Ti, background) | The prepared-cache replay resumed the turn-five checkpoint and ran through Bowser's Double Dice and red-space stop. Vulkan validation logged zero errors. | Validated on this route |
@@ -1569,7 +1579,7 @@ tracks the rough percentage after each major iteration.
 - Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
   remaining shading differences with OpenGL, including the early directional contribution,
   and continue board coverage. Extend validation beyond Galleria, Raceway and Lumber Tumble.
-  Work the verified Lumber Tumble archive coverage into normal first-run setup and investigate the remaining misses.
+  Retest first-run setup beyond the Lumber Tumble development profile and verify the remaining Bay entry archive coverage.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.

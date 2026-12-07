@@ -98,6 +98,17 @@ under the selected install and reuses valid translations on repeat runs. It curr
 shader records in selected archives. Other shaders can still be translated while playing. Normal release packages
 still need the Vulkan tooling before this can run there.
 
+On a development install, the Lumber Tumble shader profile selects the shared,
+menu, Minigame Bay and minigame archives together.
+
+```powershell
+deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile lumber-tumble
+```
+
+Add individual archives with `--prewarm-vulkan` if needed. Setup processes each
+archive once and prepares shaders from the local game. Texture and pipeline
+preparation use their own flags.
+
 To prepare textures on Windows, use the same development install and the repeatable
 `--prewarm-vulkan-textures` flag. You can combine it with shader preparation.
 

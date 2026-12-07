@@ -177,6 +177,9 @@ likely to want:
 
 ## Developers
 
+For Vulkan development builds, setup can prepare a local Lumber Tumble shader cache.
+See the [experimental Vulkan setup instructions](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development).
+
 **From source.**
 
 1. Run `recompiler\Install.bat` once. It downloads Python, GCC with its C++ compiler and SDL3 (hash-checked) into

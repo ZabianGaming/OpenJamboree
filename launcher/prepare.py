@@ -30,6 +30,12 @@ KNOWN_BUILD_ID = {
     '5a7a58268e5f214883526141dbe4bf2ed2ccc691': '1.1.0',
 }
 SUPPORTED = '1.1.0'
+VULKAN_SHADER_PROFILES = {
+    'lumber-tumble': (
+        'bq.nx.bea', 'flow~op.nx.bea', 'menu~menu00.nx.bea', 'menu~menu01.nx.bea',
+        'mgm~mgm00.nx.bea', 'mgm~mgmet.nx.bea', 'mgm~mgm01.nx.bea', 'mg~mg0101.nx.bea',
+    ),
+}
 
 
 def known_code(sha, build_id):
@@ -334,11 +340,15 @@ def main():
     ap.add_argument('--data', default=os.environ.get('RECOMPLAUNCHER_DATA') or os.path.join(HERE, 'recompdata'))
     ap.add_argument('--prewarm-vulkan', metavar='ARCHIVE', action='append',
                     help='prepare Vulkan shaders from this local RomFS archive (repeat for more archives)')
+    ap.add_argument('--prewarm-vulkan-profile', choices=VULKAN_SHADER_PROFILES,
+                    help='prepare Vulkan shaders for an experimental gameplay route')
     ap.add_argument('--prewarm-vulkan-textures', metavar='ARCHIVE', action='append',
                     help='prepare Vulkan textures from this local RomFS archive (repeat for more archives)')
     ap.add_argument('--prewarm-vulkan-pipelines', metavar='HISTORY',
                     help='install a local versioned Vulkan pipeline history for the next launch')
     a = ap.parse_args()
+    profile_archives = VULKAN_SHADER_PROFILES.get(a.prewarm_vulkan_profile, ())
+    vulkan_archives = tuple(dict.fromkeys(profile_archives + tuple(a.prewarm_vulkan or ())))
     check_launcher(a.data, False)
 
     data = os.path.abspath(a.data)
@@ -435,7 +445,7 @@ def main():
         if old.get('runtime') == rt_hash and os.path.isfile(exe):
             if old.get('release') != release():
                 old['release'] = release(); write_marker(marker, old)
-            finish_setup(root, games, a.prewarm_vulkan, a.prewarm_vulkan_textures,
+            finish_setup(root, games, vulkan_archives, a.prewarm_vulkan_textures,
                          'Already built', a.prewarm_vulkan_pipelines)
             return
         # only the runtime is new (a release that changed nothing in the game code): put it in, no recompile
@@ -443,7 +453,7 @@ def main():
         old['runtime'] = rt_hash
         old['release'] = release()
         write_marker(marker, old)
-        finish_setup(root, games, a.prewarm_vulkan, a.prewarm_vulkan_textures,
+        finish_setup(root, games, vulkan_archives, a.prewarm_vulkan_textures,
                      'Updated the game runtime', a.prewarm_vulkan_pipelines)
         return
     check_launcher(a.data, True)
@@ -482,7 +492,7 @@ def main():
 
     write_marker(marker, {'source': source, 'main_sha256': h, 'version': ver, 'code': code_key, 'runtime': rt_hash,
                           'build': BUILD_VERSION, 'release': release()})
-    finish_setup(root, games, a.prewarm_vulkan, a.prewarm_vulkan_textures,
+    finish_setup(root, games, vulkan_archives, a.prewarm_vulkan_textures,
                  'Ready', a.prewarm_vulkan_pipelines)
 
 
