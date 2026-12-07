@@ -131,15 +131,18 @@ draws, clears and copies. For the packed R11G11B10 HDR target, append `,mark` to
 to magenta before each eligible draw. This makes writes of the same colour visible in the log.
 Collect a separate ordinary capture for visual comparison because the marker changes the probe pixel.
 
-Use the sample probe to display a fragment shader's sampled texture colour before lighting and
-other material work. Pass an existing local SPIR-V file and a new output path.
+Use the fragment probe to display a sampled texture colour or selected intermediate values.
+Pass an existing local SPIR-V file and a new output path.
 
 ```powershell
 deps/python/python.exe -I tools/nxshader/nxs_probe_sample.py <source.spv> <probe.spv> --binding 5
+deps/python/python.exe -I tools/nxshader/nxs_probe_sample.py <source.spv> <probe.spv> --rgb-values <R-id> <G-id> <B-id>
 ```
 
 The tool supports direct vec4 samples from combined samplers in set zero. If the binding has
-multiple sample sites, select one with the one-based `--site` argument. The probe retains the
+multiple sample sites, select one with the one-based `--site` argument. For intermediate colours,
+use the numeric result IDs from `spirv-dis --raw-id` without the percent signs. Choose float32
+values available on every path that returns from the fragment entry point. The probe retains the
 original alpha and validates the modified shader. To test it, replace the matching `.spv` in a
 fresh, isolated replay cache while keeping its reflection JSON and `CHAIN`. Use the ordinary
 shader cache for the comparison run.

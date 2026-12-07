@@ -112,6 +112,9 @@ weights so the estimate remains comparable over time.
 | Packaging and release | 0 | 20 |
 | **Total** | **35** | **100** |
 
+Galleria's missing lighting is now localized to values before final shading. The matching
+OpenGL inputs and the visual fix are still open.
+
 #### Core renderer and playtest setup
 
 - [x] **5** Build the Windows Vulkan runtime and initialize the native renderer.
@@ -208,6 +211,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-06 | ~35% (35/100) | Vulkan filled the 210 formerly unwritten indexed texture-array bindings in the Galleria turn-one trace. The black regions persisted. | Isolate the draws that paint those regions and verify their inputs. First-run pipeline preparation without replay history remains open. |
 | 2026-12-06 | ~35% (35/100) | A pixel trace identified the opaque draw that writes black over the Toad by Galleria's fountain. One of its sampled textures had a mismatched view dimension. | Verify that sampled input against OpenGL and isolate the remaining black objects. |
 | 2026-12-06 | ~35% (35/100) | Filling the suspected 3D lookup left the Toad black. The fragment probe confirmed the base texture supplies colour at the affected pixel. | Trace the material calculations after that sample to find where the colour is lost. |
+| 2026-12-06 | ~35% (35/100) | Galleria probes found zero incoming lighting at the black Toad pixel and a zero mask that skips the second lighting loop. The fragment probe now accepts shader intermediates. | Compare the light-list index, mask and earlier lighting inputs on the equivalent OpenGL draw. |
 
 ## 7. Setting up (Windows)
 

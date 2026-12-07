@@ -135,6 +135,11 @@ with SPIRV-Tools. Check that an existing output stays intact and that multiple s
 require explicit selection. For Galleria, probe the Toad's base-colour sample in an isolated
 replay. Compare the pixel trace and turn-one frame with the ordinary shader.
 
+For the intermediate RGB probe, use three float32 result IDs from the fragment shader.
+Check that they appear in the requested channel order with the original alpha. Reject an
+integer or boolean ID and a branch-local value unavailable at a return. Repeat the same
+input to check deterministic output and verify that an existing probe stays intact.
+
 For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
 `--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
 driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same
