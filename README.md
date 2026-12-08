@@ -114,7 +114,7 @@ forces Switch positions on any controller.
 | Stick clicks | U, O |
 
 **F1** opens the settings menu in game, with three tabs (Q / E or Tab switch them): **Controls** (mouse, audio, the
-key list), **Hotkeys** and **Graphics** (resolution, texture filtering, FPS limit and counter, shadows). It works with
+key list), **Hotkeys** and **Graphics** (resolution, aspect ratio for widescreen and ultrawide screens, texture filtering, FPS limit and counter, shadows). It works with
 the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap does nothing).
 
 **Hotkeys.** The defaults:
@@ -151,6 +151,7 @@ likely to want:
 | `docked=0` | 1 = TV mode (1080p), 0 = handheld (720p) |
 | `language=1` | game language (the `.ini` lists the numbers) |
 | `resolution=1` | internal 3D resolution scale, 0.25 to 4 (also F1) |
+| `aspect_ratio=16:9` | picture shape: 16:9 like the console, 16:10, 21:9, 32:9 or `window` to fill the window; wider shows more of the scene at the sides, with the HUD at its normal shape in the middle (also F1) |
 | `fps_limit=60` | 60 FPS like the console (an old `1` is read as 60), 30, 90 or 120 = other caps, 0 = unlimited (also F1) |
 | `shadows=1` | 0 skips shadow maps (faster on weak GPUs) |
 | `anisotropic_filtering=0` | 0 = the game's setting, 2 / 4 / 8 / 16 = sharper textures at an angle (also F1) |

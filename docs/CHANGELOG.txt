@@ -1,3 +1,9 @@
+OpenJamboree (unreleased)
+
+- Widescreen: F1 > Graphics > Aspect ratio picks 16:10, 21:9, 32:9 or the window's shape (`aspect_ratio=` in the
+  .ini). The game shows more of the scene at the sides, the HUD and menus keep their normal shape in the middle, and
+  a change applies straight away. Some scenes show their edge at 32:9. Based on Fl4sh's 21:9 emulator mod (issue #46).
+
 OpenJamboree 1.0.6 (2026-12-07) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 - Local multiplayer: each controller is now its own player, in the order they connect (the first is player 1, which
