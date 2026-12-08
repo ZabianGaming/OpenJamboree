@@ -19,6 +19,7 @@ static char g_script[8192];
 static HANDLE g_ready;
 static volatile LONG g_mouse_mode, g_mouse_invert, g_mouse_dx, g_mouse_dy;
 static int g_pad_by_position;   /* pad_buttons=1: Switch positions (xbox B = A); 0: by label (xbox A = A) */
+static int g_pad_multi=1;       /* multi_controller=1: one controller per player; 0: every controller is player 1 */
 static volatile LONG g_mouse_sensitivity=100; /* F1 scale, curved: 10% = 5x, 500% = 1250x */
 int g_background;   /* SWR_BACKGROUND=1: tests run off-screen without taking focus (win_thread); audio.c mutes */
 static u64 g_mouse_time;
@@ -47,6 +48,7 @@ void backend_ini(const char* k, const char* v){
   }
   else if(!strcmp(k,"mouse_invert")) g_mouse_invert=atoi(v)&3;
   else if(!strcmp(k,"pad_buttons")) g_pad_by_position=atoi(v)==1;
+  else if(!strcmp(k,"multi_controller")) g_pad_multi=atoi(v)!=0;
   else if(!strcmp(k,"single_joycon")){ extern void hid_set_single(int); hid_set_single(atoi(v)==1); }
   else if(!strcmp(k,"script")) strncpy(g_script,v,8191);
   else if(!strcmp(k,"renderer")){   /* opengl (default), vulkan (the NVN layer, runtime/nvn) or eden (edenvk.h) */
@@ -89,7 +91,7 @@ typedef struct { DWORD dwPacketNumber; XGP Gamepad; } XST;
 typedef DWORD (WINAPI *XGetState)(DWORD, XST*);
 static XGetState xget;
 void win_gamepads_init(void);
-int win_gamepads_poll(int by_position, PadState* out, int* xbox_layout);
+u32 win_gamepads_poll(int by_position, int multi, PadState out[WIN_PAD_PLAYERS], int* xbox_layout);
 
 static void xinput_load(void){
   const char* dl[]={"xinput1_4.dll","xinput1_3.dll","xinput9_1_0.dll"};
@@ -393,24 +395,42 @@ void video_poll(void){
   }
   static int xbox_layout=1;
   if(focused || g_background) xbox_layout=!g_pad_by_position;
-  PadState pad;
-  if(focused && win_gamepads_poll(g_pad_by_position,&pad,&xbox_layout)){
-    b|=pad.buttons;
-    if(!lx&&!ly){ lx=dz(pad.lx); ly=dz(pad.ly); }
-    if(!rx&&!ry){ rx=dz(pad.rx); ry=dz(pad.ry); }
-  } else if(xget && focused){
+  PadState pads[WIN_PAD_PLAYERS]; memset(pads,0,sizeof pads);
+  u32 players=0;
+  if(focused) players=win_gamepads_poll(g_pad_by_position,g_pad_multi,pads,&xbox_layout);
+  if(!players && xget && focused){
+    /* no SDL3: XInput user index i is player i+1 (multi_controller=0: the first connected pad is player 1) */
     for(DWORD i=0;i<4;i++){ XST s; if(xget(i,&s)) continue; XGP* g=&s.Gamepad; WORD x=g->wButtons;
+      int p= g_pad_multi? (int)i : 0; PadState* o=&pads[p]; u64 xb=0;
       /* by label (default): xbox A = A (confirm), B = B, X = X, Y = Y. pad_buttons=1 maps by position like a Switch
          pad instead: A right (xbox B), B bottom (xbox A), X top (xbox Y), Y left (xbox X) */
-      if(g_pad_by_position){ if(x&0x2000) b|=1<<0; if(x&0x1000) b|=1<<1; if(x&0x8000) b|=1<<2; if(x&0x4000) b|=1<<3; }
-      else { if(x&0x1000) b|=1<<0; if(x&0x2000) b|=1<<1; if(x&0x4000) b|=1<<2; if(x&0x8000) b|=1<<3; }
-      if(x&0x0040) b|=1<<4; if(x&0x0080) b|=1<<5; if(x&0x0100) b|=1<<6; if(x&0x0200) b|=1<<7;
-      if(g->bLeftTrigger>60) b|=1<<8; if(g->bRightTrigger>60) b|=1<<9;
-      if(x&0x0010) b|=1<<10; if(x&0x0020) b|=1<<11;
-      if(x&0x0004) b|=1<<12; if(x&0x0001) b|=1<<13; if(x&0x0008) b|=1<<14; if(x&0x0002) b|=1<<15;
-      if(!lx&&!ly){ lx=dz(g->sThumbLX); ly=dz(g->sThumbLY); } if(!rx&&!ry){ rx=dz(g->sThumbRX); ry=dz(g->sThumbRY); }
-      break; }
+      if(g_pad_by_position){ if(x&0x2000) xb|=1<<0; if(x&0x1000) xb|=1<<1; if(x&0x8000) xb|=1<<2; if(x&0x4000) xb|=1<<3; }
+      else { if(x&0x1000) xb|=1<<0; if(x&0x2000) xb|=1<<1; if(x&0x4000) xb|=1<<2; if(x&0x8000) xb|=1<<3; }
+      if(x&0x0040) xb|=1<<4; if(x&0x0080) xb|=1<<5; if(x&0x0100) xb|=1<<6; if(x&0x0200) xb|=1<<7;
+      if(g->bLeftTrigger>60) xb|=1<<8; if(g->bRightTrigger>60) xb|=1<<9;
+      if(x&0x0010) xb|=1<<10; if(x&0x0020) xb|=1<<11;
+      if(x&0x0004) xb|=1<<12; if(x&0x0001) xb|=1<<13; if(x&0x0008) xb|=1<<14; if(x&0x0002) xb|=1<<15;
+      o->buttons=xb; o->lx=g->sThumbLX; o->ly=g->sThumbLY; o->rx=g->sThumbRX; o->ry=g->sThumbRY;
+      players|=1u<<p;
+      if(!g_pad_multi) break; }
   }
+  { /* out of focus the controllers stay connected (players keep their places) and press nothing */
+    static u32 last; if(focused) last=players; else players=last; }
+  { /* SWR_VIRTUAL_PADS=N (tests): players 2..N+1 have a controller that presses nothing, also in background mode */
+    static int virt=-1; if(virt<0){ const char* e=getenv("SWR_VIRTUAL_PADS"); virt= e? atoi(e) : 0; if(virt>WIN_PAD_PLAYERS-1) virt=WIN_PAD_PLAYERS-1; if(virt<0) virt=0; }
+    for(int p=1;p<=virt;p++) players|=1u<<p; }
+  if(players&1 && focused){
+    b|=pads[0].buttons;
+    if(!lx&&!ly){ lx=dz(pads[0].lx); ly=dz(pads[0].ly); }
+    if(!rx&&!ry){ rx=dz(pads[0].rx); ry=dz(pads[0].ry); }
+  }
+  for(int p=1;p<WIN_PAD_PLAYERS;p++){
+    PadState* o=&g_pad_player[p]; memset(o,0,sizeof *o);
+    if(!(players>>p&1) || ui_settings_open()) continue;   /* the settings panel holds every player's input */
+    o->buttons=pads[p].buttons; o->lx=dz(pads[p].lx); o->ly=dz(pads[p].ly); o->rx=dz(pads[p].rx); o->ry=dz(pads[p].ry);
+  }
+  { static u32 said=1; u32 now_players=players|1u; if(now_players!=said){ said=now_players; LOG("input: players with a controller %x\n",now_players); } }
+  g_pad_players=players|1u;
   __atomic_store_n(&g_pad_icons_xbox,xbox_layout,__ATOMIC_RELAXED);
   if(ui_settings_open()){ ui_settings_pad(b,lx,ly); b=0; lx=ly=rx=ry=0; }   /* the settings panel has the controller */
   /* stick-as-button bits 16..23 */
