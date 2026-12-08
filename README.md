@@ -30,9 +30,10 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Party Plaza flyover | continuous paving and softer fountain highlights on Windows OpenGL |
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
-| Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows OpenGL, including the board turn menu and balloon destination selector |
+| Local multiplayer | **done**: each paired controller is its own player (up to 8, Xbox and Switch mixed), in the order they connect; player 1 also has the keyboard |
+| Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows OpenGL, including the board turn menu and balloon destination selector. With several players they follow the player who pressed last |
 | Tested on | Confirmed working on NVIDIA graphics (Windows 11, RTX 4060 Ti). **AMD graphics have known compatibility issues:** some Radeon cards (RX 9070, RX 7800 XT on driver 26.11.2) crash about 3 s in; 1.0.5 has a new fix, not yet confirmed on those cards (issue #32), and AMD integrated graphics (Ryzen Z1 Extreme) run but slowly. Intel graphics haven't been tested. Reports are welcome |
-| Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; full 10-turn parties and later board events not yet played through (see the playtest log in the port notes) |
+| Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; the Hot-Air Balloon map sometimes runs at 45-50 FPS for a whole session (restarting the game usually brings back 60); full 10-turn parties and later board events not yet played through (see the playtest log in the port notes) |
 
 Full notes, every bug with its cause and fix, and the plan: [`docs/JAMBOREE_PORT.md`](docs/JAMBOREE_PORT.md). Changes
 by release: [`docs/CHANGELOG.txt`](docs/CHANGELOG.txt).
@@ -93,7 +94,11 @@ update the launcher straight away instead of failing with "Its setup step took t
 ## Controls
 
 **Controllers.** Xbox and Nintendo Switch Pro Controllers work; setup supplies SDL3 for native controller detection.
-Button prompts follow the active controller on OpenGL: press a button or move a stick to switch. A confirms the
+Each controller is its own player for local multiplayer, in the order they connect: the first is player 1 (which
+also has the keyboard), the next player 2, and so on. A controller keeps its player while it stays connected.
+`multi_controller=0` in the `.ini` makes every controller play as player 1.
+Button prompts on OpenGL follow the controller used last, so on the board they show the layout of the player whose
+turn it is (all players share one set of prompts, so they show one layout at a time). A confirms the
 selected Dice Block or balloon destination, X opens Look Around and Y opens Board. `pad_buttons=1` in the `.ini`
 forces Switch positions on any controller.
 
@@ -151,6 +156,7 @@ likely to want:
 | `anisotropic_filtering=0` | 0 = the game's setting, 2 / 4 / 8 / 16 = sharper textures at an angle (also F1) |
 | `show_fps=0` | 1 = FPS counter in the top-left corner (also F1) |
 | `pad_buttons=0` | 1 = Switch button positions on any controller |
+| `multi_controller=1` | 1 = one player per controller, 0 = every controller plays as player 1 |
 | `key_*` | the hotkeys (see above) |
 | `lsfg=1` | frame generation with your own copy of Lossless Scaling (its `Lossless.dll` is read at run time, never included or copied) |
 | `log=1` | 2 = log everything (for bug reports) |
