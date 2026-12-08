@@ -38,7 +38,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Board spaces | **fixed** (bugs 9 and 10): the spaces along the paths show, near and far |
 | Results star graph | **fixed** (bug 17) |
 | Minigame Bay sea | **fixed** (bug 18): no more black stripes |
-| Input | Windows picks the active Xbox or Switch Pro Controller through SDL3, with XInput fallback. A confirms Dice Block, X opens Look Around, and Y opens Board. `pad_buttons=1` forces Switch positions. F9 switches to one Joy-Con mode |
+| Input | Windows reads Xbox and Switch Pro Controllers through SDL3, with XInput fallback. Local multiplayer is done: each controller is its own player (bug 36, owner-confirmed with real controllers, M20): the first is player 1 (with the keyboard), the next player 2, up to 8; `multi_controller=0` makes every controller player 1 again. A confirms Dice Block, X opens Look Around, and Y opens Board. `pad_buttons=1` forces Switch positions. F9 switches to one Joy-Con mode |
 | Button prompts | Windows OpenGL follows the active controller for the shared face-button glyphs and balloon destination icons (bugs 11 and 22) |
 | Minigame select background | worked around (bug 12): the board shows behind the list instead of black; the real cause is open |
 | Esc | no longer quits on a tap: hold it 1.5 s (the title bar says so) |
@@ -47,7 +47,7 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | In-game settings (F1) | **F1** opens one settings menu, drawn by the renderer inside the game window on Windows and Linux. It reopens on the tab used last, and Q/E, Tab, L/R or a click switch tabs. Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit (30, 60, 90, 120 or unlimited) and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
 | Widescreen (F1, `aspect_ratio=`) | 16:10, 21:9, 32:9 or the window's shape, changed live from F1. The 3D view widens and the HUD keeps its shape, centred (bugs 36-37). Some scenes show their edge at 32:9 |
 | Local Windows playtest builds | `tools/dev/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
-| Owner checks | M1-M10, M12, M13, M15, M17, M18 and M20 pending. The owner confirmed M11 on the updated runtime (section 7) |
+| Owner checks | M1-M10, M12, M13, M15, M17, M18 and M21 pending. The owner confirmed M11 on the updated runtime and M20 (several controllers) (section 7) |
 
 Fastest path to a board with a save (keys): + skips the intro, Q+E at the title, A through the plaza, then in the
 balloon pick Mario Party; ~2.5 min from launch. With `tools/dev/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
@@ -715,6 +715,58 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
   untested graphics note and the opt-in crash dump.
 
+### Bug 38: the balloon map runs at 43-50 FPS (investigated, not fixed; older than local multiplayer)
+- Symptom (owner, 2026-12-07, RTX 4060 Ti, i7-13700F): 60 FPS on the title, menus and Plaza, then 40-45 FPS from
+  the Hot-Air Balloon map (Mario Party, minigames, Bowser, Koopathlon) on, at any resolution (100% gave 43-51 too).
+- Evidence: background replays from `raceway-turn-02` to the balloon map (~1260 draws, ~134k methods per frame).
+  Each run settles at either 60 or 48-50 FPS and stays there: the multi-controller branch 2 of 3 runs slow, `main`
+  2 of 3, the reference build from 84a1534 (2026-11-26) 1 of 3. Not the second controller (a run with
+  `SWR_VIRTUAL_PADS=1` held 60, one without dropped to 48), not P/E cores (P-cores only was slow once in three).
+  With `fps_limit=0` every run (4 of 4) was 47-50: the game misses its 60 Hz vsync slot about one frame in five,
+  and the present limiter (`vi_show_addr`, its own 60 Hz clock) sometimes lands in a phase that hides it.
+  `profile=1`: the game threads mostly wait (49k active of 2M samples), so it isn't CPU bound; GPU time of a frame
+  reads 14-25 ms, most of it one 1920x1080 pass (`rt 519c40000`, fd6) whatever the resolution.
+- Next: find what the game waits for each frame on this screen (the GPU fence/semaphore vs the vsync event) and why
+  that 1080p pass costs 10-14 ms; see next steps.
+
+### Bug 37: button prompts showed player 1's controller layout for every player (fixed: they follow the player who pressed last)
+- Symptom (owner, after bug 36): with player 1 on a Switch controller and player 2 on an Xbox controller, the
+  four-dot prompts kept the Switch positions on player 2's turn.
+- Cause: the prompt swap (bug 11) works on the game's shared button icon font sheets, which every player's prompts
+  use. With one controller per player, `win_gamepads_poll` took the icon layout from player 1's gamepad only.
+- Fix: the icons follow the gamepad pressed last (`active_pad` in `runtime/pad_win32.c`); on the board that is the
+  player whose turn it is, from their first press. They pass to another player only after the one who has them has
+  been idle for 1 s, so players pressing together in minigames don't re-upload the icon sheet every frame. Log:
+  `input: button icons follow player N (Xbox|Nintendo layout)`. Limit: one shared sheet means one layout on screen at
+  a time; a prompt shown before the turn player presses anything still has the previous player's layout. Showing
+  each player's layout on their own prompts at once would need the game's turn/player data at draw time.
+- Check: builds; background runs ignore real pads, so the mixed-controller check is part of owner check M20 (local
+  multiplayer confirmed by the owner 2026-12-07; mixed-layout prompts not reported on separately).
+
+### Bug 36: several controllers all played as player 1 (fixed: one controller per player)
+- Symptom (owner): with two or more controllers paired, the game treated them as one player. Every pad drove
+  controller 1, so local multiplayer needed one shared controller.
+- Cause: `runtime/pad_win32.c` opened up to 8 SDL3 gamepads but merged them: the one pressed last became the
+  "active pad" and fed `g_pad`, and `svc_hid.c` wrote only npad No1 (plus Handheld) as connected; No2-No8 always
+  carried empty, disconnected states. The controller applet HLE (`kernel.c`) also always answered "1 player".
+- Fix, after mkw-recomp's `runtime/input/input.c` (MIT, https://github.com/adriadam10/mkw-recomp; NOTICE.txt): one
+  gamepad per player. A new gamepad takes the first player without one, in connection order, and keeps it while it
+  stays connected; player 1 also keeps the keyboard. `win_gamepads_poll` returns each player's state and a mask of
+  players with a controller (`g_pad_player`, `g_pad_players` in `rt.h`). `hid_update` sets up No2-No8 for those
+  players as connected Pro Controllers (Joy-Con pair when the game doesn't take a Pro Controller, like No1),
+  pushes their buttons and sticks into the full-key and Joy-Con-pair LIFOs and an at-rest six-axis state, and
+  clears the style and signals the npad's style event when a controller leaves. Losing window focus keeps players
+  connected and only mutes their input. The controller applet answers with the number of players with a
+  controller, at most the game's maximum (Jamboree asks for "4..4" after 4 is picked on "How many people will play
+  on this system?"). Without SDL3, XInput user index N is player N+1.
+  `multi_controller=0` (`.ini`, start screen Settings > Controls) restores the old single-player behavior: every
+  controller plays as player 1 and the one used last counts. Linux (X11) still has one player.
+- Check (background, `raceway-turn-02` checkpoint, 4 picked on "How many people will play on this system?"): with
+  `SWR_VIRTUAL_PADS=3` the four player cards each show a controller with its player lights (1-4) and the game goes
+  on to the four-player "Change guest settings?" screen. Without, only card 1 has a controller and the game stays
+  on the count screen. Owner check M20: the owner confirmed with physical controllers that each one plays as its own
+  player (2026-12-07).
+
 ### Bug 35: players with the launch build (1.0.0) couldn't set up (fixed: setup applies the 1.1.0 update)
 
 - Evidence (RecompLauncher reviews of 1.0.2, 2026-12-04, from before the new logs): both "Plays great" reviews say
@@ -941,6 +993,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | `SWR_TRACE_IMAGES=0/1` | omit or enable F5 image dumps. Background tests omit them by default. Draw logs, shaders and constant buffers are retained |
 | (F5 trace) | line draws also list the line widths, the shader stage registers and the first 16 vertices' float attributes; every draw lists the provoking vertex |
 | `SWR_AUDIO_STALL_AT=<s>` | test: pause the Windows audio device once after s seconds, to check that a stalled device doesn't freeze the game (bug 20) |
+| `SWR_VIRTUAL_PADS=N` | test: players 2..N+1 get a connected controller that presses nothing, also in background mode, to check local multiplayer without controllers (bug 36) |
+| (log) `input:` / `hid: controller N` | which gamepad became which player, disconnects, the players-with-a-controller mask, npads No2-No8 connecting and leaving (bug 36), and which player's layout the button icons show (bug 37) |
 | `SWR_SINGLE_JOYCON=1` / `SWR_NO_SINGLE_JOYCON=1` | start controller 1 as one Joy-Con / never switch to it (bug 19) |
 | `SWR_TRACE_FN_EVERY=N` | with `SWR_TRACE_FN`, also log every Nth call with the 0x60 bytes its first argument points to (sensor states). `SWR_TRACE_FN` now also logs each new return address after the first 8 calls |
 | (log) `hid:` | controller applet calls with their arguments and caller chain, single Joy-Con mode on/off, Joy-Con hold type |
@@ -1025,6 +1079,10 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | --- | --- | --- | --- |
 | 2026-12-06 | Widescreen (background, owner) | Owner: after switching back to 16:9 the board looked squeezed (Mario thin); fixed as bug 36. Owner asked for the HUD to keep its shape before shipping; fixed as bug 37. Background: 16:9 to 21:9 to 32:9 and back on Mega Wiggler's Tree Party, 3D and HUD at the right shape 2 s after each switch, no crash. At 32:9 some scenes (the minigame preview) show black past the level's edge, as on the emulator mod. | fixed; edges at 32:9 open |
 | 2026-12-03 | Release 1.0.3 (background) | Built from a fresh clone of `main` at a300468 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 16 minutes, wrote `recompdata/setup.log`, and the marker says release `1.0.3`, game 1.1.0. The game booted into the intro movie in background mode, with the new log header (`build: OpenJamboree 1.0.3, game 1.1.0 (code 3d58c3215ca0e8e8)`) and no driver messages. GitHub's `digest` for the uploaded zip matched its local SHA-256 (4778272225b8...), and `OpenJamboree update` from that install reported "You have the latest version (1.0.3)". | works |
+| 2026-12-07 | Balloon map FPS (owner, then background, bug 38) | Owner: 60 FPS up to the Plaza, 40-45 on the Hot-Air Balloon map and after, at any resolution, on the multi-controller branch build. Background replays: every build (branch, `main`, the 2026-11-26 reference) lands on either 60 or ~49 per run; `fps_limit=0` gives ~49 every time. Older than local multiplayer, not fixed |
+| 2026-12-07 | Several controllers (owner, physical) | Owner: with two controllers paired, each one now plays as its own player ("Separate controllers are now working properly"). After a restart the Hot-Air Balloon map held 60 FPS (bug 38 is intermittent per launch). | works (M20) |
+| 2026-12-06 | Several controllers (background, bug 36) | Owner: with several controllers paired, the game saw them all as one player. After the fix, from the `raceway-turn-02` checkpoint with `SWR_VIRTUAL_PADS=3`, picking 4 on "How many people will play on this system?" showed a controller with player lights 1-4 on each card and went on to the four-player "Change guest settings?" screen; the log listed controllers 2-4 connected. Without the virtual pads only card 1 had a controller and the game stayed on the count screen. The guest cards' name text reads "ues" (pre-existing text drawing issue, not from this change). | works with virtual pads; physical controllers pending (M20) |
+| 2026-12-07 | Release 1.0.6 (background) | Built from a fresh clone of `main` at 6b52f63 (38.1 MB, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in about 15 minutes (554 units); `setup.log` says release 1.0.6. The game booted in background mode at 59-60 FPS with `build: OpenJamboree 1.0.6`. GitHub's `digest` for the uploaded zip matched its local SHA-256 (298cc76cffdb...), and `releases/latest` is v1.0.6. | works |
 | 2026-12-06 | Release 1.0.5 (background, owner's Legion Go) | Built from a fresh clone of `main` at 89dece5 (38.1 MB, same file list as 1.0.4, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 14 minutes (554 units); the game booted to the Raceway flyover at 60 FPS in background mode, drawn right, with `build: OpenJamboree 1.0.5` and `gpu: compute results are read back by a driver call` (NVIDIA keeps the old readback). The 1.0.5 runtime on the owner's Legion Go (Radeon 780M, Lenovo driver 25.10.20) used `persistently mapped buffers` and ran without a crash at 42-49 FPS (owner: ran correctly). GitHub's `digest` for the uploaded zip matched its local SHA-256 (4fa5879ee127...), and `releases/latest` is v1.0.5. Not yet confirmed on the cards that crashed (RX 9070, RX 7800 XT). | works on NVIDIA and the Legion Go; AMD cards waiting on reports (#32, #47) |
 | 2026-12-05 | Release 1.0.4 (background) | Built from a fresh clone of `main` at 5b2f1d5 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 15 minutes (554 units), `setup.log` says release 1.0.4, and the marker says release `1.0.4`, game 1.1.0. The game booted into the intro (Mega Wiggler's Tree Party scene) at 60 FPS in background mode, with `build: OpenJamboree 1.0.4` and `gpu: buffers are read back with glGetBufferSubData` (NVIDIA keeps the old readback). GitHub's `digest` for the uploaded zip matched its local SHA-256 (68c9ba5a3aaf...), and `OpenJamboree update --check` reported "You have the latest version (1.0.4)". | works |
 | 2026-12-04 | RecompLauncher keys per game (manifest only) | RecompLauncher 0.95 (its #872) asks for prod.keys and title.keys as a file the player picks for each game; the old `"shared": "switch.prod-keys"` form is still read but will be dropped. `recomplauncher.json` now writes the `keys` input in the per-game form (same id and label) and adds an optional `title-keys` input, both shown only for a `.nsp`/`.xci` pick and passed as `--keys=` and `--title-keys=` (prepare.py already took `--title-keys`; an unpicked title.keys leaves its argument out). The game input now has `check.ids` with the title ID 0100965017338000 (from prepare.py and the label), so the launcher refuses another game's copy and can show Verified Copies; no update ID is listed, since the port takes the base game only. Validated against the launcher's current schema (jsonschema, Draft 7): 0 errors. | done; not yet tried in a real launcher install (M18) |
@@ -1115,7 +1173,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M13 | First load after a shader cache reset | After the next playtest update, start a new Roll 'em Raceway party and hover new characters. Is there a freeze, and how long do black areas last? | pending |
 | M19 | Hotkeys tab (F1) | Open F1, go to Hotkeys, change a key with Enter and with Left / Right, and with a controller (A, then a key). Does the new key work after closing the menu and after restarting the game? Is the swap clear when you pick a key another action uses? | pending |
 | M18 | Start screen and Recomp Launcher | Run `OpenJamboree.exe` in the project folder: does Play start the game with your saves? Try Settings (change a value, check it in game), Tools (back up saves, shortcut) and Game files (Build again shows progress), with the mouse, keys and a controller. F11 toggles fullscreen. Then add the release to the Recomp Launcher from a folder (Developer tools): does Easy Setup ask for the game and keys, build, and play? | pending |
-| M20 | Widescreen (F1, Graphics) | Set Aspect ratio to 21:9 with a 21:9 window or fullscreen on an ultrawide screen (or 32:9). Do the board, characters and HUD look right, and does switching back to 16:9 (console) look normal straight away? Play a minigame or two at the wide shape: anything cut off, stretched or empty at the sides? | pending |
+| M20 | Several controllers (bug 36) | Pair two to four controllers and start the game. Is each one its own player (check the log's `input: gamepad ... player N` lines), in the order they connected? Start a party with as many players: does each controller move its own character and play its own minigame side? Unplug and replug player 2's controller: does it come back as player 2? With `multi_controller=0`, do all controllers play as player 1 again? With a Switch and an Xbox controller: on each player's turn, after their first press, do the four-dot prompts show their own controller's positions (bug 37)? | confirmed 2026-12-07: separate controllers work as separate players (owner); the mixed-layout prompts weren't reported on separately |
+| M21 | Widescreen (F1, Graphics) | Set Aspect ratio to 21:9 with a 21:9 window or fullscreen on an ultrawide screen (or 32:9). Do the board, characters and HUD look right, and does switching back to 16:9 (console) look normal straight away? Play a minigame or two at the wide shape: anything cut off, stretched or empty at the sides? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
@@ -1130,16 +1189,20 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
    NVIDIA's first in-process binary load (20-700 ms with a cold driver cache) is the remaining first-load stall.
    Shaders never seen on the machine would need precompiling from the dump's own shader archives (option B in bug 29).
 3. Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
-4. Record the results of owner checks M1-M10, M12, M13, M15, M17, M18 and M20 in the playtest log (section 7).
+4. Record the results of owner checks M1-M10, M12, M13, M15, M17, M18 and M21 in the playtest log (section 7).
+   Local multiplayer (bug 36) is done on Windows; left out: motion (at rest) and single Joy-Con mode for players 2-8,
+   and more than one player on Linux (X11).
    Run the F1 settings menu on Linux (X11) once, since it has only been compile-checked there.
 5. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
 6. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
 7. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
    game's own fade or a rendering bug.
 8. Hold-to-start ("-/+ Start!" in minigame practice) and other hold inputs with a real pad.
-9. Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
+9. Balloon map frame rate (bug 38): time the game's per-frame wait on that screen (vsync event vs GPU fence), and
+   the 1920x1080 pass that reads 10-14 ms of GPU time at any resolution.
+   Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
 10. Packaging: make `--link` the tool's default, and a release check that no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-11. Release: 1.0.5 is out (2026-12-06; 1.0.4 on 2026-12-05, 1.0.3 on 2026-12-03, 1.0.1 and 1.0.2 on 2026-12-01, 1.0.0 on 2026-11-30). Next: submit it to the RecompLauncher catalog (recomplauncher.com/submit?platform=pc,
+11. Release: 1.0.6 is out (2026-12-07; 1.0.5 on 2026-12-06, 1.0.4 on 2026-12-05, 1.0.3 on 2026-12-03, 1.0.1 and 1.0.2 on 2026-12-01, 1.0.0 on 2026-11-30). Next: submit it to the RecompLauncher catalog (recomplauncher.com/submit?platform=pc,
     after a release carrying the new `recomplauncher.json`) and point the README badge at its game page, and test it on AMD and Intel graphics. Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
     as a `.tar.xz` and an AppImage.
 15. Widescreen: scenes that show black past their edge at 32:9 (the minigame preview); the HUD stays in the 16:9
