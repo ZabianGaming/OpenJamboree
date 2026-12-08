@@ -1165,7 +1165,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
    the 1920x1080 pass that reads 10-14 ms of GPU time at any resolution.
    Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
 10. Packaging: make `--link` the tool's default, and a release check that no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-11. Release: 1.0.5 is out (2026-12-06; 1.0.4 on 2026-12-05, 1.0.3 on 2026-12-03, 1.0.1 and 1.0.2 on 2026-12-01, 1.0.0 on 2026-11-30). Next: submit it to the RecompLauncher catalog (recomplauncher.com/submit?platform=pc,
+11. Release: 1.0.6 is out (2026-12-07; 1.0.5 on 2026-12-06, 1.0.4 on 2026-12-05, 1.0.3 on 2026-12-03, 1.0.1 and 1.0.2 on 2026-12-01, 1.0.0 on 2026-11-30). Next: submit it to the RecompLauncher catalog (recomplauncher.com/submit?platform=pc,
     after a release carrying the new `recomplauncher.json`) and point the README badge at its game page, and test it on AMD and Intel graphics. Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
     as a `.tar.xz` and an AppImage.
 14. Game updates (after 1.0, decided 2026-11-30): multi-version setup aimed at 2.4.0, the only update a Switch can

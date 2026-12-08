@@ -1,4 +1,4 @@
-OpenJamboree (unreleased)
+OpenJamboree 1.0.6 (2026-12-07) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 - Local multiplayer: each controller is now its own player, in the order they connect (the first is player 1, which
   also has the keyboard). Before, every controller played as player 1. "Controllers: All as player 1" in Settings
