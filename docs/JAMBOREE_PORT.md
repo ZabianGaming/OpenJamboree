@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-07. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -45,9 +45,9 @@ Last updated 2026-12-06. Keep this table current with every change (see `AGENTS.
 | Audio | audren mixer runs (DSP-ADPCM voices, BFSTM streams); a stalled output device no longer freezes the game (bug 20). Not checked by ear |
 | Background test evidence | Explicit milestone screenshots, bounded automatic captures, and cleanup for finished replays (bug 23) |
 | In-game settings (F1) | **F1** opens one settings menu, drawn by the renderer inside the game window on Windows and Linux. It reopens on the tab used last, and Q/E, Tab, L/R or a click switch tabs. Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit (30, 60, 90, 120 or unlimited) and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
-| Widescreen (F1, `aspect_ratio=`) | 16:10, 21:9, 32:9 or the window's shape, changed live from F1. The 3D view widens and the HUD keeps its shape, centred (bugs 36-37). Some scenes show their edge at 32:9 |
+| Widescreen (F1, `aspect_ratio=`) | 16:10, 21:9, 32:9 or the window's shape, changed live from F1. The 3D view widens and the HUD keeps its shape, centred (bugs 39-40). Some scenes show their edge at 32:9. Owner-confirmed in play (M21) |
 | Local Windows playtest builds | `tools/dev/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
-| Owner checks | M1-M10, M12, M13, M15, M17, M18 and M21 pending. The owner confirmed M11 on the updated runtime and M20 (several controllers) (section 7) |
+| Owner checks | M1-M10, M12, M13, M15, M17 and M18 pending. The owner confirmed M11 on the updated runtime, M20 (several controllers) and M21 (widescreen) (section 7) |
 
 Fastest path to a board with a save (keys): + skips the intro, Q+E at the title, A through the plaza, then in the
 balloon pick Mario Party; ~2.5 min from launch. With `tools/dev/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
@@ -715,6 +715,32 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
   untested graphics note and the opt-in crash dump.
 
+### Bug 39: after changing the picture shape, the 3D view stayed squeezed or stretched (fixed)
+
+- Evidence: owner screenshots on Mega Wiggler's Tree Party. After switching the new Aspect ratio setting back to
+  16:9 (console) in F1, Mario looked thin and more of the board showed at the sides, until the camera next changed
+  (the turn menu could stay like that for a long time). The same happened the other way after switching to 21:9.
+- Cause: the game reads the aspect ratio only when it sets a camera up. The perspective setter (0x884CDD4: camera,
+  fovy, aspect, near, far) bakes it into the camera's matrix, while the window stretch changed at once.
+- Fix: every camera move goes through 0x884CA80 (view x projection). A hook at its entry rebuilds a perspective
+  camera (kind +480 = 0) through the setter when its stored aspect (+472) came from the setting but isn't the
+  current one. The runtime marks the values it hands out by their two lowest bits (10, a change under 1e-7), so the
+  game's own ratios (render-to-texture cameras, for example) are left alone. Checked in background play: 16:9 to
+  32:9 and back on the board, Mario and the board at the right shape two seconds after each switch.
+
+### Bug 40: the HUD and menus were stretched with a wide aspect ratio (fixed)
+
+- Evidence: at 21:9 the HUD was about 1.3x too wide, at 32:9 2x. Fl4sh's emulator mod "Adjusted HUD" sets the
+  boot-time BaseWidth setting (0x852AA70, param flags byte changed from 3 to 20 so the settings file doesn't override
+  it); that works only from boot and the flags change crashed at boot here when given another value.
+- Cause: the HUD and menus are drawn by one orthographic camera of the same class (kind 3, +-960 x +-540), made
+  once at boot by 0x885B070 from BaseWidth/BaseHeight through 0x884D37C and never rebuilt.
+- Fix: a hook records that camera's address, and the runtime widens it to +-540 x aspect while the game runs
+  (projection +192, inverses +256 and +384, view x projection +320, rect +448, aspect +472), changing only values
+  equal to the current half-width or its inverse and only while the rect is still a symmetric 1080-high one. The
+  HUD keeps its shape, centred in the 16:9 area, and follows F1 on the next frame (log line `HUD camera: 1920 ->
+  2520 wide`). Widescreen HUD off in F1 (`wide_hud=0`) keeps it stretched.
+
 ### Bug 38: the balloon map runs at 43-50 FPS (investigated, not fixed; older than local multiplayer)
 - Symptom (owner, 2026-12-07, RTX 4060 Ti, i7-13700F): 60 FPS on the title, menus and Plaza, then 40-45 FPS from
   the Hot-Air Balloon map (Mario Party, minigames, Bowser, Koopathlon) on, at any resolution (100% gave 43-51 too).
@@ -801,39 +827,13 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   launcher's shared keys, replaced by per-game keys in 1.0.3 (#35). The RX 9070 XT review is the same crash as issue
   #32 (bug 34): AMD remains untested.
 
-### Bug 36: after changing the picture shape, the 3D view stayed squeezed or stretched (fixed)
-
-- Evidence: owner screenshots on Mega Wiggler's Tree Party. After switching the new Aspect ratio setting back to
-  16:9 (console) in F1, Mario looked thin and more of the board showed at the sides, until the camera next changed
-  (the turn menu could stay like that for a long time). The same happened the other way after switching to 21:9.
-- Cause: the game reads the aspect ratio only when it sets a camera up. The perspective setter (0x884CDD4: camera,
-  fovy, aspect, near, far) bakes it into the camera's matrix, while the window stretch changed at once.
-- Fix: every camera move goes through 0x884CA80 (view x projection). A hook at its entry rebuilds a perspective
-  camera (kind +480 = 0) through the setter when its stored aspect (+472) came from the setting but isn't the
-  current one. The runtime marks the values it hands out by their two lowest bits (10, a change under 1e-7), so the
-  game's own ratios (render-to-texture cameras, for example) are left alone. Checked in background play: 16:9 to
-  32:9 and back on the board, Mario and the board at the right shape two seconds after each switch.
-
-### Bug 37: the HUD and menus were stretched with a wide aspect ratio (fixed)
-
-- Evidence: at 21:9 the HUD was about 1.3x too wide, at 32:9 2x. Fl4sh's emulator mod "Adjusted HUD" sets the
-  boot-time BaseWidth setting (0x852AA70, param flags byte changed from 3 to 20 so the settings file doesn't override
-  it); that works only from boot and the flags change crashed at boot here when given another value.
-- Cause: the HUD and menus are drawn by one orthographic camera of the same class (kind 3, +-960 x +-540), made
-  once at boot by 0x885B070 from BaseWidth/BaseHeight through 0x884D37C and never rebuilt.
-- Fix: a hook records that camera's address, and the runtime widens it to +-540 x aspect while the game runs
-  (projection +192, inverses +256 and +384, view x projection +320, rect +448, aspect +472), changing only values
-  equal to the current half-width or its inverse and only while the rect is still a symmetric 1080-high one. The
-  HUD keeps its shape, centred in the 16:9 area, and follows F1 on the next frame (log line `HUD camera: 1920 ->
-  2520 wide`). Widescreen HUD off in F1 (`wide_hud=0`) keeps it stretched.
-
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
   its 16:9 image, with wider cameras, and the window shows it stretched to 16:10, 21:9, 32:9 or the window's own
   shape. The recompiler turns the game's 16:9 constants into reads of a live value (`nxloader.TUNE_SITES`, checked
   against the original words of 1.1.0; sites from Fl4sh's 21:9 mod), cameras follow a change on the next frame
-  (bug 36) and the HUD camera is widened by the runtime (bug 37). Code and runtime must match: `RtAPI` gained
+  (bug 39) and the HUD camera is widened by the runtime (bug 40). Code and runtime must match: `RtAPI` gained
   `tune`, so the code ABI is 2. A higher resolution scale keeps a wide picture sharp.
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
   - Log header (`main.c` `log_header`): `system:` Windows build (and Wine), CPU, threads and RAM; `build:` the
@@ -1077,7 +1077,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
-| 2026-12-06 | Widescreen (background, owner) | Owner: after switching back to 16:9 the board looked squeezed (Mario thin); fixed as bug 36. Owner asked for the HUD to keep its shape before shipping; fixed as bug 37. Background: 16:9 to 21:9 to 32:9 and back on Mega Wiggler's Tree Party, 3D and HUD at the right shape 2 s after each switch, no crash. At 32:9 some scenes (the minigame preview) show black past the level's edge, as on the emulator mod. | fixed; edges at 32:9 open |
+| 2026-12-07 | Widescreen with 1.0.6 merged (owner, then background) | Branch build rebuilt after main 1.0.6 (local multiplayer) was merged in: the runtime only changed, so the code DLL was kept. Background boot to a board intro, no errors. Owner playtest of that build: everything working, widescreen and several controllers (M21). | works (M21) |
+| 2026-12-06 | Widescreen (background, owner) | Owner: after switching back to 16:9 the board looked squeezed (Mario thin); fixed as bug 39. Owner asked for the HUD to keep its shape before shipping; fixed as bug 40. Background: 16:9 to 21:9 to 32:9 and back on Mega Wiggler's Tree Party, 3D and HUD at the right shape 2 s after each switch, no crash. At 32:9 some scenes (the minigame preview) show black past the level's edge, as on the emulator mod. | fixed; edges at 32:9 open |
 | 2026-12-03 | Release 1.0.3 (background) | Built from a fresh clone of `main` at a300468 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 16 minutes, wrote `recompdata/setup.log`, and the marker says release `1.0.3`, game 1.1.0. The game booted into the intro movie in background mode, with the new log header (`build: OpenJamboree 1.0.3, game 1.1.0 (code 3d58c3215ca0e8e8)`) and no driver messages. GitHub's `digest` for the uploaded zip matched its local SHA-256 (4778272225b8...), and `OpenJamboree update` from that install reported "You have the latest version (1.0.3)". | works |
 | 2026-12-07 | Balloon map FPS (owner, then background, bug 38) | Owner: 60 FPS up to the Plaza, 40-45 on the Hot-Air Balloon map and after, at any resolution, on the multi-controller branch build. Background replays: every build (branch, `main`, the 2026-11-26 reference) lands on either 60 or ~49 per run; `fps_limit=0` gives ~49 every time. Older than local multiplayer, not fixed |
 | 2026-12-07 | Several controllers (owner, physical) | Owner: with two controllers paired, each one now plays as its own player ("Separate controllers are now working properly"). After a restart the Hot-Air Balloon map held 60 FPS (bug 38 is intermittent per launch). | works (M20) |
@@ -1174,7 +1175,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M19 | Hotkeys tab (F1) | Open F1, go to Hotkeys, change a key with Enter and with Left / Right, and with a controller (A, then a key). Does the new key work after closing the menu and after restarting the game? Is the swap clear when you pick a key another action uses? | pending |
 | M18 | Start screen and Recomp Launcher | Run `OpenJamboree.exe` in the project folder: does Play start the game with your saves? Try Settings (change a value, check it in game), Tools (back up saves, shortcut) and Game files (Build again shows progress), with the mouse, keys and a controller. F11 toggles fullscreen. Then add the release to the Recomp Launcher from a folder (Developer tools): does Easy Setup ask for the game and keys, build, and play? | pending |
 | M20 | Several controllers (bug 36) | Pair two to four controllers and start the game. Is each one its own player (check the log's `input: gamepad ... player N` lines), in the order they connected? Start a party with as many players: does each controller move its own character and play its own minigame side? Unplug and replug player 2's controller: does it come back as player 2? With `multi_controller=0`, do all controllers play as player 1 again? With a Switch and an Xbox controller: on each player's turn, after their first press, do the four-dot prompts show their own controller's positions (bug 37)? | confirmed 2026-12-07: separate controllers work as separate players (owner); the mixed-layout prompts weren't reported on separately |
-| M21 | Widescreen (F1, Graphics) | Set Aspect ratio to 21:9 with a 21:9 window or fullscreen on an ultrawide screen (or 32:9). Do the board, characters and HUD look right, and does switching back to 16:9 (console) look normal straight away? Play a minigame or two at the wide shape: anything cut off, stretched or empty at the sides? | pending |
+| M21 | Widescreen (F1, Graphics) | Set Aspect ratio to 21:9 with a 21:9 window or fullscreen on an ultrawide screen (or 32:9). Do the board, characters and HUD look right, and does switching back to 16:9 (console) look normal straight away? Play a minigame or two at the wide shape: anything cut off, stretched or empty at the sides? | confirmed 2026-12-07: the owner played the widescreen branch build (with 1.0.6 local multiplayer merged in) and everything worked |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
@@ -1189,7 +1190,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
    NVIDIA's first in-process binary load (20-700 ms with a cold driver cache) is the remaining first-load stall.
    Shaders never seen on the machine would need precompiling from the dump's own shader archives (option B in bug 29).
 3. Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
-4. Record the results of owner checks M1-M10, M12, M13, M15, M17, M18 and M21 in the playtest log (section 7).
+4. Record the results of owner checks M1-M10, M12, M13, M15, M17 and M18 in the playtest log (section 7).
    Local multiplayer (bug 36) is done on Windows; left out: motion (at rest) and single Joy-Con mode for players 2-8,
    and more than one player on Linux (X11).
    Run the F1 settings menu on Linux (X11) once, since it has only been compile-checked there.
