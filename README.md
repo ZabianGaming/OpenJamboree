@@ -28,6 +28,7 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Motion minigames | play as one Joy-Con: press F9, then the right stick (IJKL) tilts and O shakes |
 | Dialogs, text, dice counters, character previews | render (they were clipped away before) |
 | Party Plaza flyover | continuous paving and softer fountain highlights on Windows OpenGL |
+| Experimental Vulkan on Windows | Rainbow Galleria reaches turn one with the fountain Toad, Boo and the nearby planter shaded. See the [Vulkan roadmap](docs/PLAN_NATIVE_GPU.md) for remaining coverage. |
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
 | Local multiplayer | **done**: each paired controller is its own player (up to 8, Xbox and Switch mixed), in the order they connect; player 1 also has the keyboard |
@@ -125,7 +126,7 @@ the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap 
 | F4 | FPS limit on / off (60 or unlimited) |
 | F5 | diagnostic trace (to `captures/`, for bug reports) |
 | F6 | record an `.mp4` video (Windows) |
-| F7 | full-resolution PNG |
+| F7 | full-resolution PNG, including experimental Vulkan on Windows |
 | F8 | fast-forward: 1x, 2x, 4x (OpenGL) |
 | F9 | player 1: Pro Controller / one Joy-Con (motion minigames: the right stick tilts, O shakes; saved as `single_joycon=`) |
 | F10 | back to normal speed (1x) |
@@ -181,6 +182,9 @@ likely to want:
   again**.
 
 ## Developers
+
+For Vulkan development builds, setup can prepare local shader caches for Lumber Tumble and Roll 'em Raceway.
+See the [experimental Vulkan setup instructions](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development).
 
 **From source.**
 

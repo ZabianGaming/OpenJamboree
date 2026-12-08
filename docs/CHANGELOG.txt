@@ -1,3 +1,46 @@
+OpenJamboree (unreleased)
+
+- Experimental Vulkan setup has shader preparation profiles for Lumber Tumble and Roll 'em Raceway.
+- Developers can compare shader cache coverage between the same gameplay landmarks across replays.
+- Developers can verify that a Vulkan replay reached the expected scenes and report its validation errors and warnings.
+- Vulkan supplies the game's default coordinates when a vertex shader leaves a whole fragment input unwritten.
+- Vulkan preserves integer texture values read by compatible fragment texel fetches.
+- Vulkan preserves the shader's integer values when writing to the first integer colour target.
+- Developers can prepare isolated replays from current Jamboree builds and shared checkpoints.
+- Vulkan restores shading to the fountain Toad, Boo and the planter in Rainbow Galleria.
+- Developers can match archived Switch 1 Vulkan shader keys to the corresponding OpenGL shader
+  keys for draw comparisons.
+- Vulkan developers can display a selected texture sample or three intermediate shader values as
+  the fragment colour in an isolated replay.
+- Vulkan developers can trace changes to one render-target pixel across the draws of a frame.
+- Vulkan now fills indexed texture and sampler arrays backed by the same uniform-buffer handle.
+- Vulkan frame traces now show skipped draws and the texture descriptors used by the renderer.
+- Experimental Vulkan setup can reuse a local pipeline history for a matching graphics configuration.
+- Experimental Vulkan setup can prepare Galleria textures from the player's local game archive.
+- Developers can find which local game archives contain shaders missing during a replay.
+- Experimental Vulkan setup can prepare shaders from selected archives in the player's own game files.
+- Developers can compare Vulkan replay frame timings over the same window after a level opens.
+- Developers can trace which threads wake the game during board loading and sample where the main thread spends the later pause.
+- Vulkan skips an unused texture transparency scan with the default texture settings.
+- The Vulkan roadmap now tracks verified milestones and defines what must pass before the default renderer changes.
+- Developers can trace the presenting game thread's CPU time and waits during long gaps between Vulkan frames.
+- Windows playtest builds and background runs now default to the current branch's own game folder.
+- Vulkan does less memory setup work when opening a board.
+- Developers can trace slow file reads and Vulkan work around board loads.
+- Vulkan can preload part of an existing ASTC texture pack into RAM for faster lookup during play.
+- Vulkan developers can report the busiest command type on slow frames.
+- Vulkan slow-frame logs report command replay time. Pipeline prewarm reports when the shader cache lacks entries.
+- Vulkan slow-frame logs report how much texture upload time was spent finishing outstanding ASTC work.
+- Developers: the experimental Vulkan renderer plays the opening movie and reaches the player-count menu. Switch 1
+  textures now use the correct byte order, clearing the stripes in the title logo and menu text.
+- Vulkan diagnostics: `NXRT_VK_SHOT_WINDOW=1` captures the scaled window image for the same frame as the source PNG.
+- Vulkan renders the animated title and Offline Data backdrops by resolving textures stored in shader uniform buffers.
+- Vulkan runs Raceway draws that use empty color attachment slots instead of skipping them as missing targets.
+- F7 saves a full-resolution PNG with the experimental Windows Vulkan renderer.
+- Developers can prewarm the Vulkan shader cache from a previous run's local captures to avoid translating those shaders in play.
+- The replay cleanup tool supports current Jamboree replays and clears their Vulkan shader and texture caches while keeping logs and saves.
+- Scheduled input and shutdown follow the game window when the Vulkan runtime relaunches to reserve guest memory.
+
 OpenJamboree 1.0.6 (2026-12-07) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 - Local multiplayer: each controller is now its own player, in the order they connect (the first is player 1, which

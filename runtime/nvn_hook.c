@@ -103,11 +103,21 @@ void nvn_census_tick(void){
 
 /* ---------------------------------------------------------------- SWR_GPU=nvn: the game's NVN calls land in runtime/nvn, nothing of the driver in sdk runs */
 #ifdef SWR_HAVE_NVN
+#include "gpu.h"
 #include "nvn/host/nvn_rt_api.h"
 int g_gpu_nvn;
 static GuestFn g_hle_boot;
+static u32 g_present_slot=NVN_SLOTS;
 static void nvn_hle_thunk(CPU* RESTRICT c, u64 e){
-  nxrt_hle_table[(e-g_nvn_lo)>>2].adapter((void*)c); c->pc=c->x[30]; }
+  u32 slot=(u32)((e-g_nvn_lo)>>2);
+  u64 start=0;
+  if(g_guest_timing){
+    if(slot==g_present_slot) guest_timing_present();
+    start=guest_timing_begin();
+  }
+  nxrt_hle_table[slot].adapter((void*)c);
+  if(start) guest_timing_end(start,GT_NVN,nxrt_hle_table[slot].name,0);
+  c->pc=c->x[30]; }
 
 int gpu_nvn_wanted(void){ const char* g=getenv("SWR_GPU"); return g && !strcmp(g,"nvn"); }
 
@@ -119,9 +129,12 @@ static void nvn_hle_install(u64 (*find)(const char*)){
   if(!a) fatal("SWR_GPU=nvn: this game has no nvnBootstrapLoader");
   if(nxrt_hle_count>NVN_SLOTS) fatal("too many NVN entries");
   _Static_assert(offsetof(CPU,v)==280,"the layout nvn/host/nxw/guest_cpu.h copies");
-  for(u32 i=0;i<nxrt_hle_count;i++) g_disp[((g_nvn_lo-g_code_lo)>>2)+i]=nvn_hle_thunk;
+  for(u32 i=0;i<nxrt_hle_count;i++){
+    g_disp[((g_nvn_lo-g_code_lo)>>2)+i]=nvn_hle_thunk;
+    if(g_guest_timing && !strcmp(nxrt_hle_table[i].name,"nvnQueuePresentTexture")) g_present_slot=i;
+  }
   g_hle_boot=g_disp[(a-g_code_lo)>>2]; g_disp[(a-g_code_lo)>>2]=nvn_hle_boot;
-  g_gpu_nvn=1; nvn_host_init();
+  g_gpu_nvn=1; nvn_host_init(gob_native_on());
   { char e[1400]; /* the shader cache from tools/nxshader and the driver's pipeline cache: in the game's folder, C: is not for this */
     if(!getenv("NXRT_SHADER_CACHE")){ snprintf(e,sizeof e,"NXRT_SHADER_CACHE=%s%s_nvn" SWR_SEP "cache",g_exedir,g_exename); _putenv(e); }
     if(!getenv("NXRT_SHADER_TOOL")) _putenv("NXRT_SHADER_TOOL=off");
@@ -189,9 +202,15 @@ void swr_nvn_frame(void){
 /* the next presented frame as a PNG; waits a moment for it, the final screenshot is followed by ExitProcess */
 void nvn_shot(const char* path){ char p[1200]; snprintf(p,sizeof p,"%s.png",path); remove(p); { extern void plat_mkdir_for(const char*); plat_mkdir_for(p); } dm_gfx_shot_at(p);
   for(int i=0;i<600;i++){ FILE* f=fopen(p,"rb"); if(f){ fclose(f); plat_sleep_ns(100000000); return; } plat_sleep_ns(10000000); } }
+/* The window message thread keeps responding while the renderer processes an F7 request. */
+void nvn_request_capture(const char* path){
+  const char* backend=getenv("NXRT_GFX");
+  if(backend && !strcmp(backend,"vulkan")){ extern void vks_shot_request(const char*); vks_shot_request(path); }
+}
 #else
 int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; }
 void nvn_window_set(void* h){ (void)h; }
 void nvn_window_resized(int w, int h){ (void)w; (void)h; }
 void nvn_shot(const char* path){ (void)path; }
+void nvn_request_capture(const char* path){ (void)path; }
 #endif

@@ -116,3 +116,8 @@ launcher/app/obj/
 /VERSION.txt
 dist/
 recompdata/
+
+# the native renderer's prebuilt shader translator (Ryujinx-based, MIT; licences beside it)
+!tools/nxshader/xlate_bin/*.dll
+# native renderer library build output (tools/build_nvn.py)
+build/
