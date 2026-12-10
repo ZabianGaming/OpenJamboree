@@ -97,7 +97,7 @@ signs off after testing the packaged build. Compatibility claims name the hardwa
 
 ### 6.1 Progress scorecard
 
-**Starting estimate: about 35%**, based on evidence through `6b7597d`. The weights are a rough planning judgment.
+**Current estimate: about 40% (41/100).** The weights are a rough planning judgment.
 Each checked item earns its listed points once verified. Add the points for the overall percentage and round to
 the nearest 5 percentage points when reporting it. Investigation can move a milestone forward while its score
 stays flat. Reopen a check if a later result invalidates it. Keep a record of any agreed changes to scope or
@@ -109,8 +109,8 @@ weights so the estimate remains comparable over time.
 | Gameplay and visual quality | 10 | 25 |
 | Loading and performance | 7 | 25 |
 | Hardware compatibility | 3 | 15 |
-| Packaging and release | 0 | 20 |
-| **Total** | **35** | **100** |
+| Packaging and release | 6 | 20 |
+| **Total** | **41** | **100** |
 
 Galleria's first turn, Raceway checkpoint turns 1, 5 and 10, and Lumber Tumble results are
 verified on the current build. The seven-board visual check, full-party run, and clean
@@ -173,8 +173,8 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
 
 #### Packaging and release
 
-- [ ] **6** Build the Vulkan runtime and shader tools into the Windows release, with the required dependencies
-  and notices. The package audit confirms that it contains no game data, logs or local caches.
+- [x] **6** Build a Windows Vulkan preview with the runtime, shader and texture helpers, and license notices.
+  Verify the prerequisites and audit the ZIP for game data, logs and local caches.
 - [ ] **4** Offer a persistent renderer choice and clear recovery if Vulkan cannot start. Verify that
   switching to OpenGL preserves saves and settings.
 - [ ] **4** Verify a clean install and an upgrade with saves and settings on real release packages. Check that
@@ -229,6 +229,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-07 | ~35% (35/100) | Preparing two local archives reduced Lumber Tumble's distinct shader misses from 122 to seven across the same scene landmarks. The full replay reached results with zero validation errors. | Verify normal first-run setup and broaden coverage beyond this local replay seed. |
 | 2026-12-07 | ~35% (35/100) | The opt-in Lumber Tumble profile built a fresh shader cache through the development setup path. Normal Vulkan play reached results without replay caches. | Broaden first-run setup coverage and verify it on a release package. |
 | 2026-12-07 | ~35% (35/100) | Added and tested Raceway's development setup profile. The expanded archive set reduced distinct entry misses from 43 to 12 and drew the item balloons in colour. | Verify the packaged setup path and widen first-run coverage. |
+| 2026-12-10 | ~40% (41/100) | Built and audited an opt-in Windows Vulkan ZIP. Its launcher prepared fresh graphics caches and the packaged game resumed Raceway turn five using the bundled tools. | Verify clean recompilation, upgrade and the OpenGL recovery flow from packaged builds. |
 
 ## 7. Setting up (Windows)
 

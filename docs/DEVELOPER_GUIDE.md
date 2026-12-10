@@ -95,8 +95,8 @@ deps/python/python.exe launcher/prepare.py --game <game-folder> --data <developm
 Repeat `--prewarm-vulkan` for each desired archive under `romfs/Archive`. On an existing prepared install you
 can omit `--game`. The setup flag also runs when the game executable is current. It writes a local shader cache
 under the selected install and reuses valid translations on repeat runs. It currently covers recognized Switch 1
-shader records in selected archives. Other shaders can still be translated while playing. Normal release packages
-still need the Vulkan tooling before this can run there.
+shader records in selected archives. Other shaders can still be translated while playing. The optional Windows
+Vulkan preview carries the same helpers under `deps/vulkan`.
 
 On a development install, choose a shader profile to prepare the shared, menu and
 route archives together. Raceway includes the shared board and Yoshi shaders used
@@ -250,11 +250,29 @@ later still use the disk path. Verify the preload and the per-window count serve
 
 `NXRT_VK_SHOT=600,1800` with `NXRT_VK_SHOT_DIR=<dir>` schedules Vulkan PNGs by present number.
 Set `NXRT_VK_SHOT_WINDOW=1` to also save the scaled, letterboxed window image beside each source PNG.
-In background runs, post Q+E together for L+R at the title. Release builds don't include Vulkan yet.
+In background runs, post Q+E together for L+R at the title.
 If Vulkan relaunches to reserve guest memory, the runner uses the restarted game's window for scheduled
 input and captures, then checks the original process for the exit code.
 
 ### OpenJamboree release package and Recomp Launcher
+
+To make a separate Windows Vulkan preview ZIP, run the following from a Vulkan development checkout:
+
+```powershell
+powershell -File launcher/make_release.ps1 -Version 1.0.6-preview.1 -VulkanPreview
+```
+
+Unpack the `-VulkanPreview.zip` into its own directory. The preview needs a Vulkan-capable Windows driver,
+the .NET 10 Runtime (x64), and the Microsoft Visual C++ Redistributable (x64). It includes embedded Python,
+the shader translator, SPIRV-Tools and the texture helper. The standard package still runs OpenGL.
+Run normal game setup first. With the game closed, set `renderer=vulkan` in `recompdata/game/Jamboree.ini`.
+Optionally prepare local graphics caches from the extracted archives before a first Raceway visit:
+
+```powershell
+.\OpenJamboree.exe prepare --data recompdata --prewarm-vulkan-profile raceway --prewarm-vulkan-textures bd~bd04.nx.bea
+```
+
+Use a fresh directory if overriding `-Stage`. This package is for manual testing in its own folder.
 
 `launcher/make_release.ps1 -Version <x.y.z>` builds `dist/OpenJamboree-v<x.y.z>-Windows-x64.zip`: the tracked and new
 source (without `_work/`), `recomplauncher.json` at the top, the runtime built from this source with GCC,

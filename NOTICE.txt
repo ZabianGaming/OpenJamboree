@@ -60,8 +60,10 @@ renderdoc_app.h ((c) Baldur Karlsson, MIT), each with its licence text.
 
 Its shaders are translated by tools/nxshader (nxnative's translator built on Ryujinx's, MIT; the prebuilt translator in
 tools/nxshader/xlate_bin carries LICENSE-Ryujinx.txt and LICENSE-nxnative.txt). Both came from the Switch2Recomp
-repository (https://github.com/SwitchRECOMP-Dev/Switch2RECOMP, AGPL v3) for the native renderer work; release builds
-don't include them yet.
+repository (https://github.com/SwitchRECOMP-Dev/Switch2RECOMP, AGPL v3) for the native renderer work.
+The optional Windows Vulkan preview includes Khronos SPIRV-Tools 2026.4 from conda-forge under Apache-2.0.
+Its license is in deps/vulkan/LICENSE-SPIRV-Tools.txt. The preview uses the installed .NET 10 runtime,
+Microsoft Visual C++ x64 runtime and Vulkan-capable graphics driver.
 
 Eden renderer (renderer=eden): runtime/edenvk/src contains video_core, shader_recompiler and parts of common from the
 Eden Emulator Project (GPL-3.0-or-later, https://git.eden-emu.dev/eden-emu/eden), which includes code from the yuzu

@@ -72,11 +72,13 @@ def main():
     args = parser.parse_args()
     paths = archive_paths(parser, args.romfs, args.archive)
     root = HERE.parents[1]
-    helper = root / 'build' / 'nvn' / 'vk_texture_prep.exe'
+    helper = root / 'deps' / 'vulkan' / 'vk_texture_prep.exe'
     try:
         if sys.platform != 'win32':
             raise RuntimeError('Vulkan texture preparation requires Windows')
-        subprocess.run([sys.executable, str(root / 'tools' / 'build_nvn.py'), '--texture-prep'], check=True)
+        if not helper.is_file():
+            subprocess.run([sys.executable, str(root / 'tools' / 'build_nvn.py'), '--texture-prep'], check=True)
+            helper = root / 'build' / 'nvn' / 'vk_texture_prep.exe'
         cache = args.cache.resolve()
         cache.mkdir(parents=True, exist_ok=True)
         env = dict(os.environ, NXRT_VK_ASTC_PACK='1', NXRT_VK_ASTC_PACK_DIR='.')

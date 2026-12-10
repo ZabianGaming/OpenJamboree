@@ -51,9 +51,11 @@ def vulkan_include():
 
 
 def spirv_tool(name):
-    """spirv-val, spirv-opt, spirv-dis: NXSHADER_TOOLS, a local SPIRV-Tools build, the Vulkan SDK, then the PATH."""
+    """Find a SPIRV-Tools binary in the override, package, local build, Vulkan SDK or PATH."""
     exe = name + ('.exe' if os.name == 'nt' else '')
-    return _first(os.path.join(os.environ['NXSHADER_TOOLS'], exe) if os.environ.get('NXSHADER_TOOLS') else None, ext('spirv-tools-build', 'tools', exe),
+    return _first(os.path.join(os.environ['NXSHADER_TOOLS'], exe) if os.environ.get('NXSHADER_TOOLS') else None,
+                  os.path.join(ROOT, 'deps', 'vulkan', exe), os.path.join(PARENT, 'deps', 'vulkan', exe),
+                  ext('spirv-tools-build', 'tools', exe),
                   os.path.join(VULKAN_SDK, 'Bin', exe) if VULKAN_SDK else None) or shutil.which(name)
 
 

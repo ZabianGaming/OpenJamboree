@@ -146,7 +146,11 @@ static void nvn_hle_install(u64 (*find)(const char*)){
     for(int i=0;i<4 && !sc[0];i++){ snprintf(x,sizeof x,"%s%stools" SWR_SEP "nxshader" SWR_SEP "nxs_live.py",g_exedir,up[i]); FILE* f=fopen(x,"rb"); if(f){ fclose(f); snprintf(sc,sizeof sc,"%s",x); }
       if(!sc[0]){ snprintf(x,sizeof x,"%s%snxshader" SWR_SEP "nxs_live.py",g_exedir,up[i]); f=fopen(x,"rb"); if(f){ fclose(f); snprintf(sc,sizeof sc,"%s",x); } } }
 #ifdef _WIN32
-    for(int i=0;i<4 && !py[0];i++){ snprintf(x,sizeof x,"%s%spython\\python.exe",g_exedir,up[i]); FILE* f=fopen(x,"rb"); if(f){ fclose(f); snprintf(py,sizeof py,"%s",x); } }
+    for(int i=0;i<4 && !py[0];i++){
+      snprintf(x,sizeof x,"%s%sdeps\\python\\python.exe",g_exedir,up[i]); FILE* f=fopen(x,"rb");
+      if(!f){ snprintf(x,sizeof x,"%s%spython\\python.exe",g_exedir,up[i]); f=fopen(x,"rb"); }
+      if(f){ fclose(f); snprintf(py,sizeof py,"%s",x); }
+    }
     if(!py[0]) snprintf(py,sizeof py,"python");
 #else
     snprintf(py,sizeof py,"python3");

@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- The optional Windows Vulkan preview includes the shader and texture tools for preparing a local graphics cache.
 - Experimental Vulkan setup has shader preparation profiles for Lumber Tumble and Roll 'em Raceway.
 - Developers can compare shader cache coverage between the same gameplay landmarks across replays.
 - Developers can verify that a Vulkan replay reached the expected scenes and report its validation errors and warnings.

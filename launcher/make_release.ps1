@@ -1,28 +1,63 @@
 # Builds the Windows release: dist/OpenJamboree-v<version>-Windows-x64.zip, for the Recomp Launcher and for players who
 # unzip it and run OpenJamboree.exe (the start screen).
-#   powershell -File launcher/make_release.ps1 -Version 0.1.0 [-Stage <folder>]
+#   powershell -File launcher/make_release.ps1 -Version 0.1.0 [-Stage <new-folder>] [-VulkanPreview]
 # Contents: the tracked source (git ls-files, without _work/ and the agent notes), recomplauncher.json at the top, the
 # prebuilt runtime (recompiler/bin/runtime_win64_win32.exe), OpenJamboree.exe and a clean embedded Python 3.14
 # (hash-checked) in deps/python.
+# -VulkanPreview includes the native Vulkan renderer and helpers, with a separate ZIP name.
 # No game files, keys, GCC or SDL3: setup fetches GCC and SDL3 (hash-checked) on the player's PC.
 # Based on launcher/make_release.ps1 from the Fulixts/OpenJamboree fork.
-param([Parameter(Mandatory)][string]$Version, [string]$Stage = '', [switch]$NoZip)
+param([Parameter(Mandatory)][string]$Version, [string]$Stage = '', [switch]$NoZip, [switch]$VulkanPreview)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $py = Join-Path $root 'deps\python\python.exe'
 if (-not (Test-Path $py)) { throw 'deps\python\python.exe is missing: run recompiler\Install.bat first' }
 
-# 1) the runtime, from this source (needs the GCC and G++ from recompiler\Install.bat)
+$suffix = if ($VulkanPreview) { '-VulkanPreview' } else { '' }
+if (-not $Stage) { $Stage = Join-Path $root "dist\OpenJamboree-v$Version$suffix" }
+if (Test-Path -LiteralPath $Stage) { throw "Choose a new staging folder: $Stage" }
+
+function Test-LocalGamePath([string]$Path) {
+    $name = Split-Path -Leaf $Path
+    if ([IO.Path]::GetExtension($name) -in '.nsp','.nsz','.xci','.xcz','.nca','.ncz','.nso','.nro','.npdm','.nacp','.keys','.log','.spv','.hints' -or
+        $name -in 'main','rtld','sdk','pipelines.tsv','pack2.bin','index2.bin','openjamboree_build.json' -or
+        $name -like 'subsdk*' -or $name -like '*_code.dll' -or $name -like 'bqSaveData*') { return $true }
+    foreach ($dir in ((Split-Path -Parent $Path) -split '[/\\]')) {
+        if ($dir -in 'exefs','romfs','recompdata','games','astc_cache','shader_cache','Jamboree_nvn' -or
+            $dir -like '*_build' -or $dir -like '*_data') { return $true }
+    }
+    return $false
+}
+
+# Check source paths before copying any files into the package.
+$files = @(git ls-files --cached --others --exclude-standard | Where-Object {
+    $_ -notlike '_work/*' -and $_ -notlike '.github/*' -and $_ -notin 'AGENTS.md', 'CLAUDE.md', '.gitignore'
+})
+if ($LASTEXITCODE) { throw 'listing release source files failed' }
+$bad = @($files | Where-Object { Test-LocalGamePath $_ })
+if ($bad) { throw "local game files in release sources: $($bad -join ', ')" }
+
 $gcc = Join-Path $root 'deps\gcc\Library\bin\x86_64-w64-mingw32-gcc.exe'
 if (-not (Test-Path $gcc)) { throw 'GCC is missing: run recompiler\Install.bat' }
-& $py -u recompiler\switchrecomp.py --build-runtime --cc $gcc
-if ($LASTEXITCODE) { throw 'building the runtime failed' }
-$runtime = Join-Path $root 'recompiler\bin\runtime_win64_win32.exe'
+# Build into an isolated folder so packaging leaves the development executables alone.
+$buildDir = (New-Item -ItemType Directory -Path (Join-Path $root ("_work\package-build-" + [guid]::NewGuid()))).FullName
+$runtime = Join-Path $buildDir 'runtime_win64_win32.exe'
+$savedNoNvn = $env:SWR_NO_NVN
+try {
+    if ($VulkanPreview) {
+        $env:SWR_NO_NVN = $null
+        & $py -u tools/build_nvn.py --texture-prep
+        if ($LASTEXITCODE -or !(Test-Path -LiteralPath 'build/nvn/libnvn.a')) { throw 'building Vulkan failed' }
+    } else { $env:SWR_NO_NVN = '1' }
+    & $py -u tools/dev/build.py $runtime
+    if ($LASTEXITCODE) { throw 'building the runtime failed' }
+} finally { $env:SWR_NO_NVN = $savedNoNvn }
 if (-not (Test-Path $runtime)) { throw 'the runtime build left no recompiler\bin\runtime_win64_win32.exe' }
 
 # 2) OpenJamboree.exe, the start screen and setup step (needs the .NET 10 SDK)
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build_launcher.ps1')
+$launcher = Join-Path $buildDir 'launcher'
+& dotnet publish (Join-Path $PSScriptRoot 'app') -f net10.0-windows -r win-x64 -c Release -o $launcher -v q -nologo
 if ($LASTEXITCODE) { throw 'building OpenJamboree.exe failed' }
 
 # 3) a clean embedded Python, the same package and hash as Install.bat
@@ -33,18 +68,15 @@ if (-not (Test-Path $pyPkg) -or (Get-FileHash $pyPkg -Algorithm SHA256).Hash.ToL
 }
 
 # 4) stage
-if (-not $Stage) { $Stage = Join-Path $root "dist\OpenJamboree-v$Version" }
-if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
-New-Item -ItemType Directory -Force $Stage | Out-Null
+New-Item -ItemType Directory -Path $Stage | Out-Null
 $Stage = (Resolve-Path $Stage).Path
-foreach ($f in (git ls-files --cached --others --exclude-standard)) {   # tracked, plus new files not yet committed
-    if ($f -like '_work/*' -or $f -like '.github/*' -or $f -in 'AGENTS.md', 'CLAUDE.md', '.gitignore') { continue }
+foreach ($f in $files) {
     $dst = Join-Path $Stage $f
     New-Item -ItemType Directory -Force (Split-Path -Parent $dst) | Out-Null
     Copy-Item -LiteralPath $f $dst
 }
 Copy-Item $runtime (Join-Path $Stage 'recompiler\bin\runtime_win64_win32.exe')
-Copy-Item OpenJamboree.exe (Join-Path $Stage 'OpenJamboree.exe')
+Copy-Item -LiteralPath (Join-Path $launcher 'OpenJamboree.exe') -Destination (Join-Path $Stage 'OpenJamboree.exe')
 $tmpPy = Join-Path $env:TEMP ('ojpy-' + [guid]::NewGuid())
 Copy-Item $pyPkg "$tmpPy.zip"   # a .nupkg is a zip; Expand-Archive only takes the .zip name
 Expand-Archive -Path "$tmpPy.zip" -DestinationPath $tmpPy -Force
@@ -56,6 +88,12 @@ Remove-Item -Recurse -Force $tmpPy
 $pyDrop = 'Lib\site-packages', 'Lib\ensurepip', 'Lib\venv', 'Lib\pydoc_data', 'Lib\sqlite3', 'include', 'libs',
           'DLLs\sqlite3.dll', 'DLLs\_sqlite3.pyd'
 foreach ($p in $pyDrop) { $full = Join-Path $Stage "deps\python\$p"; if (Test-Path $full) { Remove-Item -Recurse -Force $full } }
+if ($VulkanPreview) {
+    $helpers = Join-Path $Stage 'deps\vulkan'
+    & $py -I (Join-Path $PSScriptRoot 'stage_vulkan_tools.py') $helpers
+    if ($LASTEXITCODE) { throw 'staging SPIRV-Tools failed' }
+    Copy-Item -LiteralPath 'build/nvn/vk_texture_prep.exe' -Destination $helpers
+}
 Set-Content -Path (Join-Path $Stage 'VERSION.txt') -Value $Version -Encoding ascii
 # every file of the release, for the start screen's Update (launcher/app/Updater.cs): the next update removes the files
 # this list has and the new release doesn't
@@ -63,16 +101,12 @@ $list = @(Get-ChildItem $Stage -Recurse -File | ForEach-Object { $_.FullName.Sub
 Set-Content -Path (Join-Path $Stage 'release-files.txt') -Value ($list | Sort-Object) -Encoding ascii
 
 # 5) nothing from the game may be in the package
-$bad = Get-ChildItem $Stage -Recurse -File | Where-Object {
-    $_.Extension -in '.nsp','.nsz','.xci','.xcz','.nca','.ncz','.nso','.nro','.npdm','.nacp','.keys' -or $_.Name -in 'main','rtld','sdk' -or $_.Name -like 'subsdk*' }
-if ($bad) { throw "game files in the release: $($bad.FullName -join ', ')" }
-$pyDir = Join-Path $Stage 'deps'
-$badDirs = Get-ChildItem $Stage -Recurse -Directory | Where-Object { -not $_.FullName.StartsWith($pyDir) -and
-    ($_.Name -in 'exefs','romfs','recompdata','games' -or $_.Name -like '*_build' -or $_.Name -like '*_data') }
-if ($badDirs) { throw "game folders in the release: $($badDirs.FullName -join ', ')" }
+$bad = @($list | Where-Object { Test-LocalGamePath $_ })
+if ($bad) { throw "local game files in the release: $($bad -join ', ')" }
 
 if ($NoZip) { Write-Output $Stage; return }
-$zip = Join-Path $root "dist\OpenJamboree-v$Version-Windows-x64.zip"
+$dist = (New-Item -ItemType Directory -Force -Path (Join-Path $root 'dist')).FullName
+$zip = Join-Path $dist "OpenJamboree-v$Version-Windows-x64$suffix.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 # Windows' tar (bsdtar) writes the zip with / in its paths; Compress-Archive in Windows PowerShell writes \, which
 # other unzip tools turn into file names with backslashes
