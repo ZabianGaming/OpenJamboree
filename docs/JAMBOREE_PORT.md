@@ -17,7 +17,7 @@ Last updated 2026-12-10. Keep this table current with every change (see `AGENTS.
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
 | Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. Galleria, Raceway turn five and Lumber Tumble through results reported zero Vulkan validation errors on RTX 4060 Ti. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
-| Windows Vulkan preview package | The unpacked ZIP prepared fresh graphics caches and resumed Raceway turn five on RTX 4060 Ti. Standard packages still use OpenGL. Clean recompilation, upgrade and the player-facing fallback flow remain open. |
+| Windows Vulkan preview package | Clean recompilation, upgrade and Undo passed on RTX 4060 Ti. Graphics settings can switch to OpenGL after a Vulkan startup failure. The packaged build has also resumed Raceway turn five. |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
@@ -1213,10 +1213,30 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   CPU gameplay. The archive report associated five of the remaining misses with the
   star object archive.
 
+### Bug 56: Windows preview updates miss newer Vulkan revisions
+
+- The updater previously looked only for the standard ZIP name and ignored the suffix when comparing versions.
+  Two previews on the same base version appeared equal, and a preview could be offered a newer standard build.
+- The updater matches each install with its own package type. Preview packages use `x.y.z-preview.N`, and the
+  version check includes the preview revision.
+- A loopback release fixture confirmed that a preview accepts its newer ZIP even when the standard ZIP appears
+  first. Older and cross-channel offers were ignored, a bad checksum left the install intact, and Undo restored
+  the previous release files.
+
+### Bug 57: a Vulkan startup failure leaves the player without a renderer choice in the launcher
+
+- The preview launcher exposes the renderer under **Settings > Graphics**. It saves the choice in the game's
+  `.ini` before the next launch. The Vulkan startup error points players back to this setting.
+- Background tests log the startup error and return an exit code, so the failure can be exercised off-screen.
+- On RTX 4060 Ti, an unavailable Vulkan device triggered the recovery message. Keyboard navigation in the launcher
+  switched to OpenGL and the same executable started. Switching back to Vulkan after clearing the device override
+  worked, with the other settings retained.
+
 ## 3. Features added
 
 - The Windows playtest builder and background runner select the current branch's dedicated install.
   Existing test folders can still be selected explicitly for isolated runs.
+- The Windows Vulkan preview launcher saves the **Settings > Graphics > Renderer** choice for the next launch.
 - Optional load diagnostics report slow RomFS reads and pool setup, Vulkan work outside command replay,
   and the presenting thread's CPU time, waits and calls during long gaps. The focused trace records
   wakeup sources and samples the main thread around an archive load.
@@ -1518,7 +1538,9 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
-| 2026-12-10 | Windows Vulkan preview, Roll 'em Raceway (RTX 4060 Ti, background) | The unpacked launcher reused the local recompiled game module and prepared 2,284 shader pairs and 1,204 texture levels. The packaged game resumed turn five, drew Bowser and the course in colour, and translated runtime misses without developer tools on `PATH`. | Packaged graphics setup and gameplay passed. Clean recompilation and updates remain open |
+| 2026-12-10 | Clean Windows Vulkan preview install (RTX 4060 Ti, background) | Setup fetched its dependencies, recompiled from the player's extracted copy in place, and prepared 2,284 shader pairs and 1,204 texture levels. Repeat setup reused the game module. The fresh install drew the opening movie on Vulkan and closed normally. | First setup and launch passed without developer tools on `PATH` |
+| 2026-12-10 | Windows Vulkan preview upgrade, Undo and recovery (RTX 4060 Ti, background) | A loopback release feed supplied preview.5 to a built preview.4 install. Setup refreshed the runtime without recompiling the game. An unavailable GPU forced the startup error, and the launcher setting restored OpenGL play. Switching back to Vulkan and undoing the update preserved the copied saves and other settings. | Packaged update and renderer recovery verified |
+| 2026-12-10 | Windows Vulkan preview, Roll 'em Raceway (RTX 4060 Ti, background) | The unpacked launcher reused the local recompiled game module and prepared 2,284 shader pairs and 1,204 texture levels. The packaged game resumed turn five, drew Bowser and the course in colour, and translated runtime misses without developer tools on `PATH`. | Packaged graphics setup and gameplay passed |
 | 2026-12-07 | Minigame Bay, Lumber Tumble (RTX 4060 Ti, background) | The first run reached the Free Play picker. An extended replay played Lumber Tumble with the course and characters visible and returned to the Free Play results menu. | Gameplay and results verified |
 | 2026-12-07 | Roll 'em Raceway, turns 1, 5 and 10 (RTX 4060 Ti, background) | Three separate checkpoints reached gameplay. Turn five showed black item balloons with the original replay cache. Preparing two archives restored Yoshi and the balloons on repeat and reduced the first 20 seconds of entry misses from 17 to zero. | Later turns verified and archive preparation reproduced (bug 55) |
 | 2026-12-07 | Roll 'em Raceway, fresh graphics setup profile (RTX 4060 Ti, background) | Development setup prepared 2,284 shader pairs and a texture pack with the expanded profile. The turn-five entry recorded 12 distinct shader misses, down from 43 with the first profile. Yoshi and the balloons rendered in colour, and Bowser's turn continued. | Development first run verified for this route. Broader coverage remains open (bug 55) |
@@ -1652,7 +1674,8 @@ tracks the rough percentage after each major iteration.
 - Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
   remaining shading differences with OpenGL, including the early directional contribution,
   and continue board coverage. Extend validation beyond Galleria, Raceway and Lumber Tumble.
-  Verify clean recompilation, upgrade and OpenGL recovery from packaged builds, and extend first-run coverage.
+  Extend first-run coverage to Galleria and Minigame Bay with the packaged build, then repeat representative
+  routes on AMD and Intel as hardware becomes available.
   Review the remaining Bay and Raceway entry archives.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the

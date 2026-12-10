@@ -1,5 +1,7 @@
 OpenJamboree (unreleased)
 
+- The updater recognises newer Vulkan preview revisions and keeps standard and Vulkan preview installs on their own tracks.
+- The Vulkan preview launcher lets players switch between Vulkan and OpenGL in Graphics settings before starting the game.
 - The optional Windows Vulkan preview includes the shader and texture tools for preparing a local graphics cache.
 - Experimental Vulkan setup has shader preparation profiles for Lumber Tumble and Roll 'em Raceway.
 - Developers can compare shader cache coverage between the same gameplay landmarks across replays.

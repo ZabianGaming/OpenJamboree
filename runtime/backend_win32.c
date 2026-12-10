@@ -72,7 +72,10 @@ int backend_vk_window(void** display, void** surface, int* w, int* h){ *display=
 
 int video_has_gl(void){ return 1; }
 
-void win_fatal_box(const char* msg){ MessageBoxA(g_hwnd,msg,"SwitchRecomp",MB_OK|MB_ICONERROR); }
+void win_fatal_box(const char* msg){
+  const char* background=getenv("SWR_BACKGROUND");
+  if(!background || *background!='1') MessageBoxA(g_hwnd,msg,"SwitchRecomp",MB_OK|MB_ICONERROR);
+}
 
 /* asks for the user's dump folder (first start, nothing linked yet). 1 = picked */
 #include <shlobj.h>

@@ -265,14 +265,20 @@ powershell -File launcher/make_release.ps1 -Version 1.0.6-preview.1 -VulkanPrevi
 Unpack the `-VulkanPreview.zip` into its own directory. The preview needs a Vulkan-capable Windows driver,
 the .NET 10 Runtime (x64), and the Microsoft Visual C++ Redistributable (x64). It includes embedded Python,
 the shader translator, SPIRV-Tools and the texture helper. The standard package still runs OpenGL.
-Run normal game setup first. With the game closed, set `renderer=vulkan` in `recompdata/game/Jamboree.ini`.
+Run normal game setup first. To enable Vulkan choose **Settings > Graphics > Renderer** in the preview launcher,
+or set `renderer=vulkan` in `recompdata/game/Jamboree.ini`. Use the same control to return to OpenGL if Vulkan fails.
 Optionally prepare local graphics caches from the extracted archives before a first Raceway visit:
 
 ```powershell
 .\OpenJamboree.exe prepare --data recompdata --prewarm-vulkan-profile raceway --prewarm-vulkan-textures bd~bd04.nx.bea
 ```
 
-Use a fresh directory if overriding `-Stage`. This package is for manual testing in its own folder.
+Use a fresh directory if overriding `-Stage`. Number Vulkan packages as `x.y.z-preview.N` and install
+them in their own folder. A preview checks for a newer preview ZIP, and a standard install checks for a
+standard ZIP. The draft preview packages are local builds. To test the updater, point
+`OPENJAMBOREE_UPDATE_API` at a loopback fixture that serves a release record and the preview ZIP with its
+SHA-256. From the older preview, run `OpenJamboree.exe update` and `OpenJamboree.exe prepare`, then use
+`OpenJamboree.exe update --undo` and prepare again to restore the earlier runtime.
 
 `launcher/make_release.ps1 -Version <x.y.z>` builds `dist/OpenJamboree-v<x.y.z>-Windows-x64.zip`: the tracked and new
 source (without `_work/`), `recomplauncher.json` at the top, the runtime built from this source with GCC,

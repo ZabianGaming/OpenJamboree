@@ -29,6 +29,8 @@ public static class Paths
         }
     }
 
+    public static bool IsVulkanPreview => Updater.PreviewVersion(Version) != null;
+
     /// <summary>The finished build: its game version and what it was built from, or null when not set up.</summary>
     public static (string version, string source)? Built
     {

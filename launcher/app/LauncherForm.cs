@@ -522,7 +522,10 @@ public sealed class LauncherForm : Form
             new Opt("Performance", "fps_limit", "FPS limit", "The game runs at its normal speed at every limit. 30 shows every other image.", "60",
                     new[] { ("30", "30"), ("60", "60"), ("90", "90"), ("120", "120"), ("0", "Unlimited") }),
             new Opt("Graphics", "show_fps", "FPS counter", "Shows the frame rate in the top-left corner while playing.", "0", OnOff),
-        },
+        }.Concat(Paths.IsVulkanPreview ? new[] {
+            new Opt("Graphics", "renderer", "Renderer", "Applies the next time you play. If Vulkan fails to start, choose OpenGL here.", "opengl",
+                    new[] { ("opengl", "OpenGL"), ("vulkan", "Vulkan (preview)") }),
+        } : Array.Empty<Opt>()).ToArray(),
         new[] {
             new Opt("Controls", "mouse_right_stick", "Right stick", "Which keys move the right stick on the keyboard: IJKL, or the mouse.", "0", new[] { ("0", "IJKL keys"), ("1", "Mouse") }),
             new Opt("Controls", "mouse_sensitivity", "Mouse sensitivity", "How fast the mouse turns the right stick.", "1.00",

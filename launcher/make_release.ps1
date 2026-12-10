@@ -15,6 +15,11 @@ $py = Join-Path $root 'deps\python\python.exe'
 if (-not (Test-Path $py)) { throw 'deps\python\python.exe is missing: run recompiler\Install.bat first' }
 
 $suffix = if ($VulkanPreview) { '-VulkanPreview' } else { '' }
+# VERSION.txt is also how the updater distinguishes versions on the preview track.
+$previewVersion = $Version -match '^\d+\.\d+\.\d+-preview\.\d+$'
+if ([bool]$VulkanPreview -ne $previewVersion) {
+    throw 'Use -VulkanPreview with a version in the form x.y.z-preview.N. Use a regular version for the standard package.'
+}
 if (-not $Stage) { $Stage = Join-Path $root "dist\OpenJamboree-v$Version$suffix" }
 if (Test-Path -LiteralPath $Stage) { throw "Choose a new staging folder: $Stage" }
 
@@ -77,12 +82,12 @@ foreach ($f in $files) {
 }
 Copy-Item $runtime (Join-Path $Stage 'recompiler\bin\runtime_win64_win32.exe')
 Copy-Item -LiteralPath (Join-Path $launcher 'OpenJamboree.exe') -Destination (Join-Path $Stage 'OpenJamboree.exe')
-$tmpPy = Join-Path $env:TEMP ('ojpy-' + [guid]::NewGuid())
-Copy-Item $pyPkg "$tmpPy.zip"   # a .nupkg is a zip; Expand-Archive only takes the .zip name
-Expand-Archive -Path "$tmpPy.zip" -DestinationPath $tmpPy -Force
-Remove-Item "$tmpPy.zip"
+$tmpPy = Join-Path $buildDir 'embedded-python'
+& $py -I -m zipfile -e $pyPkg $tmpPy
+if ($LASTEXITCODE) { throw 'unpacking embedded Python failed' }
 Copy-Item -Recurse (Join-Path $tmpPy 'tools') (Join-Path $Stage 'deps\python')
-Remove-Item -Recurse -Force $tmpPy
+if ((Get-Item -LiteralPath $tmpPy).Parent.FullName -ne $buildDir) { throw 'unexpected Python extraction path' }
+Remove-Item -LiteralPath $tmpPy -Recurse -Force
 # what the setup step never uses (about 12 MB): pip and the tools to install it, venv, pydoc's data, sqlite, and the C
 # headers and import libraries for building extensions. urllib (with ssl and email), tarfile, zipfile and zstd stay.
 $pyDrop = 'Lib\site-packages', 'Lib\ensurepip', 'Lib\venv', 'Lib\pydoc_data', 'Lib\sqlite3', 'include', 'libs',

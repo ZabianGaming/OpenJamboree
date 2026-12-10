@@ -110,6 +110,18 @@ from the unpacked launcher and check that an off-screen replay can translate sha
 Also build the standard package with a Vulkan library present in the checkout and verify it has no Vulkan helpers
 or native Vulkan renderer.
 
+For a packaged preview update check, serve two consecutive preview revisions using the loopback update
+fixture described in the developer guide. The older preview must pick the newer preview ZIP even if the
+standard ZIP appears first. Check that a stable-only offer, an older preview and a mismatched checksum
+leave the install intact. Repeat with a built game and hashes of the settings, game module and saves.
+Run setup after the update and after Undo, check the runtime and release in the build marker, and repeat
+setup once more to confirm that the rebuilt install is current.
+
+For renderer recovery, select Vulkan in the preview's Graphics settings and run a background test with
+`NXRT_VK_DEVICE=99999`. The launch should exit with a message pointing to the renderer setting. Change to
+OpenGL in the launcher and repeat with the same device override, then clear it and switch back to Vulkan.
+Check both renderer logs, exit codes and that the copied saves and other settings are preserved.
+
 For archive-based Vulkan preparation, use an isolated development install and pass `--prewarm-vulkan` to
 `launcher/prepare.py` with a supported archive name. Verify that it works when the executable is current,
 reuses published shaders on a second run, and repairs a deliberately truncated SPIR-V entry. A missing

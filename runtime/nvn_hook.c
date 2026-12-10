@@ -174,7 +174,13 @@ static void nvn_hle_install(u64 (*find)(const char*)){
 
 void swr_nvn_log(const char* s){ logf_(1,"%s",s); }
 int swr_nvn_native_mem(u32 h, u64* a, u64* n){ extern int ns2_native_image_mem(u32,u64*,u64*); return ns2_native_image_mem(h,a,n) && *a; }   /* h: a native image id */
-void swr_nvn_fatal(const char* s){ fatal("%s",s); }
+void swr_nvn_fatal(const char* s){
+#ifdef _WIN32
+  if(!strncmp(s,"--gfx vulkan:",sizeof("--gfx vulkan:")-1))
+    fatal("%s\n\nTo play with OpenGL, open Settings > Graphics > Renderer in the preview launcher, or set renderer=opengl in the game's .ini.",s);
+#endif
+  fatal("%s",s);
+}
 u64 swr_nvn_slot_addr(unsigned i){ return g_nvn_lo+(u64)i*4; }
 const char* swr_nvn_log_dir(void){ static char p[1200]; if(!p[0]) snprintf(p,sizeof p,"%s%s.log",g_exedir,g_exename); return p; }
 void swr_nvn_vi_crop(int c[4]){ extern volatile i32 g_vi_crop[4]; for(int i=0;i<4;i++) c[i]=g_vi_crop[i]; }

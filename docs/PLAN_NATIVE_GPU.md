@@ -97,7 +97,7 @@ signs off after testing the packaged build. Compatibility claims name the hardwa
 
 ### 6.1 Progress scorecard
 
-**Current estimate: about 40% (41/100).** The weights are a rough planning judgment.
+**Current estimate: about 50% (49/100).** The weights are a rough planning judgment.
 Each checked item earns its listed points once verified. Add the points for the overall percentage and round to
 the nearest 5 percentage points when reporting it. Investigation can move a milestone forward while its score
 stays flat. Reopen a check if a later result invalidates it. Keep a record of any agreed changes to scope or
@@ -109,8 +109,8 @@ weights so the estimate remains comparable over time.
 | Gameplay and visual quality | 10 | 25 |
 | Loading and performance | 7 | 25 |
 | Hardware compatibility | 3 | 15 |
-| Packaging and release | 6 | 20 |
-| **Total** | **41** | **100** |
+| Packaging and release | 14 | 20 |
+| **Total** | **49** | **100** |
 
 Galleria's first turn, Raceway checkpoint turns 1, 5 and 10, and Lumber Tumble results are
 verified on the current build. The seven-board visual check, full-party run, and clean
@@ -121,7 +121,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 | Open milestone | Verified so far | Still required |
 | --- | --- | --- |
 | Seven-board visual sweep | Raceway checkpoints and Galleria turn one have Vulkan replay evidence | Compare effects and playable turns across all seven boards with matching OpenGL captures |
-| First-run setup | Galleria and Raceway archive preparations improved entry. Development setup profiles reached Lumber Tumble results and Raceway turn five. The Raceway repeat cut entry misses from 43 to 12 | Repeat clean setup and cache reset across supported routes with the normal install workflow |
+| First-run setup | A clean packaged install prepared the Raceway profile and booted on Vulkan. Galleria and Raceway benefited from archive preparation, and the development Lumber Tumble profile reached results. The Raceway repeat cut entry misses from 43 to 12 | Repeat clean setup and cache reset across supported routes and hardware |
 | NVIDIA validation | No errors logged in Galleria entry, Raceway turn five, and Lumber Tumble through results on RTX 4060 Ti | Extend the suite to other representative routes, close reproducible errors, and verify normal play |
 
 #### Core renderer and playtest setup
@@ -175,9 +175,9 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
 
 - [x] **6** Build a Windows Vulkan preview with the runtime, shader and texture helpers, and license notices.
   Verify the prerequisites and audit the ZIP for game data, logs and local caches.
-- [ ] **4** Offer a persistent renderer choice and clear recovery if Vulkan cannot start. Verify that
+- [x] **4** Offer a persistent renderer choice and clear recovery if Vulkan cannot start. Verify that
   switching to OpenGL preserves saves and settings.
-- [ ] **4** Verify a clean install and an upgrade with saves and settings on real release packages. Check that
+- [x] **4** Verify a clean install and an upgrade with saves and settings on real release packages. Check that
   setup, first launch, repeat launch and rollback all work without developer tools.
 - [ ] **3** Complete a preview playtest on the release hardware matrix. Close play-blocking crashes, save
   problems and visual defects on the supported routes. Record remaining limitations in the release notes.
@@ -198,8 +198,8 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
 4. **Make first run self-contained.** Use the tracked shader gaps and the Galleria cache comparison to
    guide preparation of shaders, textures and pipelines from the player's install. Check Minigame Bay's
    first-use pause and Galleria's first-turn scenery, and finish GPU coverage and compatibility.
-5. **Run a packaged preview and prepare the default switch.** Test install, update, fallback and rollback,
-   then get owner sign-off for the release.
+5. **Run a packaged preview on the release hardware matrix.** Install, update, fallback and rollback passed
+   on RTX 4060 Ti. Repeat representative checks on supported hardware before owner sign-off.
 
 ### 6.3 Progress updates
 
@@ -230,6 +230,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-07 | ~35% (35/100) | The opt-in Lumber Tumble profile built a fresh shader cache through the development setup path. Normal Vulkan play reached results without replay caches. | Broaden first-run setup coverage and verify it on a release package. |
 | 2026-12-07 | ~35% (35/100) | Added and tested Raceway's development setup profile. The expanded archive set reduced distinct entry misses from 43 to 12 and drew the item balloons in colour. | Verify the packaged setup path and widen first-run coverage. |
 | 2026-12-10 | ~40% (41/100) | Built and audited an opt-in Windows Vulkan ZIP. Its launcher prepared fresh graphics caches and the packaged game resumed Raceway turn five using the bundled tools. | Verify clean recompilation, upgrade and the OpenGL recovery flow from packaged builds. |
+| 2026-12-10 | ~50% (49/100) | Clean packaged recompilation and boot passed on RTX 4060 Ti. A preview upgrade through a loopback feed, OpenGL recovery after a forced Vulkan failure, and rollback preserved saves and settings. | Broaden packaged first-run and gameplay checks, then repeat representative routes on AMD and Intel. |
 
 ## 7. Setting up (Windows)
 
