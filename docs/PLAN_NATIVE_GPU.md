@@ -121,7 +121,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 | Open milestone | Verified so far | Still required |
 | --- | --- | --- |
 | Seven-board visual sweep | Raceway checkpoints and Galleria turn one have Vulkan replay evidence | Compare effects and playable turns across all seven boards with matching OpenGL captures |
-| First-run setup | A clean packaged install prepared the Raceway profile and booted on Vulkan. Galleria and Raceway benefited from archive preparation, and the development Lumber Tumble profile reached results. The Raceway repeat cut entry misses from 43 to 12 | Repeat clean setup and cache reset across supported routes and hardware |
+| First-run setup | Packaged setup prepared Raceway, Galleria and Lumber Tumble from local archives. Galleria reached the first-turn prompt and Lumber Tumble reached Free Play results with fewer entry misses. The clean packaged install booted on Vulkan | Repeat clean setup and cache reset across supported routes and hardware and address Galleria's first large hitch |
 | NVIDIA validation | No errors logged in Galleria entry, Raceway turn five, and Lumber Tumble through results on RTX 4060 Ti | Extend the suite to other representative routes, close reproducible errors, and verify normal play |
 
 #### Core renderer and playtest setup
@@ -231,6 +231,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-07 | ~35% (35/100) | Added and tested Raceway's development setup profile. The expanded archive set reduced distinct entry misses from 43 to 12 and drew the item balloons in colour. | Verify the packaged setup path and widen first-run coverage. |
 | 2026-12-10 | ~40% (41/100) | Built and audited an opt-in Windows Vulkan ZIP. Its launcher prepared fresh graphics caches and the packaged game resumed Raceway turn five using the bundled tools. | Verify clean recompilation, upgrade and the OpenGL recovery flow from packaged builds. |
 | 2026-12-10 | ~50% (49/100) | Clean packaged recompilation and boot passed on RTX 4060 Ti. A preview upgrade through a loopback feed, OpenGL recovery after a forced Vulkan failure, and rollback preserved saves and settings. | Broaden packaged first-run and gameplay checks, then repeat representative routes on AMD and Intel. |
+| 2026-12-10 | ~50% (49/100) | The Windows preview added a Rainbow Galleria profile and expanded Lumber Tumble preparation for Bay entry. Four matched packaged runs reached turn one or Free Play results. Entry shader misses fell from 70 to 10 in Galleria and from 46 to nine in Minigame Bay. | Investigate the remaining Galleria entry hitch, expand packaged scene coverage and exercise AMD and Intel hardware. |
 
 ## 7. Setting up (Windows)
 

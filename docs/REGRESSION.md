@@ -110,6 +110,11 @@ from the unpacked launcher and check that an off-screen replay can translate sha
 Also build the standard package with a Vulkan library present in the checkout and verify it has no Vulkan helpers
 or native Vulkan renderer.
 
+For packaged scene coverage, use separate data folders with the same checkpoint, prepared texture option,
+and empty pipeline caches. Compare Galleria from the board archive open through the first turn. For the
+Lumber Tumble profile, check both the Minigame Bay opening and the minigame through Free Play results.
+Compare shader misses between the same archive landmarks and inspect captures for the scene and gameplay state.
+
 For a packaged preview update check, serve two consecutive preview revisions using the loopback update
 fixture described in the developer guide. The older preview must pick the newer preview ZIP even if the
 standard ZIP appears first. Check that a stable-only offer, an older preview and a mismatched checksum

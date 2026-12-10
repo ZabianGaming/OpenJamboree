@@ -183,7 +183,7 @@ likely to want:
 
 ## Developers
 
-For Vulkan development builds, setup can prepare local shader caches for Lumber Tumble and Roll 'em Raceway.
+Vulkan setup can prepare local shader caches for Rainbow Galleria, Roll 'em Raceway and Lumber Tumble.
 An opt-in Windows Vulkan preview package includes the shader and texture helpers. It requires a Vulkan-capable
 driver, the .NET 10 Runtime (x64), and the Microsoft Visual C++ Redistributable (x64).
 In the preview launcher, select **Settings > Graphics > Renderer** to choose Vulkan or switch back to OpenGL

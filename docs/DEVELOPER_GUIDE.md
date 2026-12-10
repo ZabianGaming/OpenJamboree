@@ -98,13 +98,14 @@ under the selected install and reuses valid translations on repeat runs. It curr
 shader records in selected archives. Other shaders can still be translated while playing. The optional Windows
 Vulkan preview carries the same helpers under `deps/vulkan`.
 
-On a development install, choose a shader profile to prepare the shared, menu and
-route archives together. Raceway includes the shared board and Yoshi shaders used
-in the turn-five check.
+Choose a shader profile to prepare the shared, menu and route archives together. Raceway includes the shared
+board and Yoshi shaders used in the turn-five check. Galleria includes shaders for the board and its nearby
+characters and props. The Lumber Tumble profile also prepares character shaders seen on entry to Minigame Bay.
 
 ```powershell
 deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile lumber-tumble
 deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile raceway
+deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile galleria --prewarm-vulkan-textures bd~bd05.nx.bea
 ```
 
 Add individual archives with `--prewarm-vulkan` if needed. Setup processes each

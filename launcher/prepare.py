@@ -34,6 +34,14 @@ VULKAN_SHARED_SHADER_ARCHIVES = ('bq.nx.bea', 'flow~op.nx.bea', 'menu~menu00.nx.
 VULKAN_SHADER_PROFILES = {
     'lumber-tumble': VULKAN_SHARED_SHADER_ARCHIVES + (
         'mgm~mgm00.nx.bea', 'mgm~mgmet.nx.bea', 'mgm~mgm01.nx.bea', 'mg~mg0101.nx.bea',
+        'chara~npc017.nx.bea', 'chara~npc003.nx.bea', 'chara~npc036.nx.bea',
+        'chara~npc097.nx.bea', 'chara~npc116.nx.bea',
+    ),
+    'galleria': VULKAN_SHARED_SHADER_ARCHIVES + (
+        'bd~bd00.nx.bea', 'bd~bd05.nx.bea', 'mgm~mgm00.nx.bea', 'chara~pc03.nx.bea',
+        'chara~npc003.nx.bea', 'chara~pc50.nx.bea', 'chara~pc58.nx.bea', 'object~obj06_star.nx.bea',
+        'chara~npc048.nx.bea', 'chara~npc067.nx.bea', 'chara~npc051.nx.bea',
+        'chara~npc001.nx.bea', 'chara~npc027.nx.bea', 'chara~pc06.nx.bea',
     ),
     'raceway': VULKAN_SHARED_SHADER_ARCHIVES + (
         'bd~bd00.nx.bea', 'bd~bd04.nx.bea', 'chara~pc07.nx.bea', 'chara~pc03.nx.bea',

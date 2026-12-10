@@ -17,7 +17,7 @@ Last updated 2026-12-10. Keep this table current with every change (see `AGENTS.
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
 | Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. Galleria, Raceway turn five and Lumber Tumble through results reported zero Vulkan validation errors on RTX 4060 Ti. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
-| Windows Vulkan preview package | Clean recompilation, upgrade and Undo passed on RTX 4060 Ti. Graphics settings can switch to OpenGL after a Vulkan startup failure. The packaged build has also resumed Raceway turn five. |
+| Windows Vulkan preview package | Clean recompilation, upgrade and Undo passed on RTX 4060 Ti. Graphics settings can switch to OpenGL after a Vulkan startup failure. Packaged graphics setup has been exercised through Raceway turn five, Galleria turn one and Lumber Tumble results. |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
@@ -1034,6 +1034,11 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 ### Bug 51: Minigame Bay entry can pause with prewarmed Vulkan shaders (open)
 
+- The Windows preview's Lumber Tumble profile now prepares five additional character archives seen during Bay entry.
+  The same packaged route and texture setup missed 46 distinct shaders between Bay entry and the minigame archive
+  with the previous profile, and nine with the updated profile. Both runs drew Lumber Tumble and reached Free Play
+  results. Soundtrack and results landmarks were used to separate the Bay entry and minigame windows.
+
 - On the updated RTX 4060 Ti build, Minigame Bay opened with the shared shader seed and fresh Vulkan
   texture and pipeline caches. The first 20 seconds contained a 1,544 ms present gap. The corresponding
   1,545 ms frame included 1,473 ms in command replay, including 232 ms for pipelines and 49 ms for
@@ -1157,6 +1162,11 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - The replay archive report found 60 of those 70 missing keys in twelve additional archives, mostly
   shared and character assets. Preparing them increased the seed from 1,378 to 1,933 shaders with
   zero translation failures. The expanded seed left 10 distinct misses over the same entry window.
+- The Windows preview's named Galleria profile includes the shared startup shaders and prepares 2,376
+  shader pairs. With the same turn-one checkpoint, texture preparation and empty pipeline cache, the
+  four-archive setup missed 70 distinct shaders in the first 20 seconds of entry, and the profile missed
+  10. The board and HUD rendered at the dice prompt in both runs. The longest entry gap was 1.99 seconds
+  in the control and 1.85 seconds with the profile in this single pair. The first large hitch remains.
   None of those 10 live code blobs exactly matched a shader record found by the current archive
   reader. Some black silhouettes still appeared at the turn-one prompt.
 - A fresh isolated setup fixture published 195 Minigame Bay shader entries and produced the
@@ -1243,7 +1253,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - The Vulkan replay timing tool compares completed replays over the same window after a named archive read.
 - Experimental setup accepts repeated `--prewarm-vulkan` archives and builds the local Vulkan shader cache
   from the player's RomFS. The opt-in step also runs for an already prepared game.
-- Experimental setup accepts `--prewarm-vulkan-profile lumber-tumble` or `--prewarm-vulkan-profile raceway` for the route's local shader set. A profile can be combined with individual archives.
+- Experimental setup accepts `--prewarm-vulkan-profile galleria`, `--prewarm-vulkan-profile lumber-tumble`, or `--prewarm-vulkan-profile raceway` for the route's local shader set. A profile can be combined with individual archives.
 - Experimental setup accepts repeated `--prewarm-vulkan-textures` archives and builds the local
   texture pack from the player's RomFS with the runtime's conversion code.
 - Experimental setup installs a local Vulkan pipeline history for the matching graphics configuration.
@@ -1538,6 +1548,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-10 | Packaged Galleria and Lumber Tumble profiles (RTX 4060 Ti, background) | Four runs compared the previous and updated previews with the same checkpoints, fresh graphics state and matching texture preparation. Galleria reached the turn-one dice prompt in both. The Lumber Tumble runs drew the bridge, characters and water and reached Free Play results. Entry misses fell from 70 to 10 in Galleria and from 46 to nine in Minigame Bay. | Package setup profiles verified. Galleria's first large entry hitch remains |
 | 2026-12-10 | Clean Windows Vulkan preview install (RTX 4060 Ti, background) | Setup fetched its dependencies, recompiled from the player's extracted copy in place, and prepared 2,284 shader pairs and 1,204 texture levels. Repeat setup reused the game module. The fresh install drew the opening movie on Vulkan and closed normally. | First setup and launch passed without developer tools on `PATH` |
 | 2026-12-10 | Windows Vulkan preview upgrade, Undo and recovery (RTX 4060 Ti, background) | A loopback release feed supplied preview.5 to a built preview.4 install. Setup refreshed the runtime without recompiling the game. An unavailable GPU forced the startup error, and the launcher setting restored OpenGL play. Switching back to Vulkan and undoing the update preserved the copied saves and other settings. | Packaged update and renderer recovery verified |
 | 2026-12-10 | Windows Vulkan preview, Roll 'em Raceway (RTX 4060 Ti, background) | The unpacked launcher reused the local recompiled game module and prepared 2,284 shader pairs and 1,204 texture levels. The packaged game resumed turn five, drew Bowser and the course in colour, and translated runtime misses without developer tools on `PATH`. | Packaged graphics setup and gameplay passed |
@@ -1674,9 +1685,9 @@ tracks the rough percentage after each major iteration.
 - Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
   remaining shading differences with OpenGL, including the early directional contribution,
   and continue board coverage. Extend validation beyond Galleria, Raceway and Lumber Tumble.
-  Extend first-run coverage to Galleria and Minigame Bay with the packaged build, then repeat representative
-  routes on AMD and Intel as hardware becomes available.
-  Review the remaining Bay and Raceway entry archives.
+  Investigate the packaged Galleria entry hitch that remains with shaders and textures prepared. Extend packaged
+  first-run checks to additional boards, and repeat representative routes on AMD and Intel as available.
+  Review the remaining Bay and Raceway entry shaders.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
   main thread, and check the repeated game CPU hotspots for opportunities that preserve game behavior.
