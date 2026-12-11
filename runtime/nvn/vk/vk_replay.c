@@ -960,7 +960,9 @@ static void vsnote(const char *fmt, ...) {
 }
 // NXRT_VK_PHASES=1: where the replay's time goes, per frame, beside the "replay up to frame" line (exec = all records; draws, of them
 // descriptor sets; dispatches; the commits in the middle of a submission)
-enum { PH_EXEC, PH_DRAW, PH_WSET, PH_DISP, PH_SPLIT, PH_WS_ALLOC, PH_WS_UBO, PH_WS_SBUF, PH_WS_TEX, PH_WS_UPD, PH_N };
+enum { PH_EXEC, PH_DRAW, PH_WSET, PH_DISP, PH_SPLIT, PH_WS_ALLOC, PH_WS_UBO, PH_WS_SBUF, PH_WS_TEX, PH_WS_UPD,
+       PH_DRAW_FLIGHT, PH_DRAW_SHADER, PH_DRAW_TARGET, PH_DRAW_PIPE, PH_DRAW_BIND,
+       PH_DRAW_STATE, PH_DRAW_DESC_BIND, PH_DRAW_ISSUE, PH_N };
 static uint64_t g_ph_ns[PH_N]; static int g_ph_on = -1;
 static inline int ph_on(void) { if (g_ph_on < 0) g_ph_on = vkc_int("phases", 0); return g_ph_on; }
 // in TSC cycles (a few ns a read; QueryPerformanceCounter's ~30 ns over ~100k reads a frame made the phases 3-4 ms slower than the replay they measured), ms at the report
@@ -1291,7 +1293,8 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
         ++g_pd_draw;
         PD("draw attempt %u", g_pd_draw);
     }
-    vkf_row *fr = fl_draw(dw, di);
+    vkf_row *fr;
+    { PH0(); fr = fl_draw(dw, di); PH1(PH_DRAW_FLIGHT); }
     if (S->render_skip) {
         PD("draw skipped: conditional rendering");
         g_st.draws_skipped++; if (fr) fr->flags |= FL_RC_SKIP; return;
@@ -1310,7 +1313,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     if (expand == VKP_EXPAND_UNSUPPORTED || expand == VKP_EXPAND_LINE_LOOP) { static int n; if (n++ < 4) VKRED("primitive type %d is not drawn", prim); g_st.draws_skipped++; return; }
     if (S->poly.cull == NVN_FACE_FRONT_AND_BACK && !S->rast_discard) return;
     const vks_shader *sh[5] = {0};
-    for (int s = 0; s < 5; s++) if (S->bst[s]) sh[s] = prog_stage(S->bst[s], s);
+    { PH0(); for (int s = 0; s < 5; s++) if (S->bst[s]) sh[s] = prog_stage(S->bst[s], s); PH1(PH_DRAW_SHADER); }
     if (fr && (vkc_hidden(fr->vs) || vkc_hidden(fr->ps))) { fr->flags |= FL_HIDDEN; return; }
     if (!fr && vkc_any_hidden() && (vkc_hidden(vkf_key(sh[0] ? sh[0]->key : NULL)) || vkc_hidden(vkf_key(sh[1] ? sh[1]->key : NULL)))) return;
     if (mesh) {   // a mesh program has no vertex or geometry stage, and a task shader only if it is the same program's: what an earlier program left in those places goes
@@ -1328,12 +1331,14 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
         if (g_pd && !sh[1] && !S->rast_discard) pd_program(S->bst[1], 1);
         g_st.skip_no_shader++; g_st.draws_skipped++; return;
     }
-    if (!mesh) sh[0] = vin_shader(sh[0]);
+    if (!mesh) { PH0(); sh[0] = vin_shader(sh[0]); PH1(PH_DRAW_SHADER); }
     if (S->rast_discard) sh[1] = NULL;
     // the render pass, its scissor and viewport (nvn_mtl.m draw_: viewport flipped for the lower-left origin there; Vulkan's y axis runs the other way)
     // With every draw checkpointed: an indirect draw's arguments, as the GPU holds them, copied out first, outside the pass (the pass is ended and begun again). A GPU stuck inside the pass never gets to copies at its end
     if (ind && g_vk.has.checkpoints >= 2) { VkBuffer ab; VkDeviceSize ao; if (vkm_use(ind, dw ? 16 : 20, &ab, &ao)) { pass_end(); vk_ck_args(vks_cb(), vk_ck_next(), ab, ao, dw ? 16 : 20); } }
-    if (!P.open && !pass_begin()) {
+    int target_ready;
+    { PH0(); target_ready = P.open || pass_begin(); PH1(PH_DRAW_TARGET); }
+    if (!target_ready) {
         PD("draw skipped: no usable target, vs=%s fs=%s colour slots=%d depth=%d viewport=%d %g,%g %gx%g discard=%d",
            sh[0] ? sh[0]->key : "-", sh[1] ? sh[1]->key : "-", S->nrt, S->has_dt, S->has_vp,
            S->vp[0][0], S->vp[0][1], S->vp[0][2], S->vp[0][3], S->rast_discard);
@@ -1367,9 +1372,11 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
         if (vkp_blend_is_src1(b0.src_rgb) || vkp_blend_is_src1(b0.dst_rgb) || vkp_blend_is_src1(b0.src_a) || vkp_blend_is_src1(b0.dst_a)) fsv |= VKSH_FS_DUAL;
     }
     if (sh[1] && !colour0_kind && S->color.alpha_func && S->color.alpha_func != NVN_ALPHA_FUNC_ALWAYS && (sh[1]->out_mask & 1)) fsv |= VKSH_FS_ALPHA;
-    if (fsv) { sh[1] = vksh_fs_variant(sh[1], fsv); atest = sh[1]->alpha; }
-    sh[1] = fragment_fetch_types(sh[1]);
-    if (g_id_on && sh[1]) sh[1] = vksh_id_variant(sh[1]);
+    { PH0();
+      if (fsv) { sh[1] = vksh_fs_variant(sh[1], fsv); atest = sh[1]->alpha; }
+      sh[1] = fragment_fetch_types(sh[1]);
+      if (g_id_on && sh[1]) sh[1] = vksh_id_variant(sh[1]);
+      PH1(PH_DRAW_SHADER); }
     // pipeline: what is not dynamic here
     vkp_gkey k; memset(&k, 0, sizeof k);
     for (int s = 0; s < 5; s++) k.sh[s] = sh[s];
@@ -1407,18 +1414,22 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     if (!g_vkp_dyn.polygon_mode) k.poly = (uint8_t)S->poly.mode;
     if (!g_vkp_dyn.depth_clamp) k.depth_clamp = S->depth_clamp != 0 && g_vk.f10.depthClamp;
     uint32_t used; int use_zero;
-    if (!mesh) set_vertex_input(cb, sh[0], &k, &used, &use_zero);
+    if (!mesh) { PH0(); set_vertex_input(cb, sh[0], &k, &used, &use_zero); PH1(PH_DRAW_STATE); }
     VkPipelineLayout layout;
-    VkPipeline pipe = vkp_graphics(&k, &layout);
+    VkPipeline pipe;
+    { PH0(); pipe = vkp_graphics(&k, &layout); PH1(PH_DRAW_PIPE); }
     if (!pipe) {
         PD("draw skipped: no usable pipeline");
         g_st.skip_no_pipeline++; g_st.draws_skipped++; return;
     }
-    if (pipe != g_last_pipe) { vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); g_last_pipe = pipe;
+    if (pipe != g_last_pipe) {
+        { PH0(); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); PH1(PH_DRAW_BIND); }
+        g_last_pipe = pipe;
         // a pipeline without some of the draws' dynamic states (vk_pipe.c: no blend state without colour targets, no topology, restart or vertex input in a mesh pipeline)
         // applies its static values: what g_ds holds for those no longer counts
         if (!P.ncolor) g_ds.valid &= ~(1ull << DS_BEN | 1ull << DS_BEQ | 1ull << DS_WM);
         if (mesh) g_ds.valid &= ~(1ull << DS_TOPO | 1ull << DS_RESTART | 1ull << DS_VI); }
+    uint64_t state_start = ph_on() ? PH_T() : 0;
     if (atest) { uint32_t pc[2] = {S->color.alpha_func, 0}; memcpy(&pc[1], &S->alpha_ref, 4); vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, VKP_ALPHA_PC_SIZE, pc); }
     // dynamic state (only what differs from what cb already has: g_ds)
     ds_begin(cb);
@@ -1468,6 +1479,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     if (g_vkp_dyn.polygon_mode) DS_U(cb, DS_POLY, poly, vkp_polygon_mode(S->poly.mode), vkCmdSetPolygonModeEXT(cb, (VkPolygonMode)v_));
     if (g_vkp_dyn.depth_clamp) DS_U(cb, DS_DCLAMP, dclamp, S->depth_clamp != 0 && g_vk.f10.depthClamp, vkCmdSetDepthClampEnableEXT(cb, (VkBool32)v_));
     bind_vertex_buffers(cb, used, use_zero);
+    if (state_start) g_ph_ns[PH_DRAW_STATE] += PH_T() - state_start;
     // the draw's base instance for c0 + 0x644 (an indirect draw's from its record in guest memory)
     g_draw_binst = (uint32_t)(dw ? dw->base_instance : di->base_instance);
     if (ind) { uint32_t bi; if (read_u32(ind + (dw ? 12 : 16), &bi)) g_draw_binst = bi; }
@@ -1475,7 +1487,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     for (int s = 0; s < 5; s++) if (sh[s]) {
         VkDescriptorSet ds = write_set(sh[s], s, &swrites);
         if (!ds) { g_st.draws_skipped++; return; }
-        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, (uint32_t)sh[s]->set, 1, &ds, 0, NULL);
+        { PH0(); vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, (uint32_t)sh[s]->set, 1, &ds, 0, NULL); PH1(PH_DRAW_DESC_BIND); }
     }
     if (g_gt_on) snprintf(g_gt_fs, sizeof g_gt_fs, "%s", sh[1] ? sh[1]->key : "-");
     if (g_pd) {
@@ -1555,6 +1567,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
           dn[k]++; if (now - dt[k] > 5000000000ull) { VKLOG("drawlog: %s drawn %llu times in %.1f s (frame %llu)", dl[k], (unsigned long long)dn[k], (now - dt[k]) / 1e9, (unsigned long long)g_dl_frame); dn[k] = 0; dt[k] = now; }
           } }
     if (g_pixel.active && g_pixel.mark) pixel_mark(cb);
+    PH0();
     if (mesh) {
         static uint64_t nm; if (!(nm++ & 0xfff)) VKLOG("mesh draws so far: %llu; this one %d workgroups, task shader %s, mesh shader %s, fragment shader %s", (unsigned long long)nm, dw->count, sh[3] ? sh[3]->key : "-", sh[4]->key, sh[1] ? sh[1]->key : "-");
         vkCmdDrawMeshTasksEXT(cb, (uint32_t)dw->count, 1, 1);
@@ -1595,6 +1608,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
             else if (di->count > 0) for (int r = 0; r < rep; r++) vkCmdDrawIndexed(cb, (uint32_t)di->count, inst, 0, di->base_vertex, (uint32_t)di->base_instance);
         }
     }
+    PH1(PH_DRAW_ISSUE);
     g_st.draws++;
     if (g_pixel.active) pixel_trace(sh[1]);
     (void)swrites;
@@ -2214,6 +2228,32 @@ static void rawdump_frame(uint64_t frame) {
             FILE *f = fopen(path, "wb"); if (f) { fwrite(b, 1, bytes, f); fclose(f); } }
         free(b); }
 }
+static void slow_draw_phases(uint64_t frame, int report, uint64_t interval_ns) {
+    static uint64_t previous[PH_N], last_clock, last_memory;
+    uint64_t clock = PH_T(), memory = vkm_use_cycles();
+    if (report && last_clock && clock > last_clock) {
+        double ms_per_cycle = (interval_ns / 1e6) / (clock - last_clock);
+        VKLOG("slow frame %llu draw phases: draws %.1f ms, flight records %.1f ms, shaders %.1f ms, render targets %.1f ms, "
+              "pipeline lookup and creation %.1f ms, pipeline binds %.1f ms, draw state %.1f ms, draw issue %.1f ms, "
+              "descriptor sets %.1f ms (texture bindings %.1f ms), descriptor binds %.1f ms, memory sync across replay %.1f ms",
+              (unsigned long long)frame, (g_ph_ns[PH_DRAW] - previous[PH_DRAW]) * ms_per_cycle,
+              (g_ph_ns[PH_DRAW_FLIGHT] - previous[PH_DRAW_FLIGHT]) * ms_per_cycle,
+              (g_ph_ns[PH_DRAW_SHADER] - previous[PH_DRAW_SHADER]) * ms_per_cycle,
+              (g_ph_ns[PH_DRAW_TARGET] - previous[PH_DRAW_TARGET]) * ms_per_cycle,
+              (g_ph_ns[PH_DRAW_PIPE] - previous[PH_DRAW_PIPE]) * ms_per_cycle,
+              (g_ph_ns[PH_DRAW_BIND] - previous[PH_DRAW_BIND]) * ms_per_cycle,
+              (g_ph_ns[PH_DRAW_STATE] - previous[PH_DRAW_STATE]) * ms_per_cycle,
+              (g_ph_ns[PH_DRAW_ISSUE] - previous[PH_DRAW_ISSUE]) * ms_per_cycle,
+              (g_ph_ns[PH_WSET] - previous[PH_WSET]) * ms_per_cycle,
+              (g_ph_ns[PH_WS_TEX] - previous[PH_WS_TEX]) * ms_per_cycle,
+              (g_ph_ns[PH_DRAW_DESC_BIND] - previous[PH_DRAW_DESC_BIND]) * ms_per_cycle,
+              (memory - last_memory) * ms_per_cycle);
+    }
+    memcpy(previous, g_ph_ns, sizeof previous);
+    last_clock = clock;
+    last_memory = memory;
+}
+
 // Report the work tracked during a slow frame. Command replay and the individual phases can overlap.
 static void slow_frame(uint64_t frame) {
     extern _Atomic uint64_t g_t_bind, g_n_bind, g_t_gpuwait;
@@ -2231,6 +2271,7 @@ static void slow_frame(uint64_t frame) {
               (w - pw) / 1e6, (u - pu) / 1e6, (ps.create_ns - pp) / 1e6, (ms.up_ns - pd) / 1e6,
               (j - pj) / 1e6, (c - pc) / 1e6);
     vk_frame_timing_report(frame, report);
+    if (ph_on()) slow_draw_phases(frame, report, now - t0);
     if (g_op_timing) {
         static uint64_t prev[OP_COUNT_], prev_clock;
         uint64_t clock = PH_T(), largest = 0;

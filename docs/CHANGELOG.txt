@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Vulkan slow-frame diagnostics now show which parts of drawing took the time during a loading hitch.
 - The Vulkan preview can prepare Rainbow Galleria's shaders before play and includes more Minigame Bay shaders in the Lumber Tumble profile.
 - The updater recognises newer Vulkan preview revisions and keeps standard and Vulkan preview installs on their own tracks.
 - The Vulkan preview launcher lets players switch between Vulkan and OpenGL in Graphics settings before starting the game.

@@ -245,6 +245,12 @@ Set `NXRT_VK_OP_TIMING=1` before launch to log the busiest timed opcode on each 
 with the enum in `runtime/nvn/gfx/nvn_obj.h`. Time attributed to a draw includes work the draw calls, and
 child commands are timed individually. Leave this switch off for frame-time comparisons.
 
+Set `NXRT_VK_PHASES=1` to see the slow frame's draw totals at the same frame number. The report separates flight
+recording, shader lookup and variants, render targets, pipeline creation and binding, draw state, draw issue,
+and descriptor creation and binding. Flight recording may resolve shaders before the main draw looks them up.
+Memory sync includes work across command replay, and texture binding is part of descriptor setup. Use the
+timings to locate stalls within one replay, then turn the switch off for pacing comparisons.
+
 `NXRT_VK_ASTC_PACK_RAM_MB=64` preloads up to 64 MiB from the existing ASTC pack during Vulkan startup.
 The limit defaults to zero and is capped at 1,024 MiB. Pack entries that fall outside the snapshot or arrive
 later still use the disk path. Verify the preload and the per-window count served from RAM in the Vulkan log.

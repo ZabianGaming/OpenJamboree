@@ -115,6 +115,11 @@ and empty pipeline caches. Compare Galleria from the board archive open through 
 Lumber Tumble profile, check both the Minigame Bay opening and the minigame through Free Play results.
 Compare shader misses between the same archive landmarks and inspect captures for the scene and gameplay state.
 
+To investigate a Galleria hitch, keep the prepared shaders, textures and save fixed. Run with empty Vulkan
+pipeline caches, then repeat with only a compatible local pipeline history. Use `NXRT_VK_OP_TIMING=1` and
+`NXRT_VK_PHASES=1` to join the longest board-entry frame to its draw timings and verify a turn-one capture.
+Check that the draw phase details appear only when enabled. Use diagnostics-off runs for release timing.
+
 For a packaged preview update check, serve two consecutive preview revisions using the loopback update
 fixture described in the developer guide. The older preview must pick the newer preview ZIP even if the
 standard ZIP appears first. Check that a stable-only offer, an older preview and a mismatched checksum
