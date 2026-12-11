@@ -260,6 +260,7 @@ int nvn_tex_mirror_t2t(const tex_t *s, unsigned sl, unsigned ss, const NVNcopyRe
 int prog_key(const prog_t *p, unsigned stage, uint8_t key[8]);
 void gfx_reg_samp(int id, const samp_par *p);
 void gfx_prog_release(prog_t *p);
+void gfx_prog_prepare(const uint8_t *key);   // an already computed 8-byte stage key
 // New serial (> 0, globally increasing)
 uint64_t nvn_new_serial(void);
 // Serials handed out from now on are above s (dm/gfx/tests/nvn_replay.m: the objects of a capture keep the live run's serials)

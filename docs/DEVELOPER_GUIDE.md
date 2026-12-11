@@ -260,6 +260,15 @@ It examines up to 3,072 entries and retains up to 160 MiB of prefetched file dat
 a prefetched pair, the runtime checks that its translation chain is still current. Use a fresh prepared
 cache and empty pipeline caches to compare the first visit with and without the option.
 
+On Windows, `NXRT_VK_SHADER_PREPARE=1` also lets a below-normal-priority worker make shader modules and
+their descriptor set layouts from prepared files already in RAM. It uses keys finalized during
+program registration and enables shader file prefetch. The worker can queue 512 keys at a time,
+accept 8,192 requests, and make 1,536 shaders per run. It copies at most 2 MiB of input for one job.
+The regular lookup checks the translation chain and only adopts an object made from the same file
+pair. Missing or replaced files follow the normal lookup path. Compare cumulative made and used
+counts before and after the board archive opens. Keep both replay settings on the same shader-file
+prefetch mode when comparing the added preparation work.
+
 `NXRT_VK_GPL=1` enables experimental graphics pipeline libraries on devices that support them.
 The Vulkan log reports how many pipelines were linked, how many fell back to whole pipelines, and
 how much time it took to build the reusable parts. Those parts are saved in the local driver cache

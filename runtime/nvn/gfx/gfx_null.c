@@ -277,6 +277,7 @@ void gfx_reg_image(int id, const tex_t *t, const view_t *v) { (void)id; (void)t;
 void gfx_reg_samp(int id, const samp_par *p) { (void)id; (void)p; atomic_fetch_add(&g_n.reg_samp, 1); }
 void gfx_tex_cpu_written(const tex_t *t) { (void)t; atomic_fetch_add(&g_n.cpu_written, 1); }
 int gfx_tex_gpu_owned(uint64_t serial) { (void)serial; return 0; }
+void gfx_prog_prepare(const uint8_t *key) { (void)key; }
 void gfx_prog_release(prog_t *p) { (void)p; atomic_fetch_add(&g_n.progs_released, 1); }
 
 #include "gfx_ops_table.h"

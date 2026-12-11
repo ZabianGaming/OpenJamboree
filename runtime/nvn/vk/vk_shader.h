@@ -39,6 +39,7 @@ typedef struct vks_shader {
     int c1_missing;                                         // a c1 binding but no c1 bytes in the reflection (read as zeros)
     uint32_t c1_len; VkBuffer c1buf; VkDeviceSize c1off;    // the shader's own constant segment, in the c1 bank
     uint64_t uses;
+    uint64_t prepared_generation;   // until this object is adopted on the normal lookup path
     uint32_t *words; size_t nwords;                         // the module as created (vertex shaders: the source of their input variants)
     struct vks_shader *base;                                // a variant's shader; NULL for one from the cache
     struct { uint64_t key; struct vks_shader *s; uint8_t kind; } var[8]; int nvar;
@@ -53,6 +54,10 @@ typedef struct vks_shader {
 
 int vksh_init(void);
 void vksh_shutdown(void);
+void vksh_prepare_start(void);
+void vksh_prepare_stop(void);
+void vksh_prepare_key(const uint8_t *key);
+void vksh_prepare_report(void);
 int vksh_set_of(int stage);                          // descriptor set of a stage's resources
 VkDescriptorSetLayout vksh_empty_dsl(void);
 // Stage i of program p (SetShaders' order): the shader, or NULL while it is missing from the cache (logged, dumped and requested by nxs_rt once)

@@ -700,7 +700,10 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
     for (int i = 0; i < n; i++) {
         // SWITCH2 (private bring-up): with a Switch 2 control block the code area is not final at SetShaders (4 of 6 keys hashed here differed from the code at the first draw); key it lazily in prog_key
         int s2_ = sd[i].control && nvn2_ctl(sd[i].control);
-        if (!s2_ && keys_hash(&sd[i], 1, k->key[i])) k->ok |= (uint8_t)(1u << i);
+        if (!s2_ && keys_hash(&sd[i], 1, k->key[i])) {
+            k->ok |= (uint8_t)(1u << i);
+            gfx_prog_prepare(k->key[i]);
+        }
         // Diagnostic: trace the loader of selected shader keys (comma-separated hex).
         if (trace && (k->ok & (1u << i))) {
             char key[17]; for (int j = 0; j < 8; j++) snprintf(key + j * 2, 3, "%02x", k->key[i][j]);

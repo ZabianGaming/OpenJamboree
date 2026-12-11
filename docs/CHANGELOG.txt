@@ -1,5 +1,7 @@
 OpenJamboree (unreleased)
 
+- Vulkan can prepare shader modules and descriptor set layouts in the background from shader keys registered by the game.
+- Vulkan reports uniform-buffer texture bindings safely in shader diagnostics.
 - Vulkan expands opaque textures directly from the optional in-memory ASTC pack, saving a copy during upload.
 - Developers can measure a later section of a Vulkan replay at a matching offset from a scene load.
 - Vulkan keeps a cached graphics pipeline and its matching layout together when gameplay and background preparation overlap.

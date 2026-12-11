@@ -13,6 +13,7 @@
 #include "vk_fmt.h"
 #include "vk_astc.h"
 #include "vk_replay.h"
+#include "vk_shader.h"
 #include "vk_shot.h"
 #include "vk_flight.h"
 #include "ctl_gfx.h"
@@ -274,6 +275,7 @@ void gfx_reg_image(int id, const tex_t *t, const view_t *v) { vkt_reg_tex(id, t,
 void gfx_tex_cpu_written(const tex_t *t) { vkt_tex_cpu_written(t); }
 int gfx_tex_gpu_owned(uint64_t serial) { return vkt_tex_gpu_owned(serial); }
 void gfx_reg_samp(int id, const samp_par *p) { vkt_reg_samp(id, p); }
+void gfx_prog_prepare(const uint8_t *key) { vksh_prepare_key(key); }
 void gfx_prog_release(prog_t *p) { (void)p; }
 
 #include "gfx_ops_table.h"

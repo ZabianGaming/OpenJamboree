@@ -2358,6 +2358,7 @@ void vkr_frame(uint64_t frame) {
     }
 
     if (frame % 60 || frame == pf) return;
+    vksh_prepare_report();
     static uint64_t pgn, pgs; uint64_t gn = atomic_load(&g_gpu_ns), gs = atomic_load(&g_gpu_subs);
     if (gs > pgs) VKLOG("GPU time up to frame %llu: %.2f ms per frame (%.2f ms per submission, %.1f submissions per frame; timestamps around each submission's replay)",
                         (unsigned long long)frame, (gn - pgn) / 1e6 / (double)(frame - pf), (gn - pgn) / 1e6 / (double)(gs - pgs), (double)(gs - pgs) / (double)(frame - pf));
@@ -2431,11 +2432,17 @@ int vkr_init(void) {
         } else VKRED("pixel trace: expected present,width,height,x,y[,mark] with a point inside the target");
     }
     if ((e = getenv("NXRT_VK_TEXDUMP"))) g_td_frame = strtoull(e, NULL, 0);
-    if (vkc_int("shader_prefetch", 0)) nxs_prefetch_start();
+    int prepare = 0;
+#ifdef _WIN32
+    prepare = vkc_int("shader_prepare", 0);
+#endif
+    if (prepare || vkc_int("shader_prefetch", 0)) nxs_prefetch_start();
+    if (prepare) vksh_prepare_start();
     vkpl_prewarm_start();   // M6 phase B: pipelines listed before, made ahead in the background
     return 0;
 }
 void vkr_shutdown(void) {
+    vksh_prepare_stop();
     nxs_prefetch_stop();
     while (g_states) { rs *s = g_states; g_states = s->next; free(s); }
     S = NULL;

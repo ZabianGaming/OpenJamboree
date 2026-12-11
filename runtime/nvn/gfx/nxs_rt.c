@@ -17,6 +17,7 @@ static _Atomic uint64_t g_cache_read_ns;
 #ifdef _WIN32
 static HANDLE g_prefetch;
 static _Atomic int g_prefetch_stop;
+static uint64_t g_prefetch_generation;   // g_lk held
 #endif
 
 static void wpath(const char *u8, wchar_t *w, int n) { if (!MultiByteToWideChar(CP_UTF8, 0, u8, -1, w, n)) w[0] = 0; }
@@ -97,7 +98,7 @@ static int read_files(const char *key, nxs_shader *shader, size_t limit) {
         int stale = s && strstr(j, "\"chain\": \"");
         free(j); free(s); return stale ? -1 : 0;
     }
-    *shader = (nxs_shader){{0}, (const uint8_t *)s, sn, j, jn};
+    *shader = (nxs_shader){{0}, (const uint8_t *)s, sn, j, jn, 0};
     snprintf(shader->key, sizeof shader->key, "%s", key);
     return 1;
 }
@@ -135,6 +136,31 @@ static void use_prefetched(ent *e) {  // g_lk held
         e->state = E_UNKNOWN;
     }
 }
+int nxs_copy_prefetched(const char *key, nxs_shader *out) {
+    const size_t max_bytes = 2u * 1024 * 1024;
+    int copied = 0;
+    AcquireSRWLockShared(&g_lk);
+    ent *e = find(key, 0);
+    if (e && e->state == E_PREFETCHED && e->sh.json_size < max_bytes &&
+        e->sh.spv_size <= max_bytes - e->sh.json_size - 1) {
+        uint8_t *spv = malloc(e->sh.spv_size);
+        char *json = malloc(e->sh.json_size + 1);
+        if (spv && json) {
+            memcpy(spv, e->sh.spv, e->sh.spv_size);
+            memcpy(json, e->sh.json, e->sh.json_size + 1);
+            *out = e->sh;
+            out->spv = spv;
+            out->json = json;
+            copied = 1;
+        } else {
+            free(spv);
+            free(json);
+        }
+    }
+    ReleaseSRWLockShared(&g_lk);
+    return copied;
+}
+
 uint64_t nxs_cache_read_ns(void) { return atomic_load_explicit(&g_cache_read_ns, memory_order_relaxed); }
 
 #ifdef _WIN32
@@ -179,6 +205,7 @@ static unsigned __stdcall prefetch_main(void *arg) {
         if (publish) {
             ent *e = find(key, 1);
             e->sh = shader;
+            e->sh.generation = ++g_prefetch_generation;
             e->state = E_PREFETCHED;
             bytes += shader.spv_size + shader.json_size + 2;
             loaded++;

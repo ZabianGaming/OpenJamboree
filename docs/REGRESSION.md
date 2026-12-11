@@ -136,6 +136,15 @@ with and without `NXRT_VK_SHADER_PREFETCH=1` on Windows. Check the prefetch comp
 seconds of presents after Galleria opens, and the turn-one capture. Replacing the translation chain before
 first use must discard the older prefetched pair and allow the current loose files to load.
 
+For shader object preparation, use `NXRT_VK_SHADER_PREPARE=1` with the same prepared shader and texture
+inputs as the control. Confirm the worker makes and adopts objects while the pipeline cache starts
+empty. Run the comparison in both launch orders and check the turn-one capture. Exercise duplicate
+requests, queue limits, a failed background build, and a translation-chain replacement after the
+worker has already made the old module. Check that the worker stops before shader teardown. Run a
+separate validation replay with a local pipeline history to exercise both background paths together.
+Check the shader summary with ordinary texture bindings and uniform-buffer texture bindings in
+the same shader.
+
 For experimental graphics pipeline libraries, compare `NXRT_VK_GPL=1` with the normal Vulkan path
 using the same checkpoint, shader prefetch setting, and empty pipeline caches. Try both publication
 orders when a linked pipeline and a whole pipeline compete for the same key. The winner's layout must

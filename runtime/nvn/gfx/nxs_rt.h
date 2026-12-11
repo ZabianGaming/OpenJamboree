@@ -14,6 +14,7 @@ typedef struct nxs_shader {
     char key[17];
     const uint8_t *spv; size_t spv_size;    // the module (SPIR-V words)
     const char *json; size_t json_size;     // its reflection (nxs_refl.py's format, nul-terminated)
+    uint64_t generation;                   // nonzero for a file-prefetched pair
 } nxs_shader;
 typedef struct { uint64_t lookups, found, keys, missing_keys, dumped, requested, arrived, failed, stale; } nxs_counts;   // keys: distinct shaders loaded
 
@@ -25,6 +26,8 @@ const nxs_shader *nxs_peek(const char *key);  // the same, quiet: NULL when miss
 int nxs_resolve(const prog_t *p, unsigned i, const nxs_shader **out);
 void nxs_counts_get(nxs_counts *c);
 uint64_t nxs_cache_read_ns(void);
+// Copy an unclaimed RAM-prefetched pair without adopting it. The caller frees both buffers.
+int nxs_copy_prefetched(const char *key, nxs_shader *out);
 void nxs_prefetch_start(void);
 void nxs_prefetch_stop(void);
 void nxs_rt_wait_idle(uint64_t timeout_ns);   // tests: until the on-demand queue is empty

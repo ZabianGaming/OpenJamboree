@@ -90,3 +90,4 @@
 #define gfx_tex_gpu_owned GFX_BE_NAME(gfx_tex_gpu_owned)
 #define gfx_reg_samp GFX_BE_NAME(gfx_reg_samp)
 #define gfx_prog_release GFX_BE_NAME(gfx_prog_release)
+#define gfx_prog_prepare GFX_BE_NAME(gfx_prog_prepare)

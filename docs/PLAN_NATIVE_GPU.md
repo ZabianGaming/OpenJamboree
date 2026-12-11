@@ -237,6 +237,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-10 | ~50% (49/100) | Fixed a cache race in the optional graphics pipeline library path. Two Galleria comparisons gave mixed entry timings with shader prefetch on. Whole pipelines remain the default. | Focus first-run work on preparation without replay history and validate the packaged experience on more routes and GPUs. |
 | 2026-12-10 | ~50% (49/100) | With shader files prefetched, whole-pipeline lookup and creation took 344 ms on Galleria's 887 ms slow frame. Turning off driver optimization reduced the entry gap by 118 ms in one pair and 12 ms in the repeat. | Keep driver optimization and target first-use pipeline preparation and texture binding without replay history. |
 | 2026-12-11 | ~50% (49/100) | Galleria's optional RAM texture pack cut pack work from 107–120 ms to 14–15 ms in two pairs. The present gaps varied. Compact opaque entries now expand directly from RAM, with byte-equivalent output in a native fixture. | Keep preload optional, investigate pipeline preparation before first use, and repeat on other routes and GPUs. |
+| 2026-12-11 | ~50% (49/100) | Optional Windows preparation supplied 209 to 226 shader modules and descriptor set layouts during Galleria entry without pipeline history. Both pairs had shorter gaps with preparation, but the size of the gain varied. | Keep it opt-in and target whole graphics pipeline creation from draw state. Repeat preparation and memory checks across the release hardware. |
 
 ## 7. Setting up (Windows)
 
