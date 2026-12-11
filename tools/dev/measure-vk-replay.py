@@ -18,7 +18,7 @@ STAMP = r'^\[\s*(\d+(?:\.\d+)?)\] '
 PACING = re.compile(STAMP + r'\[nvn\] frame pacing up to frame (\d+):', re.MULTILINE)
 
 
-def measure(replay, archive, seconds):
+def measure(replay, archive, seconds, offset=0):
     log = (replay / 'Jamboree.log').read_text(encoding='utf-8', errors='replace')
     opened = re.search(STAMP + r'romfs: ' + re.escape(archive) + r' \(', log, re.MULTILINE)
     if opened is None:
@@ -43,10 +43,10 @@ def measure(replay, archive, seconds):
     spread = max(offsets) - min(offsets)
     if spread > 40:
         raise ValueError(f'frame-pacing clock offsets disagree by {spread:.1f} ms')
-    offset = statistics.median(offsets)
+    clock_offset = statistics.median(offsets)
 
     timestamps = list(presents.values())
-    start = entry_ms - offset
+    start = entry_ms - clock_offset + offset * 1000
     end = start + seconds * 1000
     if timestamps[0] >= start or timestamps[-1] < end:
         raise ValueError('present samples do not cover the requested window')
@@ -55,7 +55,7 @@ def measure(replay, archive, seconds):
     gaps = sorted(timestamps[i] - timestamps[i - 1] for i in range(first, last))
     if not gaps:
         raise ValueError('no presents in the requested window')
-    return {
+    report = {
         'replay': replay.name,
         'archive_s': round(entry_ms / 1000, 3),
         'window_s': seconds,
@@ -66,20 +66,26 @@ def measure(replay, archive, seconds):
         'gaps_over_50_ms': sum(gap > 50 for gap in gaps),
         'clock_spread_ms': round(spread, 2),
     }
+    if offset:
+        report['offset_s'] = offset
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', required=True, help='exact RomFS archive path in Jamboree.log')
-    parser.add_argument('--seconds', type=float, default=20, help='seconds after archive open (default: 20)')
+    parser.add_argument('--offset', type=float, default=0, help='seconds from archive open to window start (default: 0)')
+    parser.add_argument('--seconds', type=float, default=20, help='window duration in seconds (default: 20)')
     parser.add_argument('replays', nargs='+', type=Path, help='folders containing Jamboree.log and frames.csv')
     args = parser.parse_args()
+    if not math.isfinite(args.offset) or args.offset < 0:
+        parser.error('--offset must be finite and nonnegative')
     if not math.isfinite(args.seconds) or args.seconds <= 0:
         parser.error('--seconds must be finite and positive')
     reports = []
     for replay in args.replays:
         try:
-            reports.append(measure(replay, args.archive, args.seconds))
+            reports.append(measure(replay, args.archive, args.seconds, args.offset))
         except (OSError, ValueError) as error:
             parser.error(f'{replay}: {error}')
     print(json.dumps(reports, indent=2))

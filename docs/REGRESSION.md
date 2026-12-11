@@ -101,7 +101,9 @@ the focus setting unset emits neither the marker nor the sample file.
 
 For matched Vulkan replay timings, run `tools/dev/measure-vk-replay.py --archive <RomFS path> <replays>`
 with the bundled Python. Confirm that the named archive opened and each run covers the full measurement
-window. Inspect a matching gameplay landmark before comparing timing results across builds.
+window. Inspect a matching gameplay landmark before comparing timing results across builds. Repeat with
+`--offset 10 --seconds 10` to measure later gameplay. Explicit `--offset 0` must match the default
+report. Negative and nonfinite offsets and windows extending beyond the recorded presents must fail.
 
 For a Windows Vulkan preview package check, build with `-VulkanPreview` and unpack the ZIP in an empty folder.
 Compare its files with `release-files.txt` and check for game data, logs and caches before adding local fixtures.
@@ -119,6 +121,9 @@ To investigate a Galleria hitch, keep the prepared shaders, textures and save fi
 pipeline caches, then repeat with only a compatible local pipeline history. Use `NXRT_VK_OP_TIMING=1` and
 `NXRT_VK_PHASES=1` to join the longest board-entry frame to its draw timings and verify a turn-one capture.
 Check that the draw phase details appear only when enabled. Use diagnostics-off runs for release timing.
+When comparing whole-pipeline creation changes with shader prefetch on, verify that the prefetch completed
+before entry and the log confirms the intended runtime settings. Alternate launch order and record the
+later gameplay window as well as the initial gap.
 
 For shader file prefetch, keep the prepared cache identical and pipeline caches empty, then alternate runs
 with and without `NXRT_VK_SHADER_PREFETCH=1` on Windows. Check the prefetch completion message, the first 20

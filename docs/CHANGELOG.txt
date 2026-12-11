@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Developers can measure a later section of a Vulkan replay at a matching offset from a scene load.
 - Vulkan keeps a cached graphics pipeline and its matching layout together when gameplay and background preparation overlap.
 - The Windows Vulkan renderer can optionally read prepared shader files in the background before first use.
 - Vulkan slow-frame diagnostics now show which parts of drawing took the time during a loading hitch.

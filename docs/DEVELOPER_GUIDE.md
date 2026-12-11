@@ -78,9 +78,11 @@ updating a game.
 Plan, status and the full setup are in `docs/PLAN_NATIVE_GPU.md`.
 
 `runtime/nvn` (the NVN layer on Vulkan) builds into `build/nvn/libnvn.a` with `deps/python/python.exe tools/build_nvn.py`;
-`switchrecomp.py` links it when that file exists. It needs, in `deps/external`: `deps/Vulkan-Headers/include`,
-`tools/glslang/bin/glslang.exe` and `spirv-tools-build/tools/spirv-opt.exe` (see bug 36 in the port notes for the
-versions). The live shader translator (`tools/nxshader/nxs_live.py`) runs with the game and needs the .NET 10 runtime;
+`switchrecomp.py` links it when that file exists. Rebuild this library before using `tools/dev/build.py`
+to test changes under `runtime/nvn`. Confirm the intended renderer and diagnostic switches in the replay log.
+The library build uses `deps/Vulkan-Headers/include`, `tools/glslang/bin/glslang.exe` and
+`spirv-tools-build/tools/spirv-opt.exe` from `deps/external`. See bug 36 in the port notes for the versions.
+The live shader translator (`tools/nxshader/nxs_live.py`) runs with the game and needs the .NET 10 runtime;
 set `SWR_PYTHON` to `deps/python/python.exe`. Pick the renderer with `renderer=vulkan` under `[Graphics]` in the
 game's `.ini`. Windows F7 and `run.ps1 -ShotList` save the source PNG on Vulkan and OpenGL.
 
@@ -515,8 +517,9 @@ deps/python/python.exe tools/dev/measure-vk-replay.py --archive /Archive/bd~bd04
 ```
 
 The report aligns present timestamps to the log using shared frame numbers and measures the 20 seconds
-after the first matching archive open by default. Use `--seconds` to change the window for all supplied
-replays. Compare the longest gap, gaps over 50 ms, and median and 95th-percentile frame times. Check that
+after the first matching archive open by default. Use `--seconds` to change the duration for all supplied
+replays. Use `--offset 10 --seconds 10` to compare seconds 10 through 20 after the same archive opens.
+Compare the longest gap, gaps over 50 ms, and median and 95th-percentile frame times. Check that
 every replay reached the intended gameplay landmark as well. Include the cache condition when recording
 the results.
 

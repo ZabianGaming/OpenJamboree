@@ -235,6 +235,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-10 | ~50% (49/100) | Galleria diagnostics located about a second of first-use shader work inside the slow indexed draws. With empty driver caches, a local pipeline history reduced the longest gap from 2.08 s to 0.37 s in one matched pair. | Separate cache reads from Vulkan shader setup and move the expensive work ahead of the first draw. |
 | 2026-12-10 | ~50% (49/100) | Cache file reads dominated the Galleria hitch. With no pipeline history, optional background prefetch reduced the longest entry gap to 0.74–0.87 s in two replays. The controls measured 1.67–1.88 s. | Investigate the remaining gap, check memory and startup costs across hardware, and choose a release default. |
 | 2026-12-10 | ~50% (49/100) | Fixed a cache race in the optional graphics pipeline library path. Two Galleria comparisons gave mixed entry timings with shader prefetch on. Whole pipelines remain the default. | Focus first-run work on preparation without replay history and validate the packaged experience on more routes and GPUs. |
+| 2026-12-10 | ~50% (49/100) | With shader files prefetched, whole-pipeline lookup and creation took 344 ms on Galleria's 887 ms slow frame. Turning off driver optimization reduced the entry gap by 118 ms in one pair and 12 ms in the repeat. | Keep driver optimization and target first-use pipeline preparation and texture binding without replay history. |
 
 ## 7. Setting up (Windows)
 
