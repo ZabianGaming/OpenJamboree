@@ -14,7 +14,11 @@ const wchar_t *vkpc_path(void);
 
 vkp_dyn g_vkp_dyn;
 static vk_hmap g_layouts = {sizeof(VkDescriptorSetLayout) * 6}, g_gfx = {sizeof(vkp_gkey)}, g_cs = {sizeof(void *)}, g_cs_layouts = {sizeof(VkDescriptorSetLayout)};
-static vkp_stats_t g_st;
+static struct {
+    _Atomic uint64_t graphics, compute, failed, layouts, create_ns, max_ns, prewarmed, prewarm_ns;
+} g_st;
+static char g_pipe_stats_keys[8][17];
+static int g_pipe_stats_count;
 static int g_failed_mark;
 #define PIPE_FAILED ((void *)&g_failed_mark)
 // M6 phase B: the maps are shared by the replay and the prewarm threads (below); pipelines are made outside the lock, the first one put stays
@@ -211,7 +215,9 @@ VkPipelineLayout vkp_layout_cs(const vks_shader *cs) {
 static void note_time(uint64_t t0) {
     uint64_t d = now_ns() - t0;
     if (t_prewarm) { g_st.prewarm_ns += d; return; }   // made ahead of its use: no stall where it is drawn
-    g_st.create_ns += d; if (d > g_st.max_ns) g_st.max_ns = d;
+    atomic_fetch_add(&g_st.create_ns, d);
+    uint64_t prior = atomic_load(&g_st.max_ns);
+    while (d > prior && !atomic_compare_exchange_weak(&g_st.max_ns, &prior, d)) {}
 }
 // The first of two threads that made the same pipeline keeps it in the map; the other's is destroyed. Returns the one in the map
 static VkPipeline put_first(vk_hmap *m, const void *k, VkPipeline p) {
@@ -357,20 +363,33 @@ static VkPipeline gpl_link(const vkp_gkey *k, const vks_shader *vs, VkGraphicsPi
 uint64_t vkp_gpl_stats(uint64_t *linked, uint64_t *failed, uint64_t *part_ns) { *linked = g_st_gpl_linked; *failed = g_st_gpl_failed; *part_ns = g_st_gpl_part_ns; return g_st_gpl_parts; }
 static __thread struct { vkp_gkey k; VkPipeline p; VkPipelineLayout l; int ok; } t_last;   // M6 phase B: consecutive draws often share their pipeline
 static int pipe_stats_wanted(const vkp_gkey *k); static void pipe_stats_report(VkPipeline p, const vkp_gkey *k);   // NXRT_VK_PIPE_STATS, below
-VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
-    if (t_last.ok && !memcmp(&t_last.k, k, sizeof *k)) { *layout = t_last.l; return t_last.p; }
+int vkp_graphics_cached(const vkp_gkey *k, VkPipeline *pipeline, VkPipelineLayout *layout) {
+    if (t_last.ok && !memcmp(&t_last.k, k, sizeof *k)) {
+        *layout = t_last.l;
+        *pipeline = t_last.p;
+        return 1;
+    }
     AcquireSRWLockShared(&g_pl);
     const gfx_pipeline *hit = vk_hm_get(&g_gfx, k);
     ReleaseSRWLockShared(&g_pl);
-    if (hit == PIPE_FAILED) { *layout = VK_NULL_HANDLE; return VK_NULL_HANDLE; }
-    if (hit) {
-        *layout = hit->layout;
-        t_last.k = *k;
-        t_last.p = hit->pipeline;
-        t_last.l = hit->layout;
-        t_last.ok = 1;
-        return hit->pipeline;
+    if (hit == PIPE_FAILED) {
+        *layout = VK_NULL_HANDLE;
+        *pipeline = VK_NULL_HANDLE;
+        return 1;
     }
+    if (!hit) return 0;
+    *layout = hit->layout;
+    *pipeline = hit->pipeline;
+    t_last.k = *k;
+    t_last.p = *pipeline;
+    t_last.l = *layout;
+    t_last.ok = 1;
+    return 1;
+}
+int vkp_graphics_can_defer(void) { return !g_gpl_on && !g_pipe_stats_count; }
+VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
+    VkPipeline cached;
+    if (vkp_graphics_cached(k, &cached, layout)) return cached;
     *layout = vkp_layout(k->sh);
     uint64_t t0 = now_ns();
     VkPipelineShaderStageCreateInfo st[5]; uint32_t ns = 0;
@@ -466,10 +485,10 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
 // statistics and internal representations captured (VK_KHR_pipeline_executable_properties): the statistics go to the log, each text representation to
 // <log>.pipe-<vertex key>-<executable>-<n>.txt. Shows what the driver made of a shader (registers, local memory, its own code if it gives it)
 static int pipe_stats_wanted(const vkp_gkey *k) {
-    static char pk[8][17]; static int npk = -1;
-    if (npk < 0) { npk = 0; const char *e = getenv("NXRT_VK_PIPE_STATS"); while (e && *e && npk < 8) { if (strlen(e) >= 16) { memcpy(pk[npk], e, 16); pk[npk][16] = 0; npk++; } e = strchr(e, ','); if (e) e++; } }
-    if (!npk || !g_vk.has.pipe_exec) return 0;
-    for (int s = 0; s < 5; s++) if (k->sh[s]) for (int i = 0; i < npk; i++) if (!strcmp(k->sh[s]->key, pk[i])) return 1;
+    if (!g_pipe_stats_count || !g_vk.has.pipe_exec) return 0;
+    for (int s = 0; s < 5; s++) if (k->sh[s])
+        for (int i = 0; i < g_pipe_stats_count; i++)
+            if (!strcmp(k->sh[s]->key, g_pipe_stats_keys[i])) return 1;
     return 0;
 }
 const char *nxrt_log_path(void);
@@ -525,7 +544,10 @@ VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout) {
     return q;
 }
 
-void vkp_stats(vkp_stats_t *s) { *s = g_st; }
+void vkp_stats(vkp_stats_t *s) {
+    *s = (vkp_stats_t){g_st.graphics, g_st.compute, g_st.failed, g_st.layouts,
+                       g_st.create_ns, g_st.max_ns, g_st.prewarmed, g_st.prewarm_ns};
+}
 
 // ---------- M6 phase B: the pipeline manifest and the prewarm ----------
 // The replay lists pipelines beside the driver cache. The versioned history and setup seed carry the GPU and dynamic-state profile; legacy lists remain readable.
@@ -770,6 +792,18 @@ static void prewarm_stop(void) {
 }
 
 int vkpl_init(void) {
+    const char *keys = getenv("NXRT_VK_PIPE_STATS");
+    g_pipe_stats_count = 0;
+    while (keys && *keys && g_pipe_stats_count < 8) {
+        const char *end = strchr(keys, ',');
+        size_t length = end ? (size_t)(end - keys) : strlen(keys);
+        if (length >= 16) {
+            char *key = g_pipe_stats_keys[g_pipe_stats_count++];
+            memcpy(key, keys, 16);
+            key[16] = 0;
+        }
+        keys = end ? end + 1 : NULL;
+    }
     const char *gpl = getenv("NXRT_VK_GPL");
     g_gpl_on = gpl && atoi(gpl) > 0 && g_vk.has.gpl;
     if (g_gpl_on) VKLOG("pipelines are linked from parts (NXRT_VK_GPL)");

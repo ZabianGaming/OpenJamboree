@@ -830,7 +830,6 @@ static const vks_shader *fetch_variant_l(const vks_shader *source, uint64_t type
         }
         s->mod = mod; s->words = words; s->nwords = n;
         s->base = fs; s->nvar = 0; s->fetch_types = types;
-        s->ds_reuse = 0;
         static int logged;
         if (logged++ < 16) VKLOG("fragment shader %s: integer texture fetch variant %#llx", fs->key, (unsigned long long)types);
     } else {
@@ -1188,6 +1187,7 @@ vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, cons
     const vj *bs = vj_get(j, "bindings");
     s->nb = bs ? bs->n : 0; s->b = calloc(s->nb ? s->nb : 1, sizeof *s->b);
     VkDescriptorSetLayoutBinding *lb = calloc(s->nb ? s->nb : 1, sizeof *lb);
+    s->ds_reuse = 1;
     for (int i = 0; i < s->nb; i++) {
         const vj *e = vj_at(bs, i), *nv = vj_get(e, "nvn"); vks_bind *b = &s->b[i];
         b->binding = (uint32_t)vj_int(vj_get(e, "binding"), 0); b->count = (uint32_t)vj_int(vj_get(e, "count"), 1);
@@ -1219,6 +1219,9 @@ vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, cons
                 (b->kind == VKB_TEX || b->kind == VKB_TEX_UBO);
             if (b->fetch) s->fetch_mask |= 1u << b->binding;
         }
+        if (b->rw || b->kind == VKB_IMG || b->kind == VKB_SBUF_UBO || b->kind == VKB_TEX_UBO ||
+            b->samp_kind == VKB_SAMP_UBO || b->kind == VKB_UNKNOWN || b->count != 1)
+            s->ds_reuse = 0;
         lb[i] = (VkDescriptorSetLayoutBinding){b->binding, b->type, b->count, (VkShaderStageFlags)vksh_stage_bit(s), NULL};
     }
     // interface

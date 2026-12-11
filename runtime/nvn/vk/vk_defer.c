@@ -13,6 +13,7 @@
 // The ring is single producer (the recording thread), single consumer (the recorder). A call that does not fit waits for the recorder to catch up.
 #include "vk_internal.h"
 #include "vk_fn.h"
+#include "vk_pipe.h"
 #include <process.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +28,7 @@ enum {
     D_BIND_PIPE, D_SET_VP, D_SET_SC, D_DRAW, D_PUSH, D_BIND_SETS, D_BIND_VB2, D_BIND_IB, D_DRAW_IDX, D_DRAW_IND, D_DRAW_IDX_IND, D_DRAW_IND_CNT, D_DRAW_IDX_IND_CNT,
     D_DISPATCH, D_DISPATCH_IND, D_CLEAR_ATT, D_RESOLVE, D_BEGIN_Q, D_END_Q, D_RESET_QP, D_VP_CNT, D_SC_CNT, D_LINE_W, D_DEPTH_BIAS, D_BLEND_CONST,
     D_ST_CMASK, D_ST_WMASK, D_ST_REF, D_CULL, D_FRONT, D_TOPO, D_DT, D_DW, D_DCMP, D_DBT, D_ST_TEST, D_ST_OP, D_RD, D_BIAS_EN, D_RESTART, D_TS2, D_MESH,
-    D_VERTEX_INPUT, D_BLEND_EN, D_BLEND_EQ, D_WMASK, D_LOGIC_EN, D_LOGIC, D_A2C, D_POLY, D_DCLAMP, D_PATCH, D_CHECKPOINT,
+    D_VERTEX_INPUT, D_BLEND_EN, D_BLEND_EQ, D_WMASK, D_LOGIC_EN, D_LOGIC, D_A2C, D_POLY, D_DCLAMP, D_PATCH, D_CHECKPOINT, D_BIND_GRAPHICS_KEY,
 };
 
 // ---------- The real entry points (the recorder calls these; the globals point at the thunks below while deferral is on) ----------
@@ -284,12 +285,29 @@ static VKAPI_ATTR void VKAPI_CALL t_vkUpdateDescriptorSets(VkDevice dev, uint32_
     d_publish();
 }
 
+static VkCommandBuffer g_suppressed_graphics;   // recorder only; until the next valid graphics bind or end
+static _Atomic uint64_t s_key_binds, s_key_ns, s_key_failed, s_key_skips;
+
+static int suppressed_draw(VkCommandBuffer cb, uint32_t id) {
+    if (!g_suppressed_graphics || cb != g_suppressed_graphics) return 0;
+    switch (id) {
+    case D_DRAW: case D_DRAW_IDX: case D_DRAW_IND: case D_DRAW_IDX_IND:
+    case D_DRAW_IND_CNT: case D_DRAW_IDX_IND_CNT: case D_MESH:
+        atomic_fetch_add(&s_key_skips, 1);
+        return 1;
+    default: return 0;
+    }
+}
+
 // ---------- The recorder ----------
 static void run(uint32_t id, uint8_t *p) {
     VkCommandBuffer cb = VK_NULL_HANDLE;
     if (id != D_UPDATE_SETS && id != D_END) { memcpy(&cb, p, sizeof cb); p += 8; }
+    if (suppressed_draw(cb, id)) return;
     switch (id) {
-    case D_END: { GET(p, int, slot); GET(p, VkCommandBuffer, up); GET(p, VkCommandBuffer, mn); R.vkEndCommandBuffer(up); R.vkEndCommandBuffer(mn); vks_slot_recorded(slot); break; }
+    case D_END: { GET(p, int, slot); GET(p, VkCommandBuffer, up); GET(p, VkCommandBuffer, mn);
+        if (g_suppressed_graphics == mn || g_suppressed_graphics == up) g_suppressed_graphics = VK_NULL_HANDLE;
+        R.vkEndCommandBuffer(up); R.vkEndCommandBuffer(mn); vks_slot_recorded(slot); break; }
     case D_UPDATE_SETS: { GET(p, uint32_t, nw); VkWriteDescriptorSet *w = (VkWriteDescriptorSet *)p; p += SZN(VkWriteDescriptorSet, nw);
         for (uint32_t i = 0; i < nw; i++) {
             if (w[i].pImageInfo) { w[i].pImageInfo = (const VkDescriptorImageInfo *)p; p += SZN(VkDescriptorImageInfo, w[i].descriptorCount); }
@@ -317,7 +335,25 @@ static void run(uint32_t id, uint8_t *p) {
         ri.pColorAttachments = ri.colorAttachmentCount ? ca : NULL; ri.pDepthAttachment = ri.pDepthAttachment ? d : NULL; ri.pStencilAttachment = ri.pStencilAttachment ? s : NULL;
         R.vkCmdBeginRendering(cb, &ri); break; }
     case D_END_RENDERING: R.vkCmdEndRendering(cb); break;
-    case D_BIND_PIPE: { GET(p, VkPipelineBindPoint, bp); GET(p, VkPipeline, pl); R.vkCmdBindPipeline(cb, bp, pl); break; }
+    case D_BIND_PIPE: { GET(p, VkPipelineBindPoint, bp); GET(p, VkPipeline, pl);
+        if (bp == VK_PIPELINE_BIND_POINT_GRAPHICS && g_suppressed_graphics == cb) g_suppressed_graphics = VK_NULL_HANDLE;
+        R.vkCmdBindPipeline(cb, bp, pl); break; }
+    case D_BIND_GRAPHICS_KEY: {
+        GET(p, vkp_gkey, key);
+        GET(p, VkPipelineLayout, expected);
+        VkPipelineLayout layout;
+        uint64_t start = now_ns();
+        VkPipeline pipe = vkp_graphics(&key, &layout);
+        atomic_fetch_add(&s_key_ns, now_ns() - start);
+        if (pipe && layout == expected) {
+            g_suppressed_graphics = VK_NULL_HANDLE;
+            R.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        } else {
+            g_suppressed_graphics = cb;
+            if (atomic_fetch_add(&s_key_failed, 1) == 0)
+                VKRED("deferred graphics pipeline unavailable or has a different layout; its draws are skipped");
+        }
+        break; }
     case D_SET_VP: { GET(p, uint32_t, f); GET(p, uint32_t, n); R.vkCmdSetViewport(cb, f, n, (const VkViewport *)p); break; }
     case D_SET_SC: { GET(p, uint32_t, f); GET(p, uint32_t, n); R.vkCmdSetScissor(cb, f, n, (const VkRect2D *)p); break; }
     case D_VP_CNT: { GET(p, uint32_t, n); R.vkCmdSetViewportWithCount(cb, n, (const VkViewport *)p); break; }
@@ -410,6 +446,13 @@ int vkd_on(void) { return g_on; }
 void vkd_install(void) {   // after the device entry points are loaded: NXRT_VK_DEFER=1 turns it on
     const char *e = getenv("NXRT_VK_DEFER"); if (!e || atoi(e) <= 0) return;
     if (!(g_rb = VirtualAlloc(NULL, RB, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) { VKRED("deferred recording: no memory for its ring: off"); return; }
+    uintptr_t th = _beginthreadex(NULL, 0, recorder_main, NULL, 0, NULL);
+    if (!th) {
+        VirtualFree(g_rb, 0, MEM_RELEASE);
+        g_rb = NULL;
+        VKRED("deferred recording: cannot start the recorder thread");
+        return;
+    }
 #define SWAP(n) R.n = n; if (n) n = t_##n;
     SWAP(vkCmdPipelineBarrier2) SWAP(vkCmdCopyBuffer) SWAP(vkCmdCopyBufferToImage) SWAP(vkCmdCopyImageToBuffer) SWAP(vkCmdCopyImage) SWAP(vkCmdBlitImage)
     SWAP(vkCmdFillBuffer) SWAP(vkCmdUpdateBuffer) SWAP(vkCmdClearColorImage) SWAP(vkCmdClearDepthStencilImage) SWAP(vkCmdBeginRendering) SWAP(vkCmdEndRendering)
@@ -426,8 +469,6 @@ void vkd_install(void) {   // after the device entry points are loaded: NXRT_VK_
     SWAP(vkCmdSetCheckpointNV) SWAP(vkUpdateDescriptorSets)
 #undef SWAP
     R.vkEndCommandBuffer = vkEndCommandBuffer;
-    uintptr_t th = _beginthreadex(NULL, 0, recorder_main, NULL, 0, NULL);
-    if (!th) { VKRED("deferred recording: cannot start the recorder thread"); return; }
     CloseHandle((HANDLE)th);
     g_on = 1;
     VKLOG("deferred recording on: the NVN submissions' Vulkan commands are recorded by a thread of their own (NXRT_VK_DEFER)");
@@ -443,4 +484,25 @@ void vkd_end(int slot, VkCommandBuffer up, VkCommandBuffer mn) {
     atomic_store(&g_ndcb, 0);
 }
 int vkd_deferred(VkCommandBuffer cb) { return g_on && deferred(cb); }
+int vkd_bind_graphics_key(VkCommandBuffer cb, const vkp_gkey *key, VkPipelineLayout layout) {
+    if (!vkd_deferred(cb)) return 0;
+    uint8_t *p = d_alloc(D_BIND_GRAPHICS_KEY, SZ(cb) + SZ(*key) + SZ(layout));
+    PUT(p, cb); PUT(p, *key); PUT(p, layout);
+    d_publish();
+    atomic_fetch_add(&s_key_binds, 1);
+    return 1;
+}
+void vkd_graphics_report(void) {
+    static uint64_t last_binds, last_ns, last_failed, last_skips;
+    uint64_t binds = atomic_load(&s_key_binds), ns = atomic_load(&s_key_ns);
+    uint64_t failed = atomic_load(&s_key_failed), skips = atomic_load(&s_key_skips);
+    if (binds == last_binds && ns == last_ns && failed == last_failed && skips == last_skips) return;
+    last_binds = binds;
+    last_ns = ns;
+    last_failed = failed;
+    last_skips = skips;
+    VKLOG("deferred graphics pipelines: %llu key binds, %.1f ms resolving on recorder, %llu failed binds, %llu skipped draws",
+          (unsigned long long)binds, ns / 1e6, (unsigned long long)failed, (unsigned long long)skips);
+}
+void vkd_flush(void) { if (g_on) drain(); }
 void vkd_stats(uint64_t *calls, uint64_t *bytes_waits, uint64_t *rec_ns, uint64_t *rec_cyc) { *calls = atomic_load(&s_calls); *bytes_waits = atomic_load(&s_waits); *rec_ns = atomic_load(&s_rec_ns); *rec_cyc = atomic_load(&s_rec_cyc); }

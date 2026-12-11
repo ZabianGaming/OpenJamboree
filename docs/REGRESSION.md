@@ -145,6 +145,15 @@ separate validation replay with a local pipeline history to exercise both backgr
 Check the shader summary with ordinary texture bindings and uniform-buffer texture bindings in
 the same shader.
 
+For deferred whole graphics pipelines, keep `NXRT_VK_DEFER=1` in both runs and toggle only
+`NXRT_VK_DEFER_PIPELINES`. Use an empty application pipeline cache and no local history. Check that
+the recorder reports key binds with zero failed binds or skipped draws during the gameplay replay.
+Exercise pipeline failure, a mismatched layout, and a successful bind after each failure in a
+native fixture. Compare turn-one captures and present gaps in both launch orders. A separate
+Vulkan validation replay checks graphics draws and descriptor binding with both options enabled.
+Check a second route from a fresh pipeline cache. Then set `NXRT_VK_DEFER=0` with
+`NXRT_VK_DEFER_PIPELINES=1` and verify that startup logs the fallback to synchronous creation.
+
 For experimental graphics pipeline libraries, compare `NXRT_VK_GPL=1` with the normal Vulkan path
 using the same checkpoint, shader prefetch setting, and empty pipeline caches. Try both publication
 orders when a linked pipeline and a whole pipeline compete for the same key. The winner's layout must

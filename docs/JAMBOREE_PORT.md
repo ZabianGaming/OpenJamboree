@@ -17,6 +17,7 @@ Last updated 2026-12-11. Keep this table current with every change (see `AGENTS.
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
 | Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. Galleria, Raceway turn five and Lumber Tumble through results reported zero Vulkan validation errors on RTX 4060 Ti. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
 | Vulkan first-visit pacing | With shader files prefetched, whole graphics pipeline lookup and creation is the largest measured draw cost on Galleria's slowest entry frame. See bug 54. |
+| Vulkan whole-pipeline creation | Optional recorder-side compilation shortened Galleria's longest entry gap from 648 ms to 600 ms on the reviewed RTX 4060 Ti build, with no saved pipeline history. See bugs 54 and 60. |
 | Vulkan shader preparation | Windows can optionally prepare shader modules and descriptor set layouts from registered keys before first use. See bug 54. |
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | The optional path now keeps each pipeline with its matching layout during background preparation. Normal preview play uses whole pipelines. See bugs 54 and 58. |
@@ -1199,6 +1200,25 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 ### Bug 54: Galleria's cold textures and pipelines delay entry with shaders prepared (open)
 
+- The experimental recorder can resolve a whole graphics pipeline from the exact key built at
+  the draw. Replay computes the matching layout and can then prepare later commands while the
+  recorder resolves the queued bind in order. A native fixture checked copied keys, failed builds,
+  mismatched layouts, suppression of all graphics draw forms, and recovery at a valid bind or
+  command-buffer end.
+- Four exploratory background RTX 4060 Ti replays used the same executable, shader preparation,
+  textures and command deferral before the descriptor reuse fix in bug 60. Each started with an
+  empty application pipeline cache and no saved history.
+  Deferring pipeline creation shortened the longest gap in the first 20 seconds after board open
+  from 688 to 567 ms, and from 628 to 587 ms in reverse launch order. The two enabled runs moved
+  225 and 210 key binds to the recorder during this window. No pipeline binds failed, and all
+  four runs recorded ten distinct shader misses. The later-play median was 16.67 ms in every run.
+- On the reviewed build with the race fix, the same comparison measured 648 ms with synchronous
+  pipeline creation and 600 ms with deferred creation. The recorder resolved 207 key binds in the
+  entry window with no failed binds or skipped draws. Both runs reached the first-turn dice prompt
+  and later frame intervals had a 16.67 ms median. A separate Khronos validation replay reached
+  Galleria with zero errors, ten known unused-output warnings and no deferred bind failures.
+  Keep the experiment opt-in while coverage expands.
+
 - Optional Windows shader object preparation uses stable program keys and cached files already in
   RAM to create shader modules and descriptor set layouts on a worker. The regular lookup checks
   the translation chain before adopting a matching object. Missing files and failed speculative
@@ -1348,6 +1368,14 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   an empty string for shaders without bindings. A native fixture verified the count and output for
   a mixture of uniform-buffer textures, regular textures and unrecognized kinds.
 
+### Bug 60: Vulkan pipeline statistics and descriptor reuse could race during background work (fixed)
+
+- The replay sampled counters that pipeline workers could update concurrently. Pipeline capture keys
+  also initialized on first use, which could happen on either thread. The replay lazily wrote a
+  shader's descriptor reuse flag while pipeline preparation could be copying that shader.
+- Pipeline counters now use atomic updates. The capture filter initializes before workers start,
+  and descriptor reuse eligibility is computed once from shader reflection and inherited by variants.
+
 ## 3. Features added
 
 - The Windows playtest builder and background runner select the current branch's dedicated install.
@@ -1481,6 +1509,10 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   window updates are paced at about 60 per second during fast-forward. Heavy scenes can run below the target.
 
 ## 4. Diagnostic switches added
+
+- `NXRT_VK_DEFER=1` records Vulkan commands on a worker. With `NXRT_VK_DEFER_PIPELINES=1`, the worker
+  can also create whole graphics pipelines from exact draw keys. The feature starts disabled and
+  uses the usual pipeline path with libraries, executable statistics or per-draw GPU checkpoints.
 
 - `NXRT_VK_SHADER_PREPARE=1` enables the Windows shader object worker and file prefetch. Its log
   reports objects made, used, discarded after a cache change, and requests dropped at the limit.
@@ -1661,6 +1693,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | Date | Where | What | State |
 | --- | --- | --- | --- |
 | 2026-12-11 | Raceway shader object preparation (RTX 4060 Ti, background) | The prepared shader and texture caches started with an empty application pipeline cache and no saved history. The replay drew the turn-five item balloons and continued to Bowser's dice prompt. | Second route verified with shader preparation enabled. |
+| 2026-12-11 | Galleria and Raceway deferred graphics pipelines (RTX 4060 Ti, background) | Both Galleria runs on the reviewed build reached the first-turn dice prompt. The longest entry gap went from 648 to 600 ms. A separate validation replay reached Galleria with zero errors and ten known warnings. Raceway reached Bowser's turn on turn five with no deferred pipeline failures. A recorder-off startup used synchronous compilation and exited normally. | The pipeline option remains disabled by default. |
 | 2026-12-11 | Galleria shader object preparation (RTX 4060 Ti, background) | Four matched runs reached the first-turn dice prompt. With preparation enabled, the longest present gap was 686 ms versus 1,416 ms, then 742 ms versus 776 ms in reverse order. A separate run used both background workers and reported zero validation errors and ten known warnings. | Shader preparation stays opt-in while pipeline cost and broader hardware coverage remain open. |
 | 2026-12-11 | Galleria ASTC pack (RTX 4060 Ti, background) | Four preload-comparison replays and two rebuilt-runtime replays reached the first-turn dice prompt. RAM cut pack work and ASTC joins in both measured pairs, while the longest present gap varied. A separate RAM validation replay reached Galleria with zero errors and ten known warnings. | Direct compact expansion verified. The RAM preload remains optional. |
 | 2026-12-10 | Galleria whole pipelines (RTX 4060 Ti, background) | A diagnostic run attributed 344 ms of an 887 ms entry frame to pipeline lookup and creation. With diagnostics off, disabling optimization shortened the longest gap from 743 ms to 625 ms, then from 761 ms to 749 ms in the reverse-order pair. All four reached turn one. | Prototype removed after the repeat showed only a small gain. |
@@ -1805,10 +1838,10 @@ tracks the rough percentage after each major iteration.
 - Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
   remaining shading differences with OpenGL, including the early directional contribution,
   and continue board coverage. Extend validation beyond Galleria, Raceway and Lumber Tumble.
-  Shader object preparation now works from stable registered keys. Investigate when the replay
-  knows enough attachment state and shader variants to prepare whole graphics pipelines before the
-  draw without a saved history. Compare memory use and startup pacing across packaged first visits
-  and additional GPUs before choosing a release default.
+  The recorder can now resolve the exact key during live replay. Measure when its queue still
+  waits on compilation and test whether bounded parallel compilation can clear those waits.
+  Compare memory use and startup pacing across packaged first visits and additional GPUs before
+  choosing a release default.
   Review the remaining Bay and Raceway entry shaders.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the

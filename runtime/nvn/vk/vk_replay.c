@@ -55,6 +55,13 @@ static int g_no_tex, g_raw_on; static void td_note(vkt_image *im) { if (!g_td_on
 const char *nxrt_log_path(void);
 static int g_origin_ll = 1, g_queue_origin_ll = 1, g_depth_zero = 0;
 static VkPipeline g_last_pipe;   // the graphics pipeline bound last in this submission
+static int g_defer_graphics, g_last_key_valid;
+static vkp_gkey g_last_key;
+static VkPipelineLayout g_last_key_layout;
+int vkd_on(void);
+int vkd_bind_graphics_key(VkCommandBuffer cb, const vkp_gkey *key, VkPipelineLayout layout);
+void vkd_graphics_report(void);
+void vkd_flush(void);
 
 // ---------- Resources that live with a submission: arena chunks, descriptor pools, buffer views (returned at completion) ----------
 typedef struct rchunk { VkBuffer buf; vk_alloc mem; VkDeviceSize size, used; struct rchunk *next; } rchunk;
@@ -633,7 +640,7 @@ static void clear_draw(vkt_image *im, VkFormat f, uint32_t level, uint32_t l0, u
         VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, NULL, 0, rect, 1, 0, ds ? 0u : 1u, ds ? NULL : &a, ds && (asp & VK_IMAGE_ASPECT_DEPTH_BIT) ? &a : NULL,
                               ds && (asp & VK_IMAGE_ASPECT_STENCIL_BIT) ? &a : NULL};
         vkCmdBeginRendering(cb, &ri);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); g_last_pipe = VK_NULL_HANDLE; ds_forget();   // its static state leaves the draws' dynamic state undefined
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); g_last_pipe = VK_NULL_HANDLE; g_last_key_valid = 0; ds_forget();   // its static state leaves the draws' dynamic state undefined
         VkViewport vp = {0, 0, (float)w, (float)h, ds ? depth : 0, ds ? depth : 1};
         vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &rect);
         vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, stencil & 0xff);
@@ -933,16 +940,6 @@ static VkDescriptorBufferInfo ubo_info(const p_bind_buf *u) {
 static uint64_t g_bver[6];
 static uint64_t g_n_set_reused;
 static struct { const vks_shader *sh; const void *rs; uint64_t ver, seq; LONG regen; uint32_t pgen, binst; VkDescriptorSet ds; } g_lset[6];
-static int set_reusable(const vks_shader *sh) {
-    if (!sh->ds_reuse) {
-        int ok = 1;
-        for (int i = 0; i < sh->nb && ok; i++) { const vks_bind *b = &sh->b[i];
-            if (b->rw || b->kind == VKB_IMG || b->kind == VKB_SBUF_UBO || b->kind == VKB_TEX_UBO ||
-                b->samp_kind == VKB_SAMP_UBO || b->kind == VKB_UNKNOWN || b->count != 1) ok = 0; }
-        ((vks_shader *)sh)->ds_reuse = ok ? 1 : 2;
-    }
-    return sh->ds_reuse == 1;
-}
 // Descriptor set of stage st's shader, filled from the current bindings
 static int g_dl_on = -1; static uint64_t g_dl_frame;   // NXRT_VK_DRAWLOG (draw_log below): the frame of the last present
 static char g_dl[8][17]; static int g_ndl;
@@ -977,7 +974,7 @@ static VkDescriptorSet write_set(const vks_shader *sh, int st, int *swrites) {
     PH0();
     static int on = -1; if (on < 0) on = vkc_int("set_reuse", 1);
     uint64_t seq = vks_take_seq(); LONG regen = g_vkt_reg_gen; uint32_t pgen = vkm_pool_gen(), binst = sh->drv_read[0] && st != 5 ? g_draw_binst : 0;
-    if (on && st >= 0 && st < 6 && g_vk.has.checkpoints < 2 && !g_dl_on && set_reusable(sh)) {
+    if (on && st >= 0 && st < 6 && g_vk.has.checkpoints < 2 && !g_dl_on && sh->ds_reuse) {
         if (g_lset[st].ds && g_lset[st].sh == sh && g_lset[st].rs == S && g_lset[st].ver == g_bver[st] && g_lset[st].seq == seq && g_lset[st].regen == regen && g_lset[st].pgen == pgen && g_lset[st].binst == binst) {
             PD("descriptor set st%d shader=%s set=%p reused", st, sh->key, (void *)g_lset[st].ds);
             g_n_set_reused++; PH1(PH_WSET); return g_lset[st].ds; }
@@ -1289,6 +1286,39 @@ static void pd_program(const prog_t *p, int stage) {
                stage, (unsigned long long)p->serial, i, k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]);
     }
 }
+enum { DRAW_PIPE_FAILED, DRAW_PIPE_SAME, DRAW_PIPE_CHANGED };
+static int bind_draw_pipeline(VkCommandBuffer cb, const vkp_gkey *key, VkPipelineLayout *layout) {
+    PH0();
+    VkPipeline pipe = VK_NULL_HANDLE;
+    if (g_defer_graphics && g_last_key_valid && !memcmp(&g_last_key, key, sizeof *key)) {
+        *layout = g_last_key_layout;
+        PH1(PH_DRAW_PIPE);
+        return DRAW_PIPE_SAME;
+    }
+    int known = g_defer_graphics && vkp_graphics_cached(key, &pipe, layout);
+    if (g_defer_graphics && !known) {
+        // The whole-pipeline path uses this same layout. The ring owns the exact draw key
+        // and preserves the order of the bind relative to descriptors and draw commands.
+        VkPipelineLayout expected = vkp_layout(key->sh);
+        if (expected && vkd_bind_graphics_key(cb, key, expected)) {
+            *layout = g_last_key_layout = expected;
+            g_last_key = *key;
+            g_last_key_valid = 1;
+            g_last_pipe = VK_NULL_HANDLE;
+            PH1(PH_DRAW_PIPE);
+            return DRAW_PIPE_CHANGED;
+        }
+    }
+    if (!known) pipe = vkp_graphics(key, layout);
+    PH1(PH_DRAW_PIPE);
+    if (!pipe) return DRAW_PIPE_FAILED;
+    if (!g_last_key_valid && pipe == g_last_pipe) return DRAW_PIPE_SAME;
+    { PH0(); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); PH1(PH_DRAW_BIND); }
+    g_last_pipe = pipe;
+    g_last_key_valid = 0;
+    return DRAW_PIPE_CHANGED;
+}
+
 static void draw(const p_draw *dw, const p_draw_idx *di) {
     if (g_pd || g_pixel.active) {
         ++g_pd_draw;
@@ -1417,15 +1447,12 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     uint32_t used; int use_zero;
     if (!mesh) { PH0(); set_vertex_input(cb, sh[0], &k, &used, &use_zero); PH1(PH_DRAW_STATE); }
     VkPipelineLayout layout;
-    VkPipeline pipe;
-    { PH0(); pipe = vkp_graphics(&k, &layout); PH1(PH_DRAW_PIPE); }
-    if (!pipe) {
+    int bound = bind_draw_pipeline(cb, &k, &layout);
+    if (bound == DRAW_PIPE_FAILED) {
         PD("draw skipped: no usable pipeline");
         g_st.skip_no_pipeline++; g_st.draws_skipped++; return;
     }
-    if (pipe != g_last_pipe) {
-        { PH0(); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); PH1(PH_DRAW_BIND); }
-        g_last_pipe = pipe;
+    if (bound == DRAW_PIPE_CHANGED) {
         // a pipeline without some of the draws' dynamic states (vk_pipe.c: no blend state without colour targets, no topology, restart or vertex input in a mesh pipeline)
         // applies its static values: what g_ds holds for those no longer counts
         if (!P.ncolor) g_ds.valid &= ~(1ull << DS_BEN | 1ull << DS_BEQ | 1ull << DS_WM);
@@ -1634,7 +1661,7 @@ static void dispatch(const p_dispatch *dp) {
     if (!ds) return;
     barrier_all(cb);
     for (int i = 0; i < g_nwb; i++) g_wb[i].base = vkm_wb_base(g_wb[i].a, g_wb[i].n);   // the ranges before the shader: only the words it changes go back to guest memory
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe); g_last_pipe = VK_NULL_HANDLE;
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe); g_last_pipe = VK_NULL_HANDLE; g_last_key_valid = 0;
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &ds, 0, NULL);
     if (g_pd) {
         PD("dispatch cs=%s %ux%ux%u ind=%#llx local %ux%ux%u", cs->key, g_dispatch_dim[0], g_dispatch_dim[1], g_dispatch_dim[2], (unsigned long long)dp->ind, cs->local[0], cs->local[1], cs->local[2]);
@@ -2179,13 +2206,13 @@ static void split_now_(void) {   // what is recorded so far goes to the GPU, rec
     if (g_sub.tq) vkCmdWriteTimestamp2(vks_cb(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, g_tqp, 2 * (uint32_t)(g_sub.tq - 1) + 1);
     subres *r = malloc(sizeof *r); *r = g_sub; memset(&g_sub, 0, sizeof g_sub); vks_post_fn(subres_done, r);
     vks_split();
-    P.valid = 0; P.open = 0; P.query = -1; g_last_pipe = VK_NULL_HANDLE; g_nwb = 0; ds_forget();
+    P.valid = 0; P.open = 0; P.query = -1; g_last_pipe = VK_NULL_HANDLE; g_last_key_valid = 0; g_nwb = 0; ds_forget();
     sub_open_rest();
 }
 void vkr_sub_begin(void) {
     g_split_t = now_ns(); g_split_ms = vkc_int("split_ms", 8);
     memset(&g_sub, 0, sizeof g_sub); g_memo_sub++;   // the texture / sampler memo starts again with each submission
-    P.valid = 0; P.open = 0; P.query = -1; g_last_pipe = VK_NULL_HANDLE; g_nwb = 0; g_nrtrb = 0; ds_forget();
+    P.valid = 0; P.open = 0; P.query = -1; g_last_pipe = VK_NULL_HANDLE; g_last_key_valid = 0; g_nwb = 0; g_nrtrb = 0; ds_forget();
     if (!S) S = rs_get(0);
     g_rc_npend = 0; S->render_skip = 0;
     // the slot's reset is recorded (VUID-vkResetQueryPool-firstQuery-02741: a host reset may meet the slot's last use still running while loading floods the queue)
@@ -2359,6 +2386,7 @@ void vkr_frame(uint64_t frame) {
 
     if (frame % 60 || frame == pf) return;
     vksh_prepare_report();
+    if (g_defer_graphics) vkd_graphics_report();
     static uint64_t pgn, pgs; uint64_t gn = atomic_load(&g_gpu_ns), gs = atomic_load(&g_gpu_subs);
     if (gs > pgs) VKLOG("GPU time up to frame %llu: %.2f ms per frame (%.2f ms per submission, %.1f submissions per frame; timestamps around each submission's replay)",
                         (unsigned long long)frame, (gn - pgn) / 1e6 / (double)(frame - pf), (gn - pgn) / 1e6 / (double)(gs - pgs), (double)(gs - pgs) / (double)(frame - pf));
@@ -2394,6 +2422,13 @@ void vkr_frame(uint64_t frame) {
 int vkr_init(void) {
     g_op_timing = vkc_int("op_timing", 0);
     if (vksh_init() || vkpl_init()) return -1;
+    if (vkc_int("defer_pipelines", 0)) {
+        g_defer_graphics = vkd_on() && vkp_graphics_can_defer() && g_vk.has.checkpoints < 2;
+        if (g_defer_graphics)
+            VKLOG("deferred whole-pipeline creation enabled (NXRT_VK_DEFER_PIPELINES)");
+        else
+            VKLOG("deferred whole-pipeline creation unavailable with the current recorder or pipeline options");
+    }
     if (!g_vk.has.null_descriptor) VKRED("the device has no null descriptors (VK_EXT_robustness2): unbound textures and images are not replayed correctly");
     VkBufferUsageFlags bu = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     if (mkbuf(ZERO_SIZE, bu, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &R0.zero, &R0.zero_m, "replay zeros") || mkbuf(ZERO_SIZE, bu, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &R0.sink, &R0.sink_m, "replay write sink") ||
@@ -2442,6 +2477,8 @@ int vkr_init(void) {
     return 0;
 }
 void vkr_shutdown(void) {
+    vkd_flush();
+    g_defer_graphics = g_last_key_valid = 0;
     vksh_prepare_stop();
     nxs_prefetch_stop();
     while (g_states) { rs *s = g_states; g_states = s->next; free(s); }

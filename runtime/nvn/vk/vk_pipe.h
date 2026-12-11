@@ -60,6 +60,9 @@ VkPipelineLayout vkp_layout(const vks_shader *const sh[5]);          // graphics
 enum { VKP_ALPHA_PC_SIZE = 8 };                                       // {uint function; float reference;} at fragment push constant offset 0 (vksh_fs_variant)
 VkPipelineLayout vkp_layout_cs(const vks_shader *cs);
 VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout); // VK_NULL_HANDLE when it cannot be made (logged once per key)
+// Cache lookup distinguishes a miss from a known failure (a hit with a null pipeline).
+int vkp_graphics_cached(const vkp_gkey *k, VkPipeline *pipeline, VkPipelineLayout *layout);
+int vkp_graphics_can_defer(void);
 VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout);
 typedef struct { uint64_t graphics, compute, failed, layouts; uint64_t create_ns, max_ns; uint64_t prewarmed, prewarm_ns; } vkp_stats_t;   // prewarmed: made ahead (vkpl_prewarm_start)
 void vkp_stats(vkp_stats_t *s);

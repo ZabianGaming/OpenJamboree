@@ -49,7 +49,7 @@ typedef struct vks_shader {
     uint32_t varying_locs, varying_vec4s;                   // simple vertex outputs or fragment inputs, by location
     uint8_t varying_ready;
     uint32_t vin_mask; uint8_t vin_ct[32];                  // a vertex input variant: what made it (the pipeline manifest names variants by these)
-    uint8_t ds_reuse;                                       // vk_replay.c set_reusable: 0 not looked at yet, 1 its set may serve the next draw, 2 never
+    uint8_t ds_reuse;                                       // reflection allows descriptor set reuse; immutable after creation
 } vks_shader;
 
 int vksh_init(void);

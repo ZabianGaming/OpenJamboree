@@ -269,6 +269,15 @@ pair. Missing or replaced files follow the normal lookup path. Compare cumulativ
 counts before and after the board archive opens. Keep both replay settings on the same shader-file
 prefetch mode when comparing the added preparation work.
 
+Set `NXRT_VK_DEFER=1` and `NXRT_VK_DEFER_PIPELINES=1` to try deferred whole graphics pipelines.
+The replay copies the exact draw key and resolves its layout. The recorder gets or builds the pipeline
+at the bind's position in the command stream, before recording that draw. Failure suppresses graphics
+draws until another graphics pipeline binds or the command buffer ends. The log reports deferred key
+binds, time resolving them on the recorder, failed binds and skipped draws. The standard slow-frame pipeline total
+can include recorder work while this option is active. Keep command deferral, shader preparation and
+cache seeds the same in both runs when measuring the effect. Pipeline libraries, executable statistics
+and per-draw GPU checkpoints use the synchronous graphics pipeline path.
+
 `NXRT_VK_GPL=1` enables experimental graphics pipeline libraries on devices that support them.
 The Vulkan log reports how many pipelines were linked, how many fell back to whole pipelines, and
 how much time it took to build the reusable parts. Those parts are saved in the local driver cache
