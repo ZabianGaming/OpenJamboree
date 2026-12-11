@@ -125,6 +125,14 @@ with and without `NXRT_VK_SHADER_PREFETCH=1` on Windows. Check the prefetch comp
 seconds of presents after Galleria opens, and the turn-one capture. Replacing the translation chain before
 first use must discard the older prefetched pair and allow the current loose files to load.
 
+For experimental graphics pipeline libraries, compare `NXRT_VK_GPL=1` with the normal Vulkan path
+using the same checkpoint, shader prefetch setting, and empty pipeline caches. Try both publication
+orders when a linked pipeline and a whole pipeline compete for the same key. The winner's layout must
+travel with its pipeline. A failed build must preserve an existing winner and allow a successful build
+already in progress to replace the failure marker. Check the explicit pipeline teardown in a native
+fixture. Repeat with a compatible pipeline history and the Khronos validation layer to check
+background preparation and descriptor binding through normal gameplay.
+
 For a packaged preview update check, serve two consecutive preview revisions using the loopback update
 fixture described in the developer guide. The older preview must pick the newer preview ZIP even if the
 standard ZIP appears first. Check that a stable-only offer, an older preview and a mismatched checksum

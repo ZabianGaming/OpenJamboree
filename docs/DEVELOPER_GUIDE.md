@@ -258,6 +258,11 @@ It examines up to 3,072 entries and retains up to 160 MiB of prefetched file dat
 a prefetched pair, the runtime checks that its translation chain is still current. Use a fresh prepared
 cache and empty pipeline caches to compare the first visit with and without the option.
 
+`NXRT_VK_GPL=1` enables experimental graphics pipeline libraries on devices that support them.
+The Vulkan log reports how many pipelines were linked, how many fell back to whole pipelines, and
+how much time it took to build the reusable parts. Those parts are saved in the local driver cache
+by the same incremental writer used for whole pipelines. Keep this option off for ordinary play.
+
 `NXRT_VK_ASTC_PACK_RAM_MB=64` preloads up to 64 MiB from the existing ASTC pack during Vulkan startup.
 The limit defaults to zero and is capped at 1,024 MiB. Pack entries that fall outside the snapshot or arrive
 later still use the disk path. Verify the preload and the per-window count served from RAM in the Vulkan log.

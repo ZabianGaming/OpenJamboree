@@ -3,6 +3,7 @@
 #include "vk_pipe.h"
 #include "vk_hmap.h"
 #include <process.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +19,7 @@ static int g_failed_mark;
 #define PIPE_FAILED ((void *)&g_failed_mark)
 // M6 phase B: the maps are shared by the replay and the prewarm threads (below); pipelines are made outside the lock, the first one put stays
 static SRWLOCK g_pl = SRWLOCK_INIT;
+typedef struct { VkPipeline pipeline; VkPipelineLayout layout; } gfx_pipeline;
 static __thread int t_prewarm;   // this thread is a prewarm thread: its pipelines count apart and are not listed again
 static void manifest_note_gfx(const vkp_gkey *k);
 static void manifest_note_cs(const vks_shader *cs);
@@ -220,15 +222,46 @@ static VkPipeline put_first(vk_hmap *m, const void *k, VkPipeline p) {
     ReleaseSRWLockExclusive(&g_pl);
     return p;
 }
+
+// A whole pipeline and a linked pipeline may use different layouts for the same key.
+// Publish them together, and return the winning layout even if this thread made a different pipeline.
+static VkPipeline put_graphics(const vkp_gkey *key, VkPipeline pipeline, VkPipelineLayout *layout) {
+    AcquireSRWLockExclusive(&g_pl);
+    void *hit = vk_hm_get(&g_gfx, key);
+    if (hit && hit != PIPE_FAILED) {
+        const gfx_pipeline *entry = hit;
+        VkPipeline winner = entry->pipeline;
+        *layout = entry->layout;
+        ReleaseSRWLockExclusive(&g_pl);
+        if (pipeline) vkDestroyPipeline(g_vk.dev, pipeline, NULL);
+        return winner;
+    }
+    if (!pipeline) {
+        vk_hm_put(&g_gfx, key, PIPE_FAILED);
+        ReleaseSRWLockExclusive(&g_pl);
+        *layout = VK_NULL_HANDLE;
+        return VK_NULL_HANDLE;
+    }
+    gfx_pipeline *entry = malloc(sizeof *entry);
+    if (!entry) {
+        ReleaseSRWLockExclusive(&g_pl);
+        vkDestroyPipeline(g_vk.dev, pipeline, NULL);
+        *layout = VK_NULL_HANDLE;
+        return VK_NULL_HANDLE;
+    }
+    *entry = (gfx_pipeline){pipeline, *layout};
+    vk_hm_put(&g_gfx, key, entry);
+    ReleaseSRWLockExclusive(&g_pl);
+    return pipeline;
+}
 // ---------- Graphics pipeline libraries (NXRT_VK_GPL=1, VK_EXT_graphics_pipeline_library) ----------
-// A pipeline is four parts: vertex input, pre-rasterization shaders, fragment shader, fragment output. Each part is compiled once, kept by what it depends on,
-// and a new combination is only linked (about a millisecond against 50-250 ms for a whole pipeline: the hitch at every new place). Layouts are made with
-// independent sets, so a part made with one stage's set serves every pipeline with that stage. The linked pipeline keeps its own layout (g_gpl_layouts):
+// A pipeline is four parts: vertex input, pre-rasterization shaders, fragment shader, fragment output. Each part is cached by what it depends on,
+// so later combinations can reuse it. Layouts are made with
+// independent sets, so a part made with one stage's set serves every pipeline with that stage. The linked pipeline keeps its own layout:
 // the replay binds its sets with it. Any part that cannot be made sends the pipeline down the whole-pipeline path, as before
-static vk_hmap g_gpl_layouts = {sizeof(vkp_gkey)}, g_gpl_parts = {32}, g_gpl_ilay = {sizeof(VkDescriptorSetLayout) * 6};
-static uint64_t g_st_gpl_linked, g_st_gpl_failed, g_st_gpl_parts, g_st_gpl_part_ns;
-static int gpl_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("NXRT_VK_GPL"); v = e && atoi(e) > 0 && g_vk.has.gpl; if (v) VKLOG("pipelines are linked from parts (NXRT_VK_GPL)"); } return v; }
-static void g_gpl_layout_put(const vkp_gkey *k, VkPipelineLayout l) { AcquireSRWLockExclusive(&g_pl); vk_hm_put(&g_gpl_layouts, k, (void *)l); ReleaseSRWLockExclusive(&g_pl); }
+static vk_hmap g_gpl_parts = {32}, g_gpl_ilay = {sizeof(VkDescriptorSetLayout) * 6};
+static _Atomic uint64_t g_st_gpl_linked, g_st_gpl_failed, g_st_gpl_parts, g_st_gpl_part_ns;
+static int g_gpl_on;
 // A layout with independent sets: the given sets, VK_NULL_HANDLE where a part does not use one; push constants for the alpha test when pc
 static VkPipelineLayout gpl_layout(const VkDescriptorSetLayout s5[5], int nset, int pc) {
     VkDescriptorSetLayout key[6]; memcpy(key, s5, 5 * sizeof *s5); key[5] = (VkDescriptorSetLayout)(uintptr_t)(pc | nset << 4);
@@ -254,12 +287,13 @@ static VkPipeline gpl_part(const uint8_t key[32], VkGraphicsPipelineCreateInfo *
     VkPipeline p = VK_NULL_HANDLE;
     VkResult r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, ci, NULL, &p);
     ci->pNext = saved; ci->flags = sf;
-    if (r != VK_SUCCESS) { static int n; if (n++ < 8) VKRED("pipeline part %#x could not be made (%d): whole pipelines for it", what, r); p = VK_NULL_HANDLE; }
+    if (r != VK_SUCCESS) { static _Atomic int n; if (n++ < 8) VKRED("pipeline part %#x could not be made (%d): whole pipelines for it", what, r); p = VK_NULL_HANDLE; }
     AcquireSRWLockExclusive(&g_pl);
     void *there = vk_hm_get(&g_gpl_parts, key);
     if (there && there != PIPE_FAILED) { ReleaseSRWLockExclusive(&g_pl); if (p) vkDestroyPipeline(g_vk.dev, p, NULL); return (VkPipeline)there; }
     vk_hm_put(&g_gpl_parts, key, p ? (void *)p : PIPE_FAILED); g_st_gpl_parts++; g_st_gpl_part_ns += now_ns() - t0;
     ReleaseSRWLockExclusive(&g_pl);
+    if (p) vkpc_note_created(1);
     return p;
 }
 static void dig(uint8_t out[32], uint32_t tag, const void *a, size_t na) {   // the part's key: tag + FNV-1a over its inputs, twice with different seeds
@@ -316,7 +350,7 @@ static VkPipeline gpl_link(const vkp_gkey *k, const vks_shader *vs, VkGraphicsPi
     VkPipelineLibraryCreateInfoKHR lci = {VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR, NULL, nl, libs};
     c = (VkGraphicsPipelineCreateInfo){VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &lci, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, lall, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
     VkPipeline p = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(g_vk.dev, VK_NULL_HANDLE, 1, &c, NULL, &p) != VK_SUCCESS) { static int n; if (n++ < 8) VKRED("a pipeline could not be linked from its parts: made whole"); return VK_NULL_HANDLE; }
+    if (vkCreateGraphicsPipelines(g_vk.dev, VK_NULL_HANDLE, 1, &c, NULL, &p) != VK_SUCCESS) { static _Atomic int n; if (n++ < 8) VKRED("a pipeline could not be linked from its parts: made whole"); return VK_NULL_HANDLE; }
     *out_layout = lall;
     return p;
 }
@@ -325,11 +359,19 @@ static __thread struct { vkp_gkey k; VkPipeline p; VkPipelineLayout l; int ok; }
 static int pipe_stats_wanted(const vkp_gkey *k); static void pipe_stats_report(VkPipeline p, const vkp_gkey *k);   // NXRT_VK_PIPE_STATS, below
 VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
     if (t_last.ok && !memcmp(&t_last.k, k, sizeof *k)) { *layout = t_last.l; return t_last.p; }
+    AcquireSRWLockShared(&g_pl);
+    const gfx_pipeline *hit = vk_hm_get(&g_gfx, k);
+    ReleaseSRWLockShared(&g_pl);
+    if (hit == PIPE_FAILED) { *layout = VK_NULL_HANDLE; return VK_NULL_HANDLE; }
+    if (hit) {
+        *layout = hit->layout;
+        t_last.k = *k;
+        t_last.p = hit->pipeline;
+        t_last.l = hit->layout;
+        t_last.ok = 1;
+        return hit->pipeline;
+    }
     *layout = vkp_layout(k->sh);
-    AcquireSRWLockShared(&g_pl); void *hit = vk_hm_get(&g_gfx, k); void *gl = hit ? vk_hm_get(&g_gpl_layouts, k) : NULL; ReleaseSRWLockShared(&g_pl);
-    if (hit == PIPE_FAILED) return VK_NULL_HANDLE;
-    if (gl) *layout = (VkPipelineLayout)gl;
-    if (hit) { t_last.k = *k; t_last.p = (VkPipeline)hit; t_last.l = *layout; t_last.ok = 1; return (VkPipeline)hit; }
     uint64_t t0 = now_ns();
     VkPipelineShaderStageCreateInfo st[5]; uint32_t ns = 0;
     int mesh = k->sh[4] && k->sh[4]->mesh;   // no vertex input, input assembly or tessellation: those states may not be given
@@ -389,13 +431,21 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
     VkPipeline p = VK_NULL_HANDLE;
     int cap = pipe_stats_wanted(k); if (cap) ci.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR | VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
     // NXRT_VK_GPL=1: made from four parts compiled once each and linked (gpl_link, below); the whole pipeline only when that fails
-    if (!cap && gpl_on()) {
+    if (!cap && g_gpl_on) {
         VkPipelineLayout gl = VK_NULL_HANDLE;
         p = gpl_link(k, vs, &ci, &gl);
-        if (p) { *layout = gl; note_time(t0); g_st_gpl_linked++;
-                 VkPipeline q = put_first(&g_gfx, k, p); g_gpl_layout_put(k, gl);
-                 if (q == p) { if (t_prewarm) g_st.prewarmed++; else { g_st.graphics++; manifest_note_gfx(k); } }
-                 t_last.ok = 0; return q; }
+        if (p) {
+            *layout = gl;
+            note_time(t0);
+            VkPipeline q = put_graphics(k, p, layout);
+            if (q == p) {
+                g_st_gpl_linked++;
+                if (t_prewarm) g_st.prewarmed++;
+                else { g_st.graphics++; manifest_note_gfx(k); }
+            }
+            t_last.ok = 0;
+            return q;
+        }
         g_st_gpl_failed++;
     }
     VkResult r = *layout ? vkCreateGraphicsPipelines(g_vk.dev, cap ? VK_NULL_HANDLE : g_vk.pcache, 1, &ci, NULL, &p) : VK_ERROR_INITIALIZATION_FAILED;
@@ -405,9 +455,9 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
         g_st.failed++;
         VKRED("graphics pipeline (vertex %s fragment %s geometry %s, %u colour targets) could not be created (%d): its draws are skipped",
               k->sh[0] ? k->sh[0]->key : "-", k->sh[1] ? k->sh[1]->key : "-", k->sh[2] ? k->sh[2]->key : "-", k->ncolor, r);
-        put_first(&g_gfx, k, VK_NULL_HANDLE); return VK_NULL_HANDLE;
+        return put_graphics(k, VK_NULL_HANDLE, layout);
     }
-    VkPipeline q = put_first(&g_gfx, k, p);
+    VkPipeline q = put_graphics(k, p, layout);
     if (q == p) { if (t_prewarm) g_st.prewarmed++; else { g_st.graphics++; manifest_note_gfx(k); } vkpc_note_created(1); }
     return q;
 }
@@ -720,6 +770,9 @@ static void prewarm_stop(void) {
 }
 
 int vkpl_init(void) {
+    const char *gpl = getenv("NXRT_VK_GPL");
+    g_gpl_on = gpl && atoi(gpl) > 0 && g_vk.has.gpl;
+    if (g_gpl_on) VKLOG("pipelines are linked from parts (NXRT_VK_GPL)");
     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT e3 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
     VkPhysicalDeviceExtendedDynamicState2FeaturesEXT e2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &e3};
     VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT vid = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &e2};
@@ -751,11 +804,20 @@ int vkpl_init(void) {
 void vkpl_shutdown(void) {
     prewarm_stop();
     t_last.ok = 0;
-    for (uint32_t i = 0; i < g_gfx.cap; i++) if (g_gfx.vals[i] && g_gfx.vals[i] != PIPE_FAILED) vkDestroyPipeline(g_vk.dev, (VkPipeline)g_gfx.vals[i], NULL);
+    for (uint32_t i = 0; i < g_gfx.cap; i++) {
+        gfx_pipeline *entry = g_gfx.vals[i];
+        if (!entry || entry == PIPE_FAILED) continue;
+        vkDestroyPipeline(g_vk.dev, entry->pipeline, NULL);
+        free(entry);
+    }
     for (uint32_t i = 0; i < g_cs.cap; i++) if (g_cs.vals[i] && g_cs.vals[i] != PIPE_FAILED) vkDestroyPipeline(g_vk.dev, (VkPipeline)g_cs.vals[i], NULL);
+    for (uint32_t i = 0; i < g_gpl_parts.cap; i++) if (g_gpl_parts.vals[i] && g_gpl_parts.vals[i] != PIPE_FAILED) vkDestroyPipeline(g_vk.dev, (VkPipeline)g_gpl_parts.vals[i], NULL);
+    for (uint32_t i = 0; i < g_gpl_ilay.cap; i++) if (g_gpl_ilay.vals[i]) vkDestroyPipelineLayout(g_vk.dev, (VkPipelineLayout)g_gpl_ilay.vals[i], NULL);
     for (uint32_t i = 0; i < g_layouts.cap; i++) if (g_layouts.vals[i]) vkDestroyPipelineLayout(g_vk.dev, (VkPipelineLayout)g_layouts.vals[i], NULL);
     for (uint32_t i = 0; i < g_cs_layouts.cap; i++) if (g_cs_layouts.vals[i]) vkDestroyPipelineLayout(g_vk.dev, (VkPipelineLayout)g_cs_layouts.vals[i], NULL);
     vk_hm_free(&g_gfx); vk_hm_free(&g_cs); vk_hm_free(&g_layouts); vk_hm_free(&g_cs_layouts);
+    vk_hm_free(&g_gpl_parts); vk_hm_free(&g_gpl_ilay);
+    g_st_gpl_linked = g_st_gpl_failed = g_st_gpl_parts = g_st_gpl_part_ns = 0;
     memset(&g_st, 0, sizeof g_st);
     manifest_close();
 }

@@ -16,6 +16,7 @@ Last updated 2026-12-10. Keep this table current with every change (see `AGENTS.
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
 | Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. Galleria, Raceway turn five and Lumber Tumble through results reported zero Vulkan validation errors on RTX 4060 Ti. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
+| Vulkan graphics pipeline libraries | The optional path now keeps each pipeline with its matching layout during background preparation. Normal preview play uses whole pipelines. See bugs 54 and 58. |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Windows Vulkan preview package | Clean recompilation, upgrade and Undo passed on RTX 4060 Ti. Graphics settings can switch to OpenGL after a Vulkan startup failure. Packaged graphics setup has been exercised through Raceway turn five, Galleria turn one and Lumber Tumble results. |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
@@ -1179,6 +1180,13 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 ### Bug 54: Galleria's cold textures and pipelines delay entry with shaders prepared (open)
 
+- Graphics pipeline libraries gave mixed results on RTX 4060 Ti. Four background replays used the
+  same checkpoint, shader prefetch, prepared textures, and empty Vulkan pipeline caches. The first
+  pair measured 0.86 s with whole pipelines and 1.06 s with libraries. Reversing the order on the
+  cache-fix build measured 0.71 s with libraries and 0.81 s with whole pipelines. All reached the
+  first-turn dice prompt. Keep the whole-pipeline path as the default and test pipeline preparation
+  that works on a fresh install without replay history.
+
 - The split shader timers attributed 1,521 ms of one cold slow frame to reading cache files and 62 ms to
   Vulkan shader setup. Windows now has an opt-in background file prefetch using the existing shader pairs.
 - With the same prepared graphics data and no pipeline history, the longest gap in the first 20 seconds
@@ -1261,6 +1269,21 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - On RTX 4060 Ti, an unavailable Vulkan device triggered the recovery message. Keyboard navigation in the launcher
   switched to OpenGL and the same executable started. Switching back to Vulkan after clearing the device override
   worked, with the other settings retained.
+
+### Bug 58: experimental Vulkan pipeline cache can return a mismatched layout (fixed)
+
+- Background preparation and gameplay can build the same entry. The experimental library path used
+  separate cache writes for the pipeline and its layout. A competing whole pipeline could leave the
+  linked pipeline's layout paired with it, or a reader could reach the entry between the writes.
+- The cache now publishes the winning pipeline and its layout together. Any losing pipeline is
+  released. Successful library parts notify the local driver cache writer, and the explicit renderer
+  teardown releases the cached parts and their layouts after releasing the finished pipelines.
+- A native fixture ran both publication orders, two concurrent publishers, failure recovery, an
+  allocation failure followed by a retry, and teardown ordering. It passed 25 runs with Windows locks.
+- With validation enabled on the RTX 4060 Ti, two workers built 315 pipelines from a previous play
+  session before Galleria opened. The game reached the first-turn dice prompt and closed normally.
+  The layer reported zero errors and ten warnings about unused fragment outputs. Earlier whole-pipeline
+  runs reported the same warning. The empty-cache library run saved a 3.7 MB driver cache.
 
 ## 3. Features added
 
@@ -1568,6 +1591,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-10 | Galleria pipeline libraries (RTX 4060 Ti, background) | Four diagnostics-off replays with shader prefetch reached the turn-one prompt. The library path took 1.06 s versus 0.86 s in the first pair and 0.71 s versus 0.81 s in the repeat. A separate run prebuilt 315 pipelines with validation enabled and reached turn one with zero errors and ten known unused-output warnings. | Cache race fixed. Whole pipelines remain the default. |
 | 2026-12-10 | Galleria shader file prefetch (RTX 4060 Ti, background) | With fresh pipeline caches and diagnostics off, the longest board-entry gap fell from 1.67 s to 0.87 s. The reverse-order repeat measured 0.74 s with prefetch and 1.88 s without. The four runs reached the turn-one dice prompt and closed normally. | Opt-in improvement verified for this route and GPU |
 | 2026-12-10 | Raceway shader file prefetch (RTX 4060 Ti, background) | The same executable prefetched 1,115 pairs using about 66 MiB of cached files. The checkpoint resumed turn five, drew Bowser's dice sequence, and exited normally. | Gameplay smoke check passed |
 | 2026-12-10 | Galleria entry hitch (RTX 4060 Ti, background) | Matched diagnostic replays reached the first-turn dice prompt. With no driver cache, local pipeline history shortened the longest measured gap from 2.08 s to 0.37 s. Turning off the flight recorder moved about a second of work into the draw's shader lookup. | First-use shader work identified |
@@ -1708,8 +1732,9 @@ tracks the rough percentage after each major iteration.
 - Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
   remaining shading differences with OpenGL, including the early directional contribution,
   and continue board coverage. Extend validation beyond Galleria, Raceway and Lumber Tumble.
-  Investigate the remaining Galleria entry gap with shader files prefetched. Compare the prefetch memory
-  and startup costs across packaged first visits and additional GPUs before choosing a release default.
+  Profile the remaining Galleria entry gap on the normal Vulkan path with shader files prefetched.
+  Compare the prefetch memory and startup costs across packaged first visits and additional GPUs
+  before choosing a release default.
   Review the remaining Bay and Raceway entry shaders.
   Repeat the setup and replay checks across routes and hardware before closing the loading milestone (bugs 51–54).
 - Native renderer (`feat/vulkan-nvn`): trace what the identified Raceway workers do before releasing the
