@@ -250,6 +250,13 @@ recording, shader lookup and variants, render targets, pipeline creation and bin
 and descriptor creation and binding. Flight recording may resolve shaders before the main draw looks them up.
 Memory sync includes work across command replay, and texture binding is part of descriptor setup. Use the
 timings to locate stalls within one replay, then turn the switch off for pacing comparisons.
+The report also shows time spent reading shader-cache files and time spent creating Vulkan shader objects.
+These totals can include background work.
+
+On Windows, `NXRT_VK_SHADER_PREFETCH=1` lets the renderer read prepared shader pairs on a background thread.
+It examines up to 3,072 entries and retains up to 160 MiB of prefetched file data. When a draw first uses
+a prefetched pair, the runtime checks that its translation chain is still current. Use a fresh prepared
+cache and empty pipeline caches to compare the first visit with and without the option.
 
 `NXRT_VK_ASTC_PACK_RAM_MB=64` preloads up to 64 MiB from the existing ASTC pack during Vulkan startup.
 The limit defaults to zero and is capped at 1,024 MiB. Pack entries that fall outside the snapshot or arrive

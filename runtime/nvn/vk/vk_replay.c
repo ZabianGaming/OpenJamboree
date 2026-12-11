@@ -16,6 +16,7 @@
 #include "vk_hmap.h"
 #include "vk_shot.h"
 #include "vk_flight.h"
+#include "nxs_rt.h"
 #include "nvn_timestamp.h"
 #include "clear_vert.h"
 #include "clear_f_frag.h"
@@ -2230,6 +2231,8 @@ static void rawdump_frame(uint64_t frame) {
 }
 static void slow_draw_phases(uint64_t frame, int report, uint64_t interval_ns) {
     static uint64_t previous[PH_N], last_clock, last_memory;
+    static uint64_t last_reads, last_materialize;
+    uint64_t reads = nxs_cache_read_ns(), materialize = vksh_materialize_ns();
     uint64_t clock = PH_T(), memory = vkm_use_cycles();
     if (report && last_clock && clock > last_clock) {
         double ms_per_cycle = (interval_ns / 1e6) / (clock - last_clock);
@@ -2248,10 +2251,14 @@ static void slow_draw_phases(uint64_t frame, int report, uint64_t interval_ns) {
               (g_ph_ns[PH_WS_TEX] - previous[PH_WS_TEX]) * ms_per_cycle,
               (g_ph_ns[PH_DRAW_DESC_BIND] - previous[PH_DRAW_DESC_BIND]) * ms_per_cycle,
               (memory - last_memory) * ms_per_cycle);
+        VKLOG("slow frame %llu shader prep: cache files %.1f ms, Vulkan shader setup %.1f ms",
+              (unsigned long long)frame, (reads - last_reads) / 1e6, (materialize - last_materialize) / 1e6);
     }
     memcpy(previous, g_ph_ns, sizeof previous);
     last_clock = clock;
     last_memory = memory;
+    last_reads = reads;
+    last_materialize = materialize;
 }
 
 // Report the work tracked during a slow frame. Command replay and the individual phases can overlap.
@@ -2424,10 +2431,12 @@ int vkr_init(void) {
         } else VKRED("pixel trace: expected present,width,height,x,y[,mark] with a point inside the target");
     }
     if ((e = getenv("NXRT_VK_TEXDUMP"))) g_td_frame = strtoull(e, NULL, 0);
+    if (vkc_int("shader_prefetch", 0)) nxs_prefetch_start();
     vkpl_prewarm_start();   // M6 phase B: pipelines listed before, made ahead in the background
     return 0;
 }
 void vkr_shutdown(void) {
+    nxs_prefetch_stop();
     while (g_states) { rs *s = g_states; g_states = s->next; free(s); }
     S = NULL;
     for (uint32_t i = 0; i < g_progc.cap; i++) free(g_progc.vals[i]);

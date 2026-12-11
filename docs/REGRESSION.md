@@ -120,6 +120,11 @@ pipeline caches, then repeat with only a compatible local pipeline history. Use 
 `NXRT_VK_PHASES=1` to join the longest board-entry frame to its draw timings and verify a turn-one capture.
 Check that the draw phase details appear only when enabled. Use diagnostics-off runs for release timing.
 
+For shader file prefetch, keep the prepared cache identical and pipeline caches empty, then alternate runs
+with and without `NXRT_VK_SHADER_PREFETCH=1` on Windows. Check the prefetch completion message, the first 20
+seconds of presents after Galleria opens, and the turn-one capture. Replacing the translation chain before
+first use must discard the older prefetched pair and allow the current loose files to load.
+
 For a packaged preview update check, serve two consecutive preview revisions using the loopback update
 fixture described in the developer guide. The older preview must pick the newer preview ZIP even if the
 standard ZIP appears first. Check that a stable-only offer, an older preview and a mismatched checksum

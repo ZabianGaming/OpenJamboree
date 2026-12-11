@@ -24,4 +24,7 @@ const nxs_shader *nxs_peek(const char *key);  // the same, quiet: NULL when miss
 // Stage i of program p (in SetShaders' order): 1 with *out set, 0 missing (logged, dumped, requested the first time), -1 no such stage
 int nxs_resolve(const prog_t *p, unsigned i, const nxs_shader **out);
 void nxs_counts_get(nxs_counts *c);
+uint64_t nxs_cache_read_ns(void);
+void nxs_prefetch_start(void);
+void nxs_prefetch_stop(void);
 void nxs_rt_wait_idle(uint64_t timeout_ns);   // tests: until the on-demand queue is empty

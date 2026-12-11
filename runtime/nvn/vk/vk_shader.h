@@ -64,6 +64,7 @@ void vksh_free(vks_shader *s);
 VkShaderStageFlagBits vksh_vk_stage(int stage);
 VkShaderStageFlagBits vksh_stage_bit(const vks_shader *s);   // the stage as Vulkan knows it, task and mesh included
 void vksh_stats(uint64_t *loaded, uint64_t *failed);
+uint64_t vksh_materialize_ns(void);
 // A vertex shader whose inputs at the locations of `mask` are declared with component type ct[location] (VKS_CT_*) instead, each load bit-cast back to the type
 // the body uses: a vertex format of another numeric class then hands the shader Maxwell's register bits (an RGBA16I attribute sign-extended into a uint input,
 // a normalized one as float bits). The base shader when mask is 0 or the module cannot be retyped (logged)

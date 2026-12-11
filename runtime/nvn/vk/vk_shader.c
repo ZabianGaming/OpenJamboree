@@ -4,6 +4,7 @@
 #include "vk_json.h"
 #include "vk_hmap.h"
 #include "nxs_rt.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,8 @@ static vk_hmap g_sh = {17};   // key → vks_shader (a failed one stays, marked,
 static SRWLOCK g_shl = SRWLOCK_INIT;   // M6 phase B: the table, the variants and the c1 bank, shared by the replay and the pipeline prewarm (vk_pipe.c)
 static VkDescriptorSetLayout g_empty;
 static uint64_t g_loaded, g_failed;
+static int g_time_materialize;
+static _Atomic uint64_t g_materialize_ns;
 static struct { VkBuffer buf; vk_alloc mem; VkDeviceSize used, size; } g_c1;   // the c1 bank (host-visible, written once per shader)
 static vks_shader g_failed_mark;
 
@@ -25,6 +28,7 @@ VkShaderStageFlagBits vksh_vk_stage(int stage) {
 }
 VkDescriptorSetLayout vksh_empty_dsl(void) { return g_empty; }
 void vksh_stats(uint64_t *loaded, uint64_t *failed) { *loaded = g_loaded; *failed = g_failed; }
+uint64_t vksh_materialize_ns(void) { return atomic_load_explicit(&g_materialize_ns, memory_order_relaxed); }
 
 // ---------- SPIR-V ----------
 enum { OP_NAME = 5, OP_TYPE_INT = 21, OP_TYPE_FLOAT = 22, OP_TYPE_IMAGE = 25, OP_TYPE_SAMPLED_IMAGE = 27, OP_TYPE_ARRAY = 28, OP_TYPE_RUNTIME_ARRAY = 29,
@@ -1288,7 +1292,9 @@ static vks_shader *get_l(const nxs_shader *n) {   // g_shl held
     if (s == &g_failed_mark) return NULL;
     if (!s) {
         const char *why = NULL;
+        uint64_t start = g_time_materialize ? now_ns() : 0;
         s = vksh_make(n->key, n->spv, n->spv_size, n->json, n->json_size, &why);
+        if (start) atomic_fetch_add_explicit(&g_materialize_ns, now_ns() - start, memory_order_relaxed);
         if (!s) { g_failed++; VKRED("shader %s cannot be used: %s; its draws are skipped", n->key, why ? why : "?"); vk_hm_put(&g_sh, n->key, &g_failed_mark); return NULL; }
         g_loaded++;
         vk_hm_put(&g_sh, n->key, s);
@@ -1315,6 +1321,8 @@ const vks_shader *vksh_by_key(const char *key) {
 }
 
 int vksh_init(void) {
+    const char *phases = getenv("NXRT_VK_PHASES");
+    g_time_materialize = phases && atoi(phases) > 0;
     VkDescriptorSetLayoutCreateInfo dci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 0, NULL};
     return vkCreateDescriptorSetLayout(g_vk.dev, &dci, NULL, &g_empty) == VK_SUCCESS ? 0 : -1;
 }

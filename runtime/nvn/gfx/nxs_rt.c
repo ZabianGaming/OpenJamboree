@@ -1,6 +1,9 @@
 // The run-time side of nxshader (nxs_rt.h).
 #include "nxs_rt.h"
 #include "dm.h"
+#ifdef _WIN32
+#include <process.h>
+#endif
 #include <stdatomic.h>
 #include <wchar.h>
 
@@ -9,16 +12,22 @@ static int g_on;
 static char g_cache[1024], g_dump[1024], g_tool[2048], g_build[1024];
 static nxs_counts g_n;
 static SRWLOCK g_lk = SRWLOCK_INIT;
+static int g_time_reads;
+static _Atomic uint64_t g_cache_read_ns;
+#ifdef _WIN32
+static HANDLE g_prefetch;
+static _Atomic int g_prefetch_stop;
+#endif
 
 static void wpath(const char *u8, wchar_t *w, int n) { if (!MultiByteToWideChar(CP_UTF8, 0, u8, -1, w, n)) w[0] = 0; }
 static FILE *ufopen(const char *path, const wchar_t *mode) { wchar_t w[1100]; wpath(path, w, 1100); return _wfopen(w, mode); }
 static int isdir(const char *path) { wchar_t w[1100]; wpath(path, w, 1100); DWORD a = GetFileAttributesW(w); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY); }
 static int isfile(const char *path) { wchar_t w[1100]; wpath(path, w, 1100); DWORD a = GetFileAttributesW(w); return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY); }
 static void mkdirs(const char *path) { wchar_t w[1100]; wpath(path, w, 1100); for (wchar_t *p = w + 3; *p; p++) if (*p == L'\\' || *p == L'/') { wchar_t c = *p; *p = 0; CreateDirectoryW(w, NULL); *p = c; } CreateDirectoryW(w, NULL); }
-static char *slurp(const char *path, size_t *n, int nul) {
+static char *slurp(const char *path, size_t *n, int nul, size_t limit) {
     FILE *f = ufopen(path, L"rb"); if (!f) return NULL;
     fseek(f, 0, SEEK_END); long len = ftell(f); fseek(f, 0, SEEK_SET);
-    char *b = len >= 0 ? malloc((size_t)len + 1) : NULL;
+    char *b = len >= 0 && (size_t)len < limit ? malloc((size_t)len + 1) : NULL;
     if (b && fread(b, 1, (size_t)len, f) != (size_t)len) { free(b); b = NULL; }
     fclose(f);
     if (b) { if (nul) b[len] = 0; *n = (size_t)len; }
@@ -28,6 +37,8 @@ static char *slurp(const char *path, size_t *n, int nul) {
 static BOOL CALLBACK init_once(PINIT_ONCE o, PVOID a, PVOID *c) {
     (void)o; (void)a; (void)c;
     const char *e = getenv("NXRT_SHADER_CACHE");
+    const char *phases = getenv("NXRT_VK_PHASES");
+    g_time_reads = phases && atoi(phases) > 0;
     char repo[1024] = "";
     {   // the executable lives in <repo>/build/<tree>/bin
         wchar_t w[1024]; DWORD n = GetModuleFileNameW(NULL, w, 1024);
@@ -54,7 +65,7 @@ int nxs_rt_enabled(void) { init(); return g_on; }
 const char *nxs_rt_cache_dir(void) { init(); return g_cache; }
 
 // ---------- the key table ----------
-enum { E_UNKNOWN, E_FOUND, E_MISSING };
+enum { E_UNKNOWN, E_FOUND, E_MISSING, E_PREFETCHED };
 typedef struct ent { char key[17]; int state, requested, dumped, failed; uint64_t next_look, miss_t0; nxs_shader sh; struct ent *next; } ent;
 enum { NB = 4096 };
 static ent *g_tab[NB];
@@ -67,22 +78,140 @@ static ent *find(const char *key, int make) {   // g_lk held exclusively when ma
 }
 static int chain_of(char *out, size_t n) {
     char p[1100]; snprintf(p, sizeof p, "%s\\vk\\CHAIN", g_cache);
-    size_t len; char *c = slurp(p, &len, 1); if (!c) return 0;
+    size_t len; char *c = slurp(p, &len, 1, SIZE_MAX); if (!c) return 0;
     size_t k = 0; while (k + 1 < n && c[k] && c[k] != '\n' && c[k] != '\r') { out[k] = c[k]; k++; } out[k] = 0;
     free(c); return k > 0;
 }
-static int load(ent *e) {   // g_lk held: the cache's entry, when it exists and its chain is the cache's
-    char base[1100], p[1200], chain[64]; snprintf(base, sizeof base, "%s\\vk\\%s", g_cache, e->key);
-    snprintf(p, sizeof p, "%s.json", base); size_t jn, sn; char *j = slurp(p, &jn, 1);
+static int chain_matches(const char *metadata) {
+    char chain[64];
+    const char *c = strstr(metadata, "\"chain\": \"");
+    return c && chain_of(chain, sizeof chain) && !strncmp(c + 10, chain, strlen(chain)) && c[10 + strlen(chain)] == '"';
+}
+// Read a complete pair. A negative result marks files from an incompatible cache.
+static int read_files(const char *key, nxs_shader *shader, size_t limit) {
+    char base[1100], p[1200]; snprintf(base, sizeof base, "%s\\vk\\%s", g_cache, key);
+    snprintf(p, sizeof p, "%s.json", base); size_t jn, sn; char *j = slurp(p, &jn, 1, limit);
     if (!j) return 0;
-    snprintf(p, sizeof p, "%s.spv", base); char *s = slurp(p, &sn, 0);
-    const char *c = strstr(j, "\"chain\": \"");
-    int ok = s && sn >= 20 && !(sn & 3) && chain_of(chain, sizeof chain) && c && !strncmp(c + 10, chain, strlen(chain)) && c[10 + strlen(chain)] == '"';
-    if (!ok) { if (s && j && c) g_n.stale++; free(j); free(s); return 0; }
-    e->sh = (nxs_shader){{0}, (const uint8_t *)s, sn, j, jn}; snprintf(e->sh.key, sizeof e->sh.key, "%s", e->key);
-    e->state = E_FOUND; g_n.keys++;
+    snprintf(p, sizeof p, "%s.spv", base); char *s = slurp(p, &sn, 0, limit - jn - 1);
+    if (!s || sn < 20 || (sn & 3) || !chain_matches(j)) {
+        int stale = s && strstr(j, "\"chain\": \"");
+        free(j); free(s); return stale ? -1 : 0;
+    }
+    *shader = (nxs_shader){{0}, (const uint8_t *)s, sn, j, jn};
+    snprintf(shader->key, sizeof shader->key, "%s", key);
     return 1;
 }
+static int timed_read_files(const char *key, nxs_shader *shader, size_t limit) {
+    uint64_t start = g_time_reads ? now_ns() : 0;
+    int found = read_files(key, shader, limit);
+    if (start) atomic_fetch_add_explicit(&g_cache_read_ns, now_ns() - start, memory_order_relaxed);
+    return found;
+}
+static void store_shader(ent *e, const nxs_shader *shader) {  // g_lk held
+    e->sh = *shader;
+    e->state = E_FOUND;
+    g_n.keys++;
+}
+static int load(ent *e) {  // g_lk held
+    nxs_shader shader;
+    int result = timed_read_files(e->key, &shader, SIZE_MAX);
+    if (result > 0) store_shader(e, &shader);
+    if (result < 0) g_n.stale++;
+    return result > 0;
+}
+static void use_prefetched(ent *e) {  // g_lk held
+    if (e->state != E_PREFETCHED) return;
+    // The live translator may publish a new chain after the worker read this pair.
+    uint64_t start = g_time_reads ? now_ns() : 0;
+    int current = chain_matches(e->sh.json);
+    if (start) atomic_fetch_add_explicit(&g_cache_read_ns, now_ns() - start, memory_order_relaxed);
+    if (current) {
+        e->state = E_FOUND;
+        g_n.keys++;
+    } else {
+        free((void *)e->sh.spv);
+        free((void *)e->sh.json);
+        memset(&e->sh, 0, sizeof e->sh);
+        e->state = E_UNKNOWN;
+    }
+}
+uint64_t nxs_cache_read_ns(void) { return atomic_load_explicit(&g_cache_read_ns, memory_order_relaxed); }
+
+#ifdef _WIN32
+static int prefetch_key(const wchar_t *file, char key[17]) {
+    if (wcslen(file) != 21 || wcscmp(file + 16, L".json")) return 0;
+    for (int i = 0; i < 16; i++) {
+        wchar_t c = file[i];
+        if (!(c >= L'0' && c <= L'9') && !(c >= L'a' && c <= L'f')) return 0;
+        key[i] = (char)c;
+    }
+    key[16] = 0;
+    return 1;
+}
+
+static unsigned __stdcall prefetch_main(void *arg) {
+    (void)arg;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    char pattern[1100]; wchar_t wide[1100];
+    snprintf(pattern, sizeof pattern, "%s\\vk\\*.json", g_cache);
+    wpath(pattern, wide, 1100);
+    WIN32_FIND_DATAW file;
+    HANDLE scan = FindFirstFileW(wide, &file);
+    if (scan == INVALID_HANDLE_VALUE) return 0;
+    const size_t limit = 160u * 1024 * 1024;
+    size_t bytes = 0;
+    unsigned attempted = 0, loaded = 0;
+    do {
+        if (atomic_load(&g_prefetch_stop) || attempted >= 3072 || bytes >= limit) break;
+        char key[17];
+        if ((file.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) ||
+            !prefetch_key(file.cFileName, key)) continue;
+        attempted++;
+        AcquireSRWLockShared(&g_lk);
+        int known = find(key, 0) != NULL;
+        ReleaseSRWLockShared(&g_lk);
+        if (known) continue;
+        nxs_shader shader;
+        // Keep filesystem work out of the replay's cache lock. A racing draw always wins publication.
+        if (timed_read_files(key, &shader, limit - bytes) != 1) continue;
+        AcquireSRWLockExclusive(&g_lk);
+        int publish = !find(key, 0);
+        if (publish) {
+            ent *e = find(key, 1);
+            e->sh = shader;
+            e->state = E_PREFETCHED;
+            bytes += shader.spv_size + shader.json_size + 2;
+            loaded++;
+        }
+        ReleaseSRWLockExclusive(&g_lk);
+        if (!publish) {
+            free((void *)shader.spv);
+            free((void *)shader.json);
+        }
+    } while (FindNextFileW(scan, &file));
+    FindClose(scan);
+    LOG("[nxs] shader file prefetch: %u cached pairs loaded (%zu MiB), %u examined",
+        loaded, bytes / (1024 * 1024), attempted);
+    return 0;
+}
+
+void nxs_prefetch_start(void) {
+    if (g_prefetch || !nxs_rt_enabled()) return;
+    atomic_store(&g_prefetch_stop, 0);
+    g_prefetch = (HANDLE)_beginthreadex(NULL, 0, prefetch_main, NULL, 0, NULL);
+}
+
+void nxs_prefetch_stop(void) {
+    if (!g_prefetch) return;
+    atomic_store(&g_prefetch_stop, 1);
+    WaitForSingleObject(g_prefetch, INFINITE);
+    CloseHandle(g_prefetch);
+    g_prefetch = NULL;
+}
+#else
+void nxs_prefetch_start(void) {}
+void nxs_prefetch_stop(void) {}
+#endif
 
 // ---------- on-demand translation: NXRT_SHADER_JOBS at a time (default 2, at most 4), at below-normal priority ----------
 // M7: two at once halve a fresh build's first start, when the title screen and the first area ask for about a hundred run-time shaders at about 0.7 s each
@@ -163,6 +292,7 @@ static const nxs_shader *get(const char *key, const NVNshaderData *sd) {
     AcquireSRWLockExclusive(&g_lk);
     g_n.lookups++;
     ent *e = find(key, 1);
+    use_prefetched(e);
     if (e->state == E_FOUND) { g_n.found++; ReleaseSRWLockExclusive(&g_lk); return &e->sh; }
     uint64_t now = now_ns();
     if (e->state == E_UNKNOWN || now >= e->next_look) {   // a missing entry is looked for again twice a second (on-demand results, a build run meanwhile)
@@ -187,6 +317,7 @@ const nxs_shader *nxs_peek(const char *key) {
     if (!g_on || !key || strlen(key) != 16) return NULL;
     AcquireSRWLockExclusive(&g_lk);
     ent *e = find(key, 1); const nxs_shader *r = NULL;
+    use_prefetched(e);
     if (e->state == E_FOUND || (e->state == E_UNKNOWN && load(e))) r = &e->sh;
     ReleaseSRWLockExclusive(&g_lk);
     return r;
