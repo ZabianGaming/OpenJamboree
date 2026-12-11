@@ -285,15 +285,29 @@ static int pk_read(const vka_key &kk, uint8_t *out, size_t size) {
               ram = g_pk_ram.get() + x.off;
       } }
     if (!found) { s_pk_miss++; return 0; }
-    uint64_t t0 = now_ns(); OVERLAPPED ov; memset(&ov, 0, sizeof ov); ov.Offset = (DWORD)x.off; ov.OffsetHigh = (DWORD)(x.off >> 32); DWORD got = 0;
-    DWORD want = (DWORD)pk_stored(x);
-    if (ram) { memcpy(out, ram, want); s_pk_ram_hits++; }
-    else if (!ReadFile(g_pk_data, out, want, &got, &ov) || got != want) return 0;
-    if (x.pad & 1) {   // compact: the colour halves are in the first size / 2 bytes; spread them back from the end so nothing is overwritten before it is read
-        size_t nb = size / 16;
-        for (size_t b = nb; b-- > 0; ) { uint8_t c[8]; memcpy(c, out + b * 8, 8); uint8_t *o = out + b * 16;
-            o[0] = 255; o[1] = 255; memset(o + 2, 0, 6); memcpy(o + 8, c, 8); }
+    uint64_t t0 = now_ns();
+    if (!ram) {
+        OVERLAPPED ov = {};
+        ov.Offset = (DWORD)x.off;
+        ov.OffsetHigh = (DWORD)(x.off >> 32);
+        DWORD want = (DWORD)pk_stored(x), got = 0;
+        if (!ReadFile(g_pk_data, out, want, &got, &ov) || got != want) return 0;
     }
+    if (x.pad & 1) {
+        // Unpack directly from the snapshot. For a disk read the source overlaps the
+        // destination, so work backwards and read each colour half before writing.
+        const uint8_t *src = ram ? ram : out;
+        static constexpr uint8_t opaque[8] = {255, 255};
+        for (size_t block = size / 16; block-- > 0;) {
+            uint8_t colour[8];
+            memcpy(colour, src + block * 8, 8);
+            memcpy(out + block * 16, opaque, 8);
+            memcpy(out + block * 16 + 8, colour, 8);
+        }
+    } else if (ram) {
+        memcpy(out, ram, size);
+    }
+    if (ram) s_pk_ram_hits++;
     s_pk_hits++; s_pk_hit_b += size; s_pk_read_ns += now_ns() - t0; return 1;
 }
 // 1 when the pack holds this level (tools/texprep: skip what is already there)

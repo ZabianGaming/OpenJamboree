@@ -121,6 +121,12 @@ To investigate a Galleria hitch, keep the prepared shaders, textures and save fi
 pipeline caches, then repeat with only a compatible local pipeline history. Use `NXRT_VK_OP_TIMING=1` and
 `NXRT_VK_PHASES=1` to join the longest board-entry frame to its draw timings and verify a turn-one capture.
 Check that the draw phase details appear only when enabled. Use diagnostics-off runs for release timing.
+
+For ASTC pack preloads, test compact opaque and full BC3 entries both from disk and RAM. Use distinct
+colour bytes across an odd number of compact blocks to check byte-for-byte output and append an entry
+after preload to verify disk fallback. During matched replays, check the pack hit and transcode counts
+and compare pack work, ASTC joins and present gaps. Seed both caches with the same prepared pack.
+
 When comparing whole-pipeline creation changes with shader prefetch on, verify that the prefetch completed
 before entry and the log confirms the intended runtime settings. Alternate launch order and record the
 later gameplay window as well as the initial gap.

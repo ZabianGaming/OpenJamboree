@@ -267,7 +267,9 @@ by the same incremental writer used for whole pipelines. Keep this option off fo
 
 `NXRT_VK_ASTC_PACK_RAM_MB=64` preloads up to 64 MiB from the existing ASTC pack during Vulkan startup.
 The limit defaults to zero and is capped at 1,024 MiB. Pack entries that fall outside the snapshot or arrive
-later still use the disk path. Verify the preload and the per-window count served from RAM in the Vulkan log.
+later still use the disk path. Verify the preload size, time and per-window count served from RAM in the
+Vulkan log. The pack's read time includes expanding compact opaque entries back to BC3 and can include
+work on multiple threads. Compare it with slow-frame ASTC joins and archive-relative present gaps.
 
 `NXRT_VK_SHOT=600,1800` with `NXRT_VK_SHOT_DIR=<dir>` schedules Vulkan PNGs by present number.
 Set `NXRT_VK_SHOT_WINDOW=1` to also save the scaled, letterboxed window image beside each source PNG.

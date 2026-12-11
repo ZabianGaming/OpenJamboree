@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-10. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-11. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -17,6 +17,7 @@ Last updated 2026-12-10. Keep this table current with every change (see `AGENTS.
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
 | Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. Galleria, Raceway turn five and Lumber Tumble through results reported zero Vulkan validation errors on RTX 4060 Ti. See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
 | Vulkan first-visit pacing | With shader files prefetched, whole graphics pipeline lookup and creation is the largest measured draw cost on Galleria's slowest entry frame. See bug 54. |
+| Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | The optional path now keeps each pipeline with its matching layout during background preparation. Normal preview play uses whole pipelines. See bugs 54 and 58. |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Windows Vulkan preview package | Clean recompilation, upgrade and Undo passed on RTX 4060 Ti. Graphics settings can switch to OpenGL after a Vulkan startup failure. Packaged graphics setup has been exercised through Raceway turn five, Galleria turn one and Lumber Tumble results. |
@@ -987,6 +988,22 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   texture activity recorded 27 ms for 251 disk-path pack hits and 21 ms for 240 RAM hits. The longest
   present gaps in the first 20 seconds after archive open were 349 ms on the disk path and 423 ms with
   RAM preload. The pair verifies disk bypass while showing that the remaining gap needs further profiling.
+- Two background Galleria pairs on RTX 4060 Ti used the same shader and texture preparation and empty
+  application pipeline caches. A 64 MiB cap loaded a 56.7 MiB snapshot at startup in 15.9 and 16.9 ms.
+  The pack served all 178 and 183 entry hits from RAM. Pack work fell from 107 to 14 ms and from 120
+  to 15 ms. ASTC joins on the slowest frame fell from 50 to 9 ms and from 57 to 11 ms.
+  Longest present gaps were 820 and 842 ms in disk-then-RAM order, then 682 and 892 ms in RAM-then-disk
+  order. This supports keeping the preload optional.
+- Compact opaque entries now expand directly from the snapshot, removing a copy before BC3 expansion.
+  A native fixture compared every output byte for compact and full entries read from disk and RAM,
+  including an unaligned destination and a compact entry appended after preload. Four alternated
+  samples on a synthetic 4 MiB output level measured 0.281–0.346 ms per read before the change and
+  0.147–0.177 ms afterward. These timings isolate pack reads and expansion.
+- The rebuilt runtime reached the turn-one dice prompt from both disk and RAM with diagnostics off.
+  Those two verification runs measured 726 and 727 ms, respectively. A separate RAM-path replay
+  reached Galleria with Vulkan validation enabled and reported zero errors and ten previously seen
+  warnings about unused fragment output. Its lower frame rate put the scheduled capture beyond
+  the run, so the diagnostics-off runs provide the turn-one captures.
 
 ### Bug 48: repeated memory-pool sorting during Vulkan board entry (fixed)
 
@@ -1607,6 +1624,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-11 | Galleria ASTC pack (RTX 4060 Ti, background) | Four preload-comparison replays and two rebuilt-runtime replays reached the first-turn dice prompt. RAM cut pack work and ASTC joins in both measured pairs, while the longest present gap varied. A separate RAM validation replay reached Galleria with zero errors and ten known warnings. | Direct compact expansion verified. The RAM preload remains optional. |
 | 2026-12-10 | Galleria whole pipelines (RTX 4060 Ti, background) | A diagnostic run attributed 344 ms of an 887 ms entry frame to pipeline lookup and creation. With diagnostics off, disabling optimization shortened the longest gap from 743 ms to 625 ms, then from 761 ms to 749 ms in the reverse-order pair. All four reached turn one. | Prototype removed after the repeat showed only a small gain. |
 | 2026-12-10 | Galleria pipeline libraries (RTX 4060 Ti, background) | Four diagnostics-off replays with shader prefetch reached the turn-one prompt. The library path took 1.06 s versus 0.86 s in the first pair and 0.71 s versus 0.81 s in the repeat. A separate run prebuilt 315 pipelines with validation enabled and reached turn one with zero errors and ten known unused-output warnings. | Cache race fixed. Whole pipelines remain the default. |
 | 2026-12-10 | Galleria shader file prefetch (RTX 4060 Ti, background) | With fresh pipeline caches and diagnostics off, the longest board-entry gap fell from 1.67 s to 0.87 s. The reverse-order repeat measured 0.74 s with prefetch and 1.88 s without. The four runs reached the turn-one dice prompt and closed normally. | Opt-in improvement verified for this route and GPU |
@@ -1749,7 +1767,8 @@ tracks the rough percentage after each major iteration.
 - Prepare pipelines for a fresh install that has no local replay history. Compare Galleria's
   remaining shading differences with OpenGL, including the early directional contribution,
   and continue board coverage. Extend validation beyond Galleria, Raceway and Lumber Tumble.
-  Use the Galleria profile to target whole-pipeline creation and texture binding during entry.
+  Whole-pipeline creation remains the largest profiled draw cost at Galleria entry. Investigate
+  preparing shader objects from stable registered keys as a step toward preparation without replay history.
   Compare the prefetch memory and startup costs across packaged first visits and additional GPUs
   before choosing a release default.
   Review the remaining Bay and Raceway entry shaders.
