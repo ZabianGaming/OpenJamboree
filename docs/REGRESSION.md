@@ -154,6 +154,13 @@ Vulkan validation replay checks graphics draws and descriptor binding with both 
 Check a second route from a fresh pipeline cache. Then set `NXRT_VK_DEFER=0` with
 `NXRT_VK_DEFER_PIPELINES=1` and verify that startup logs the fallback to synchronous creation.
 
+To compare the draw pipeline compiler, leave both recorder options on and toggle only
+`NXRT_VK_DEFER_PIPELINE_WORKER`. Compare `--pipeline-work` and present-gap results in both launch
+orders with the same seeds, empty application pipeline caches and no pipeline history. Verify a
+worker result completed before the bind, a bind waiting for an active job, a bind taking a queued
+job, full-queue fallback, a failed compile and queue wrap. Also run a worker-enabled validation
+replay, a second board, and startup with worker requested but deferred pipeline creation disabled.
+
 For experimental graphics pipeline libraries, compare `NXRT_VK_GPL=1` with the normal Vulkan path
 using the same checkpoint, shader prefetch setting, and empty pipeline caches. Try both publication
 orders when a linked pipeline and a whole pipeline compete for the same key. The winner's layout must

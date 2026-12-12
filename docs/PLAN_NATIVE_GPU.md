@@ -2,7 +2,7 @@
 
 Branch `feat/vulkan-nvn`, draft PR #52. Port notes: bug 36 in `docs/JAMBOREE_PORT.md`. The code comments in
 `runtime/nvn_hook.c`, `runtime/nvn/` and `tools/build_nvn.py` refer to this file (upstream's version of it didn't
-ship; this one replaces it). Last updated 2026-12-07.
+ship; this one replaces it). Last updated 2026-12-12.
 
 ## 1. Goal
 
@@ -239,6 +239,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-11 | ~50% (49/100) | Galleria's optional RAM texture pack cut pack work from 107–120 ms to 14–15 ms in two pairs. The present gaps varied. Compact opaque entries now expand directly from RAM, with byte-equivalent output in a native fixture. | Keep preload optional, investigate pipeline preparation before first use, and repeat on other routes and GPUs. |
 | 2026-12-11 | ~50% (49/100) | Optional Windows preparation supplied 209 to 226 shader modules and descriptor set layouts during Galleria entry without pipeline history. Both pairs had shorter gaps with preparation, but the size of the gain varied. | Keep it opt-in and target whole graphics pipeline creation from draw state. Repeat preparation and memory checks across the release hardware. |
 | 2026-12-11 | ~50% (49/100) | Deferred whole graphics pipelines from exact draw keys in live replay. With an empty application pipeline cache and no history, the reviewed Galleria pair fell from 648 to 600 ms. Two exploratory pairs also improved. | Keep the experiment opt-in, measure remaining recorder waits and repeat on more routes and hardware. |
+| 2026-12-12 | ~50% (49/100) | A bounded draw pipeline worker shortened Galleria's longest entry gap from 790 to 569 ms, then from 659 to 616 ms in reverse order. The recorder still waited 368 to 422 ms for compiler jobs across the two entry windows. | Keep it opt-in. Find opportunities to start exact pipeline keys earlier and repeat on other GPUs. |
 
 ## 7. Setting up (Windows)
 

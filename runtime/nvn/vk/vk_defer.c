@@ -288,6 +288,99 @@ static VKAPI_ATTR void VKAPI_CALL t_vkUpdateDescriptorSets(VkDevice dev, uint32_
 static VkCommandBuffer g_suppressed_graphics;   // recorder only; until the next valid graphics bind or end
 static _Atomic uint64_t s_key_binds, s_key_ns, s_key_failed, s_key_skips;
 
+// The replay publishes jobs and bind records in the same order. The recorder can take a
+// job the compiler has not started, or consume its result at the bind. Only the recorder
+// releases slots, so neither a pending compiler nor a ring record can see a reused slot.
+enum { PIPE_JOBS = 32 };
+enum { JOB_QUEUED, JOB_ACTIVE, JOB_READY };
+#define NO_PIPE_JOB UINT64_MAX
+typedef struct {
+    vkp_gkey key;
+    VkPipeline pipe;
+    VkPipelineLayout layout;
+    int state;
+} pipe_job;
+static struct {
+    SRWLOCK lock;
+    CONDITION_VARIABLE changed, available;
+    HANDLE thread;
+    int stop;
+    uint64_t consumed, next, written;
+    pipe_job jobs[PIPE_JOBS];
+} g_jobs = {SRWLOCK_INIT, CONDITION_VARIABLE_INIT, CONDITION_VARIABLE_INIT};
+static _Atomic uint64_t s_worker_done, s_worker_ns, s_worker_waits, s_worker_wait_ns, s_worker_inline, s_worker_full;
+
+static unsigned __stdcall pipeline_worker(void *unused) {
+    (void)unused;
+    SetThreadDescription(GetCurrentThread(), L"vk draw pipeline compiler");
+    AcquireSRWLockExclusive(&g_jobs.lock);
+    while (!g_jobs.stop) {
+        if (g_jobs.next == g_jobs.written) {
+            SleepConditionVariableSRW(&g_jobs.available, &g_jobs.lock, INFINITE, 0);
+            continue;
+        }
+        pipe_job *job = &g_jobs.jobs[g_jobs.next++ % PIPE_JOBS];
+        job->state = JOB_ACTIVE;
+        ReleaseSRWLockExclusive(&g_jobs.lock);
+        VkPipelineLayout layout;
+        uint64_t start = now_ns();
+        VkPipeline pipe = vkp_graphics(&job->key, &layout);
+        atomic_fetch_add(&s_worker_ns, now_ns() - start);
+        atomic_fetch_add(&s_worker_done, 1);
+        AcquireSRWLockExclusive(&g_jobs.lock);
+        job->pipe = pipe;
+        job->layout = layout;
+        job->state = JOB_READY;
+        WakeConditionVariable(&g_jobs.changed);
+    }
+    ReleaseSRWLockExclusive(&g_jobs.lock);
+    return 0;
+}
+
+static uint64_t queue_pipeline(const vkp_gkey *key) {
+    if (!g_jobs.thread) return NO_PIPE_JOB;
+    AcquireSRWLockExclusive(&g_jobs.lock);
+    uint64_t ticket = NO_PIPE_JOB;
+    if (g_jobs.written - g_jobs.consumed < PIPE_JOBS) {
+        ticket = g_jobs.written++;
+        pipe_job *job = &g_jobs.jobs[ticket % PIPE_JOBS];
+        memcpy(&job->key, key, sizeof job->key);
+        job->state = JOB_QUEUED;
+        WakeConditionVariable(&g_jobs.available);
+    } else {
+        atomic_fetch_add(&s_worker_full, 1);
+    }
+    ReleaseSRWLockExclusive(&g_jobs.lock);
+    return ticket;
+}
+
+static VkPipeline resolve_pipeline(uint64_t ticket, const vkp_gkey *key, VkPipelineLayout *layout) {
+    if (ticket == NO_PIPE_JOB) return vkp_graphics(key, layout);
+    AcquireSRWLockExclusive(&g_jobs.lock);
+    pipe_job *job = &g_jobs.jobs[ticket % PIPE_JOBS];
+    if (job->state == JOB_QUEUED) {
+        // Earlier tickets were consumed in ring order, making this the next unclaimed job.
+        g_jobs.next++;
+        g_jobs.consumed++;
+        ReleaseSRWLockExclusive(&g_jobs.lock);
+        atomic_fetch_add(&s_worker_inline, 1);
+        return vkp_graphics(key, layout);
+    }
+    if (job->state == JOB_ACTIVE) {
+        uint64_t start = now_ns();
+        do {
+            SleepConditionVariableSRW(&g_jobs.changed, &g_jobs.lock, INFINITE, 0);
+        } while (job->state == JOB_ACTIVE);
+        atomic_fetch_add(&s_worker_waits, 1);
+        atomic_fetch_add(&s_worker_wait_ns, now_ns() - start);
+    }
+    VkPipeline pipe = job->pipe;
+    *layout = job->layout;
+    g_jobs.consumed++;
+    ReleaseSRWLockExclusive(&g_jobs.lock);
+    return pipe;
+}
+
 static int suppressed_draw(VkCommandBuffer cb, uint32_t id) {
     if (!g_suppressed_graphics || cb != g_suppressed_graphics) return 0;
     switch (id) {
@@ -341,9 +434,10 @@ static void run(uint32_t id, uint8_t *p) {
     case D_BIND_GRAPHICS_KEY: {
         GET(p, vkp_gkey, key);
         GET(p, VkPipelineLayout, expected);
+        GET(p, uint64_t, ticket);
         VkPipelineLayout layout;
         uint64_t start = now_ns();
-        VkPipeline pipe = vkp_graphics(&key, &layout);
+        VkPipeline pipe = resolve_pipeline(ticket, &key, &layout);
         atomic_fetch_add(&s_key_ns, now_ns() - start);
         if (pipe && layout == expected) {
             g_suppressed_graphics = VK_NULL_HANDLE;
@@ -486,8 +580,9 @@ void vkd_end(int slot, VkCommandBuffer up, VkCommandBuffer mn) {
 int vkd_deferred(VkCommandBuffer cb) { return g_on && deferred(cb); }
 int vkd_bind_graphics_key(VkCommandBuffer cb, const vkp_gkey *key, VkPipelineLayout layout) {
     if (!vkd_deferred(cb)) return 0;
-    uint8_t *p = d_alloc(D_BIND_GRAPHICS_KEY, SZ(cb) + SZ(*key) + SZ(layout));
-    PUT(p, cb); PUT(p, *key); PUT(p, layout);
+    uint64_t ticket = queue_pipeline(key);
+    uint8_t *p = d_alloc(D_BIND_GRAPHICS_KEY, SZ(cb) + SZ(*key) + SZ(layout) + SZ(ticket));
+    PUT(p, cb); PUT(p, *key); PUT(p, layout); PUT(p, ticket);
     d_publish();
     atomic_fetch_add(&s_key_binds, 1);
     return 1;
@@ -503,6 +598,30 @@ void vkd_graphics_report(void) {
     last_skips = skips;
     VKLOG("deferred graphics pipelines: %llu key binds, %.1f ms resolving on recorder, %llu failed binds, %llu skipped draws",
           (unsigned long long)binds, ns / 1e6, (unsigned long long)failed, (unsigned long long)skips);
+    uint64_t done = atomic_load(&s_worker_done), inlined = atomic_load(&s_worker_inline), full = atomic_load(&s_worker_full);
+    if (done || inlined || full)
+        VKLOG("draw pipeline worker: %llu completed, %.1f ms on worker, %llu recorder waits, %.1f ms waiting, %llu taken by recorder, %llu queue full",
+              (unsigned long long)done, atomic_load(&s_worker_ns) / 1e6,
+              (unsigned long long)atomic_load(&s_worker_waits), atomic_load(&s_worker_wait_ns) / 1e6,
+              (unsigned long long)inlined, (unsigned long long)full);
 }
-void vkd_flush(void) { if (g_on) drain(); }
+void vkd_pipeline_worker_start(void) {
+    g_jobs.thread = (HANDLE)_beginthreadex(NULL, 0, pipeline_worker, NULL, 0, NULL);
+    if (g_jobs.thread)
+        VKLOG("draw pipeline worker enabled (NXRT_VK_DEFER_PIPELINE_WORKER, %d slots)", PIPE_JOBS);
+    else
+        VKRED("cannot start the draw pipeline worker; the recorder will resolve pipeline binds");
+}
+void vkd_graphics_shutdown(void) {
+    if (g_on) drain();
+    if (!g_jobs.thread) return;
+    AcquireSRWLockExclusive(&g_jobs.lock);
+    g_jobs.stop = 1;
+    WakeConditionVariable(&g_jobs.available);
+    ReleaseSRWLockExclusive(&g_jobs.lock);
+    WaitForSingleObject(g_jobs.thread, INFINITE);
+    CloseHandle(g_jobs.thread);
+    g_jobs.thread = NULL;
+    g_jobs.stop = 0;
+}
 void vkd_stats(uint64_t *calls, uint64_t *bytes_waits, uint64_t *rec_ns, uint64_t *rec_cyc) { *calls = atomic_load(&s_calls); *bytes_waits = atomic_load(&s_waits); *rec_ns = atomic_load(&s_rec_ns); *rec_cyc = atomic_load(&s_rec_cyc); }

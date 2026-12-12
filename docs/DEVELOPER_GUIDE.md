@@ -278,6 +278,14 @@ can include recorder work while this option is active. Keep command deferral, sh
 cache seeds the same in both runs when measuring the effect. Pipeline libraries, executable statistics
 and per-draw GPU checkpoints use the synchronous graphics pipeline path.
 
+With both recorder options active, set `NXRT_VK_DEFER_PIPELINE_WORKER=1` to try a separate pipeline
+compiler thread. It can hold up to 32 draw keys pending consumption by the recorder. Only the
+recorder binds the result. It can still compile jobs the worker has yet to claim, and it takes
+the regular recorder path when the queue is full. Use `tools/dev/measure-vk-replay.py --pipeline-work`
+to include the change in the cumulative recorder and worker counters over the same interval
+as the present gaps. The renderer reports these counters periodically, so the interval boundaries
+have that reporting granularity. Time resolving on the recorder includes waiting for the worker.
+
 `NXRT_VK_GPL=1` enables experimental graphics pipeline libraries on devices that support them.
 The Vulkan log reports how many pipelines were linked, how many fell back to whole pipelines, and
 how much time it took to build the reusable parts. Those parts are saved in the local driver cache

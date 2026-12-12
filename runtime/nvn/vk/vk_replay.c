@@ -61,7 +61,8 @@ static VkPipelineLayout g_last_key_layout;
 int vkd_on(void);
 int vkd_bind_graphics_key(VkCommandBuffer cb, const vkp_gkey *key, VkPipelineLayout layout);
 void vkd_graphics_report(void);
-void vkd_flush(void);
+void vkd_pipeline_worker_start(void);
+void vkd_graphics_shutdown(void);
 
 // ---------- Resources that live with a submission: arena chunks, descriptor pools, buffer views (returned at completion) ----------
 typedef struct rchunk { VkBuffer buf; vk_alloc mem; VkDeviceSize size, used; struct rchunk *next; } rchunk;
@@ -2474,10 +2475,16 @@ int vkr_init(void) {
     if (prepare || vkc_int("shader_prefetch", 0)) nxs_prefetch_start();
     if (prepare) vksh_prepare_start();
     vkpl_prewarm_start();   // M6 phase B: pipelines listed before, made ahead in the background
+    if (vkc_int("defer_pipeline_worker", 0)) {
+        if (g_defer_graphics)
+            vkd_pipeline_worker_start();
+        else
+            VKLOG("draw pipeline worker unavailable without deferred whole-pipeline creation");
+    }
     return 0;
 }
 void vkr_shutdown(void) {
-    vkd_flush();
+    vkd_graphics_shutdown();
     g_defer_graphics = g_last_key_valid = 0;
     vksh_prepare_stop();
     nxs_prefetch_stop();

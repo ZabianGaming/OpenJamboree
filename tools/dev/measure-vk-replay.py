@@ -16,9 +16,30 @@ import statistics
 
 STAMP = r'^\[\s*(\d+(?:\.\d+)?)\] '
 PACING = re.compile(STAMP + r'\[nvn\] frame pacing up to frame (\d+):', re.MULTILINE)
+DEFERRED_PIPELINES = re.compile(
+    STAMP + r'\[vk\] deferred graphics pipelines: (\d+) key binds, (\d+\.\d+) ms resolving on recorder, '
+    r'(\d+) failed binds, (\d+) skipped draws', re.MULTILINE)
+PIPELINE_WORKER = re.compile(
+    STAMP + r'\[vk\] draw pipeline worker: (\d+) completed, (\d+\.\d+) ms on worker, (\d+) recorder waits, '
+    r'(\d+\.\d+) ms waiting, (\d+) taken by recorder, (\d+) queue full', re.MULTILINE)
 
 
-def measure(replay, archive, seconds, offset=0):
+def counter_deltas(pattern, names, log, start, end):
+    before = [0] * len(names)
+    after = None
+    for stamp, *values in pattern.findall(log):
+        at = float(stamp)
+        if at > end:
+            break
+        after = [float(n) if '.' in n else int(n) for n in values]
+        if at <= start:
+            before = after
+    if after is None:
+        return None
+    return {name: round(last - first, 1) for name, first, last in zip(names, before, after)}
+
+
+def measure(replay, archive, seconds, offset=0, pipeline_work=False):
     log = (replay / 'Jamboree.log').read_text(encoding='utf-8', errors='replace')
     opened = re.search(STAMP + r'romfs: ' + re.escape(archive) + r' \(', log, re.MULTILINE)
     if opened is None:
@@ -68,6 +89,14 @@ def measure(replay, archive, seconds, offset=0):
     }
     if offset:
         report['offset_s'] = offset
+    if pipeline_work:
+        start_s = entry_ms / 1000 + offset
+        end_s = start_s + seconds
+        report['deferred_pipelines'] = counter_deltas(
+            DEFERRED_PIPELINES, ('key_binds', 'recorder_ms', 'failed_binds', 'skipped_draws'), log, start_s, end_s)
+        report['pipeline_worker'] = counter_deltas(
+            PIPELINE_WORKER, ('completed', 'worker_ms', 'recorder_waits', 'recorder_wait_ms', 'taken_by_recorder',
+                              'queue_full'), log, start_s, end_s)
     return report
 
 
@@ -76,6 +105,7 @@ def main():
     parser.add_argument('--archive', required=True, help='exact RomFS archive path in Jamboree.log')
     parser.add_argument('--offset', type=float, default=0, help='seconds from archive open to window start (default: 0)')
     parser.add_argument('--seconds', type=float, default=20, help='window duration in seconds (default: 20)')
+    parser.add_argument('--pipeline-work', action='store_true', help='include any logged pipeline counter deltas')
     parser.add_argument('replays', nargs='+', type=Path, help='folders containing Jamboree.log and frames.csv')
     args = parser.parse_args()
     if not math.isfinite(args.offset) or args.offset < 0:
@@ -85,7 +115,7 @@ def main():
     reports = []
     for replay in args.replays:
         try:
-            reports.append(measure(replay, args.archive, args.seconds, args.offset))
+            reports.append(measure(replay, args.archive, args.seconds, args.offset, args.pipeline_work))
         except (OSError, ValueError) as error:
             parser.error(f'{replay}: {error}')
     print(json.dumps(reports, indent=2))
