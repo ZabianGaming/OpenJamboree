@@ -50,6 +50,31 @@ def spirv_val(path):
     return 'ok' if r.returncode == 0 else (r.stdout + r.stderr).strip().splitlines()[0][:300] if (r.stdout + r.stderr).strip() else 'exit %d' % r.returncode
 
 
+_ANALYSIS_ID = []
+
+
+def analysis_id():
+    """the integer-input analysis identity: the spirv-opt binary and the analysis code (nxs_spv.py)"""
+    if not _ANALYSIS_ID:
+        h = hashlib.sha256()
+        for p in (vk_tool('spirv-opt'), S.__file__):
+            with open(p, 'rb') as f: h.update(f.read()); h.update(b'\0')
+        _ANALYSIS_ID.append(h.hexdigest()[:16])
+    return _ANALYSIS_ID[0]
+
+
+def int_inputs(cache, spv, d1, w, key):
+    """{location: 'uint'} for the vertex inputs used only as integers, or None when spirv-opt failed; reused from the cache by d1"""
+    ident = analysis_id()
+    hit = cache.analysis_get(d1, ident)
+    if hit is not None: return hit
+    m = ssa_copy(spv, w, key)
+    if not m: return None
+    found = S.int_only_inputs(m)
+    cache.analysis_put(d1, ident, found)
+    return found
+
+
 def ssa_copy(spv, w, key):
     """the module after spirv-opt's SSA rewrite, for the integer-input analysis only (the published module is the translator's, with nxshader's edits)"""
     a, b = os.path.join(w, key + '.an.spv'), os.path.join(w, key + '.an.opt.spv')
@@ -99,9 +124,9 @@ class Builder:
         for k, (j, d1, name, rec) in jobs.items():
             if k in err or j['stage'] != 'vs': continue
             spv, res = self.cache.xlate_get(d1, count=False)
-            m = ssa_copy(spv, self.w, k)
-            extra = {l: t for l, t in (S.int_only_inputs(m).items() if m else ()) if l not in j['attr']}
-            if not m: self.notes['integer-input analysis failed (spirv-opt)'] += 1
+            found = int_inputs(self.cache, spv, d1, self.w, k)
+            extra = {l: t for l, t in (found or {}).items() if l not in j['attr']}
+            if found is None: self.notes['integer-input analysis failed (spirv-opt)'] += 1
             if extra:
                 j2 = dict(j); j2['attr'] = dict(j['attr'], **extra)
                 d1b = C.sha('xlate', self.xl.id, F.job_digest(j2))

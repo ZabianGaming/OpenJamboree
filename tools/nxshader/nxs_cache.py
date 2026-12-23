@@ -54,6 +54,15 @@ class Cache:
 
     def xlate_put(self, d1, spv, res): self._put('xlate', d1, '.res.json', spv, res)
 
+    # the integer-input analysis of a stage-1 module, by the analysis identity (kept and dropped with its d1 entry)
+    def analysis_get(self, d1, ident):
+        try:
+            with open(self._p('xlate', d1, '.int-%s.json' % ident), encoding='utf-8') as f: r = json.load(f)
+        except (OSError, ValueError): return None
+        return r if isinstance(r, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in r.items()) else None
+
+    def analysis_put(self, d1, ident, inputs): atomic_write(self._p('xlate', d1, '.int-%s.json' % ident), json.dumps(inputs, sort_keys=True))
+
     # stage 2: after the edits, with the reflection
     def final_get(self, d2):
         r = self._get('final', d2, '.json')

@@ -335,6 +335,8 @@ first archive that has it, in per-archive batches.
 When shader translation or batching changes, prepare the Windows preview archive list into two fresh
 scratch caches with `nxs_archive.py --jobs 1` and `--jobs 4`. The published `vk` folders must be
 byte-identical. Record the wall times from each run's final line.
+Run `deps/python/python.exe tools/nxshader/test_nxs_cache.py` for the cached integer-input analysis.
+For a cache-reset check, move the published `vk` folder aside and rerun with the intermediate cache in place.
 
 ```sh
 sh tests/run_audio.sh

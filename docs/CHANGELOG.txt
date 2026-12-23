@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Rebuilding Vulkan shaders after a cache reset reuses earlier analysis and finishes in about half the time.
 - First Vulkan Play prepares shaders about three times faster by translating up to four batches at once.
 - Windows Vulkan development setup can combine local pipeline histories and compile a GPU-specific cache before launching the game.
 - Replay timings report when long pauses happened and can check that gameplay samples end before results.
