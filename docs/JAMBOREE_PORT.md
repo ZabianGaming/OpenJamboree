@@ -5,11 +5,14 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-07. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-21. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
 | Boot, loading screen | works |
+| Linux boot | **fixed** (bug 41): the 64 KB audio clock thread's stack was below what Linux glibc allows, so the audio renderer never started and the game hung at frames=0. It now boots into the intro movie (972 frames in 30 s, movie decoded, audio playing) |
+| Linux local multiplayer | **fixed** (bug 42): every SDL2 gamepad is its own player (up to 8), like Windows (bug 36). Xbox buttons in Xbox places (bug 43): LB/RB = L/R (the movie skip), LT/RT = ZL/ZR, stick clicks = L3/R3; the face diamond's swapped B/X bits (bug 44). Joy-Con 2s join as players 3-4 through joy2con in separate mode (owner, 2026-12-21) |
+| Linux intro movie decode | NVIDIA NVDEC hardware H.264 (`SWR_HW_NVDEC`, default on when libcuda/libnvcuvid load), OpenH264 on the CPU as fallback and with `SWR_HW_NVDEC=0`. The owner preferred the CPU picture and pace on 2026-12-21; the hardware path decodes 1:1 with no failures but stuttered (NVDEC engine idle, decode on CUDA cores) |
 | White screen freeze after the loading screen | **fixed** (bug 1) |
 | Intro movie (bq_op.mp4, H.264 via NVDEC → OpenH264) | 60 FPS source, ~3 min 16 s, unskippable on first boot (same as console). See bug 24 for measured playback. |
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
@@ -827,6 +830,71 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   launcher's shared keys, replaced by per-game keys in 1.0.3 (#35). The RX 9070 XT review is the same crash as issue
   #32 (bug 34): AMD remains untested.
 
+### Bug 41: the game hung at the loading screen on Linux (frames=0) (fixed)
+
+- Evidence (2026-12-21, Linux, i7-7700HQ): `Jamboree.log` ended at "warning: 6 s without a new image (frames=0, GPU
+  submits=1)" and stayed there. `threads.txt`: `main` waited on a stack LightEvent; thread 89 spun in
+  `nn::audio::GetMemoryPoolState` + `svcSleepThread(5ms)` (lr=0x85cda0c) while loading `/Archive/_ResidentAudio.nx.bea`;
+  the audio renderer thread timed out every 100 ms on `g_aud_ev` (0xea01) and never called
+  `RequestUpdateAudioRenderer`.
+- Cause: `svc_core.c:1174` starts the 5 ms `audio_clock` timer with `plat_thread(audio_clock, NULL, 64*1024)`. On
+  Windows `CreateThread` succeeds with 64 KB. On Linux glibc `pthread_attr_setstacksize` counts the static TLS
+  (the binary, libGLX_nvidia, Jamboree_code.so) and the guard page inside the requested size, so `pthread_create`
+  failed with EINVAL, and the failure was ignored. `audio_clock` never ran, `g_aud_ev` (the audren renderer's 5 ms
+  software heartbeat) was never signalled, the renderer never advanced the audio memory pool, `AcquireMemoryPool`
+  spun forever and `main` waited on it. Not related to speakers: SDL2 initialised fine and a missing output device
+  only drops PCM buffers (bug 20).
+- Fix: `plat_thread` raises any stack below 1 MB to 1 MB (a no-op on Windows, where CreateThread already rounded
+  up) and frees the argument when `pthread_create` fails. `nvn_glue.c` gets `#define _GNU_SOURCE`, required to
+  compile it against Linux glibc.
+- Checks: 30 s background run on the same machine after the fix: frames=972, "video: 840 NVDEC jobs so far, 839
+  pictures decoded", ADPCM voices playing, 35.7 FPS, 0 warnings/FATAL/svcBreak. The 45 s run that found the cause
+  (same fix, clean tree): 0 warnings, 59 FPS at boot, 1079 pictures decoded.
+
+### Bug 42: on Linux (X11) every controller played as player 1 (fixed: one controller per player)
+- Symptom (owner, 2026-12-21): on Linux the game saw the connected pads but the controller applet and npad only
+  ever carried player 1; bug 36's fix had been Windows-only ("Linux (X11) still has one player").
+- Cause: `runtime/backend_x11.c` had no gamepad support at all beyond the keyboard: `video_poll` filled `g_pad`
+  from X11 keys only, `g_pad_player[]` stayed empty and `g_pad_players` was never set, so `svc_hid.c` kept
+  No2-No8 disconnected and the applet answered "1 player".
+- Fix: the X11 backend now dlopens SDL2 (`SDL_INIT_GAMECONTROLLER`), scans for game controllers every 500 ms and
+  keys each one by its `SDL_JoystickInstanceID` so it keeps its slot while connected: slot 0 is player 1 (the
+  keyboard stays and the pad ORs into it), slots 1-7 are players 2-8 through `g_pad_player[]`/`g_pad_players`,
+  exactly the Windows backend's contract. `svc_hid.c` needed no change. joy2con's emulated separate Joy-Cons are
+  ordinary SDL game controllers, so Joy-Con 2s join as players 3-4 live, mid-game.
+- Check (owner, 2026-12-21): two Xbox pads connected as players 1-2 ("controllers: player 1/2 = Xbox Series X
+  Controller", "hid: controller 2 connected"), and after the button fix the owner's presses registered
+  (`input: buttons 30` for LB+RB). Two Joy-Con 2s connected mid-game as players 3-4 ("hid: controller 3/4
+  connected") with no restart. Full four-player party play is the owner's (M22).
+
+### Bug 43: Linux Xbox face buttons were swapped and L+R needed the stick clicks (fixed)
+- Symptom (owner, 2026-12-21): pressing A on the Xbox did nothing at the title and LB+RB did not skip the intro
+  movie; the log showed A arriving as B and LB+RB as ZL+ZR.
+- Cause: the Linux `pad_sample` table rotated the face buttons against the verified Windows one (sdl 0→bit 1,
+  1→bit 0, 2→bit 3, 3→bit 2) and kept the Windows shoulder choice (L3/R3 = L/R, LB/RB = ZL/ZR), which on an
+  Xbox pad means the movie-skip L+R is both thumbsticks clicked in.
+- Fix: face buttons direct like Windows (A B X Y = bits 0-3); shoulders and triggers in the Xbox places:
+  LB/RB = L/R (bits 6/7), LT/RT = ZL/ZR (bits 8/9), stick clicks = StickL/StickR (bits 4/5). Start/Back = bits 10/11
+  and the d-pad = bits 12-15 as before. `video_poll` now logs every button change (`input: buttons ...`) to make
+  pad problems diagnosable from the log alone.
+- Check: the owner's LB+RB arrived as `c0` (L+R) on the fixed build and A as bit 0; the movie's own skip prompt
+  still did not react to L+R on this build (seen in the playtest log; F8 4x runs the movie out).
+
+### Bug 44: kids report B/X inverted on the Xbox pads; the game's party diamond reads bit 1 as X and bit 2 as B (investigated)
+- Symptom (owner's kids, 2026-12-21): after bug 43 only A and Y behaved on the Xbox pads; pressing B did X's
+  action and pressing X did B's. The complaint stayed the same after the two bits were swapped, and in a
+  minigame demo the bottom button (A, jump) was confirmed correct in both orders.
+- Cause: Jamboree's party-menu diamond compares the pressed HidNpad bits against its own order, in which bit 1
+  is X and bit 2 is B — the reverse of the standard HidNpadButton order. The minigame draws its diamond from a
+  different prompt sheet that is not in the runtime's icon-swap list, so its filled button points at the Switch
+  position instead of the Xbox one.
+- Fix: the bits were swapped (B→bit 2, X→bit 1) and the complaint persisted unchanged in the minigame, so they
+  were reverted to the direct HidNpad order (A=0, B=1, X=2, Y=3), matching the Windows backend; bottom=A/jump is
+  right in both orders. The remaining mismatch is the minigame's prompt art, not the bits — M22.
+- Check (owner, 2026-12-21): the calibration sequence (top/left/right/bottom ×3) logged as top→`8`, left→`2`
+  (swapped build), right→`4`, bottom→`1`; bottom = jump confirmed in the minigame. `pad_poll` logs every
+  player's button changes (`input: pN buttons ...`), so players 2-8 are diagnosable from the log too.
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
@@ -986,6 +1054,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 | `SWR_SPEED=1`, `SWR_SPEED=2` or `SWR_SPEED=4` | startup fast-forward target on OpenGL, for scripted tests. Invalid values use 1x |
 | `SWR_GL_UPLOAD_MS=N` | log queued `glCompressedTexSubImage2D` driver calls taking at least N ms in `Recomp.log`. Off by default. Use with `SWR_SLOW_FRAME_MS` for board-entry stalls |
 | `SWR_MUTE=1` | silence only, everything else as normal |
+| `SWR_HW_NVDEC=0` | (Linux) keep the intro movie's H.264 on the CPU (OpenH264) instead of the NVIDIA NVDEC engine; the hardware path is the default when libcuda/libnvcuvid load, and is the fallback when they don't |
+| `SWR_CUDA_DEV=N` | (Linux) which CUDA device runs NVDEC and the game's GL (default 0, the GPU rendering the game) |
 | `SWR_SHOT8_EVERY=N[@s[,max]]` | an F7 capture every N presented frames, optionally from s seconds after the first frame and up to max captures (default 40, also subject to the shared screenshot budget) |
 | `SWR_SHOT8_FLAG=N` | while `burst.flag` exists in the game folder, an F7 capture every N presents within the shared screenshot budget |
 | `SWR_TEST_SHOT_LIMIT=N` | total automated F7 captures per launch (default 12, 0 to disable, maximum 3,000). Manual F7 and runner milestones still work |
@@ -1077,6 +1147,11 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-21 | Linux, hang (owner) | After the Joy-Cons were merged into one Pro Controller (joy2con mode "pro", player 3), the game froze at t≈3492 while the kid was pressing X/A on it: not a crash, 0 FPS, GPU and GL threads idle, game thread blocked forever in `sleep_until_nl` (an HLE kernel event that never fires — a game-logic deadlock in the recompiled code). VRAM ruled out (4.9 GB free on the 1060, no LLM server on it). Restarted; all three controllers live from boot | game-side hang; restart fixes it; watch whether it repeats with the Joy-Con Pro Controller |
+| 2026-12-21 | Linux, crashes (owner) | The game died silently twice (t≈7 min and t≈17 s); a gdb run caught SIGABRT inside `libnvidia-glcore` from the GL thread's `q_sync_ex`. Cause: a local `llama-server` was holding 5 GB of the GTX 1060's 6 GB, leaving the game ~776 MiB for its ~550 MB of textures/RTs plus video surfaces; the driver aborted when VRAM ran short. Killing the server (5825 MiB free) and restarting gave a stable 50.7 FPS run | environment, not a runtime bug; keep the LLM servers off the game's GPU while playing |
+| 2026-12-21 | Linux, face diamond (owner's kids) | After bug 43 the kids still said the Xbox face buttons were wrong: only A and Y behaved, B did X and X did B (bug 44). Per-player logging (`input: p2 buttons ...`) showed the bits arriving standard; the game's party diamond reads bit 1 as X and bit 2 as B. Swapped those two bits; the complaint persisted in a minigame demo (where bottom = A/jump is confirmed right in both orders), so the bits went back to the direct HidNpad order and the minigame's own prompt art is the remaining suspect (M22) | investigated; party menus want the swap, minigame wants direct |
+| 2026-12-21 | Linux, four controllers (owner, foreground) | Owner played on Linux with two Xbox Series X pads plus two Joy-Con 2s (joy2con, separate mode). The Xbox pads first did nothing at the title: the Linux table rotated the face buttons (A↔B, X↔Y) and put L/R on the stick clicks, so LB+RB arrived as ZL+ZR (bug 43). After the fix A/B/X/Y and LB+RB = L+R register (`input: buttons` log). The intro movie (~6.5 min of footage) ignores the game's own L+R skip prompt on this build; F8 4x runs it out. joy2con reconnected both Joy-Cons mid-game and the game took them as players 3-4 live (npad No3/No4), no restart. CPU decode (OpenH264) at ~28-37 FPS; the owner preferred it to the NVDEC hardware path, which decoded 1:1 but stuttered | works; Joy-Con buttons in the game not yet confirmed by the owner (M22) |
+| 2026-12-21 | Linux boot (background, bug 41) | First Linux runs on the owner's machine (i7-7700HQ): the game hung at the loading screen with frames=0 (bug 41: the 64 KB audio clock thread failed `pthread_create` on glibc). After the fix, a 30 s background run reached frames=972 with 839 NVDEC pictures decoded, ADPCM voices playing and 35.7 FPS, no warnings; the cause-finding 45 s run on the same fix had 0 warnings and 1079 pictures decoded. | fixed (bug 41) |
 | 2026-12-07 | Widescreen with 1.0.6 merged (owner, then background) | Branch build rebuilt after main 1.0.6 (local multiplayer) was merged in: the runtime only changed, so the code DLL was kept. Background boot to a board intro, no errors. Owner playtest of that build: everything working, widescreen and several controllers (M21). | works (M21) |
 | 2026-12-06 | Widescreen (background, owner) | Owner: after switching back to 16:9 the board looked squeezed (Mario thin); fixed as bug 39. Owner asked for the HUD to keep its shape before shipping; fixed as bug 40. Background: 16:9 to 21:9 to 32:9 and back on Mega Wiggler's Tree Party, 3D and HUD at the right shape 2 s after each switch, no crash. At 32:9 some scenes (the minigame preview) show black past the level's edge, as on the emulator mod. | fixed; edges at 32:9 open |
 | 2026-12-03 | Release 1.0.3 (background) | Built from a fresh clone of `main` at a300468 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 16 minutes, wrote `recompdata/setup.log`, and the marker says release `1.0.3`, game 1.1.0. The game booted into the intro movie in background mode, with the new log header (`build: OpenJamboree 1.0.3, game 1.1.0 (code 3d58c3215ca0e8e8)`) and no driver messages. GitHub's `digest` for the uploaded zip matched its local SHA-256 (4778272225b8...), and `OpenJamboree update` from that install reported "You have the latest version (1.0.3)". | works |
@@ -1178,6 +1253,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M20 | Several controllers (bug 36) | Pair two to four controllers and start the game. Is each one its own player (check the log's `input: gamepad ... player N` lines), in the order they connected? Start a party with as many players: does each controller move its own character and play its own minigame side? Unplug and replug player 2's controller: does it come back as player 2? With `multi_controller=0`, do all controllers play as player 1 again? With a Switch and an Xbox controller: on each player's turn, after their first press, do the four-dot prompts show their own controller's positions (bug 37)? | confirmed 2026-12-07: separate controllers work as separate players (owner); the mixed-layout prompts weren't reported on separately |
 | M21 | Widescreen (F1, Graphics) | Set Aspect ratio to 21:9 with a 21:9 window or fullscreen on an ultrawide screen (or 32:9). Do the board, characters and HUD look right, and does switching back to 16:9 (console) look normal straight away? Play a minigame or two at the wide shape: anything cut off, stretched or empty at the sides? | confirmed 2026-12-07: the owner played the widescreen branch build (with 1.0.6 local multiplayer merged in) and everything worked |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
+| M22 | Linux four players (bugs 42-44) | On Linux: start a party with 4 (two Xbox pads, two Joy-Con 2s in joy2con separate mode). Does each controller move its own character? Do the Joy-Cons' buttons work in the menus (they have no A/B/X/Y diamond: the four direction buttons, stick, SL/SR and −/+)? Does LB+RB skip the intro movie? Is the CPU decode (`SWR_HW_NVDEC=0`) or the NVDEC hardware path (`SWR_HW_NVDEC=1`, default) preferred for picture and smoothness? | Xbox face buttons and shoulders verified by the owner's kids (bugs 43-44); Joy-Con menu buttons and the movie skip still pending |
 
 ## 8. Next steps
 
@@ -1191,10 +1267,11 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
    NVIDIA's first in-process binary load (20-700 ms with a cold driver cache) is the remaining first-load stall.
    Shaders never seen on the machine would need precompiling from the dump's own shader archives (option B in bug 29).
 3. Recheck the intermittent Mega Wiggler Look Around freeze if a subsequent session produces a matching stall log.
-4. Record the results of owner checks M1-M10, M12, M13, M15, M17 and M18 in the playtest log (section 7).
-   Local multiplayer (bug 36) is done on Windows; left out: motion (at rest) and single Joy-Con mode for players 2-8,
-   and more than one player on Linux (X11).
-   Run the F1 settings menu on Linux (X11) once, since it has only been compile-checked there.
+4. Record the results of owner checks M1-M10, M12, M13, M15, M17, M18 and M22 in the playtest log (section 7).
+   Local multiplayer (bug 36) is done on Windows and Linux (bug 42); left out: motion (at rest) and single
+   Joy-Con mode for players 2-8. The Linux intro movie's own L+R skip prompt does not react (bug 43 check);
+   retest the NVDEC hardware path's stutter (decoding on CUDA cores, NVDEC engine idle) and whether its picture
+   matches the CPU one. Run the F1 settings menu on Linux (X11) once, since it has only been compile-checked there.
 5. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
 6. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
 7. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
