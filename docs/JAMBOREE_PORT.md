@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-16. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-23. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -25,7 +25,7 @@ Last updated 2026-12-16. Keep this table current with every change (see `AGENTS.
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | The optional path now keeps each pipeline with its matching layout during background preparation. Normal preview play uses whole pipelines. See bugs 54 and 58. |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
-| Windows Vulkan preview package | First Play prepares the shared shaders and five route profiles when Vulkan is selected. Clean recompilation, upgrade and Undo passed on RTX 4060 Ti. Graphics settings can switch to OpenGL after a Vulkan startup failure. |
+| Windows Vulkan preview package | First Play prepares the shared shaders and five route profiles when Vulkan is selected. Preparation runs up to four translation batches at once; the launcher path took 128 s for the 4,581 preview shaders on the test desktop, down from 330 s (bug 63). Clean recompilation, upgrade and Undo passed on RTX 4060 Ti. Graphics settings can switch to OpenGL after a Vulkan startup failure. |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
@@ -1549,6 +1549,26 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - Before enabling Vulkan by default, reduce the wait on the Play path. Measure time to the game window
   and to the first playable scene from a clean install and after a reset. Verify that faster preparation
   still draws the first-visit scenery and minigame pickers and preserves cancellation and OpenGL recovery.
+- Stage timing (Dec 23): archive preparation now reports the summed time of each step. Sequentially, the
+  4,581 preview shaders took 354.6 s on the 24-thread test desktop: Python edits, reflection and publishing
+  112 s, the per-vertex-shader `spirv-opt` integer-input analysis 87 s, the two translator runs 92 s, the
+  compressed intermediate store 49 s and job building 14 s. Archive reads took under half a second.
+  Every step waits on one process, so the CPU stays mostly idle.
+- Fix: `nxs_archive.py --jobs N` (1–4) plans every archive's batches first, each missing shader once from the
+  first archive that has it, in the same sorted batches of 48 as before, then runs them in worker processes.
+  Setup passes half the logical processors, from 1 to 4. Threads reached only 2.4× on a two-archive sample
+  because the Python steps serialize. On the full set, two jobs took 217.5 s and four took 112.8 s (3.1×).
+  The published `vk` folders of the sequential, two-job, four-job and launcher runs were byte-identical to
+  each other and to the replay-tested wave23 seed (9,163 files), so no new game replay was needed for visuals.
+  The launcher's `prepare_vulkan_shaders` path took 128 s wall time and reported batch progress as
+  "Preparing Vulkan shaders (n of 4581)".
+- Cancellation: the launcher stops the whole process tree, which left no workers or translator processes.
+  Stopping only the Python parent originally left four workers running. Setup now places itself in a
+  kill-on-close Windows job before starting workers, and the same test left none. A killed run can leave
+  a `.tmp-*` file in the intermediate cache; lookups ignore it.
+- Still open: measure Play-to-window on a packaged build and on the Legion Go and other release hardware,
+  where four jobs may compete with the desktop for longer. Further cuts would need fewer `spirv-opt`
+  launches or cheaper intermediate compression, which change cache internals and need their own checks.
 
 ### Bug 64: Vulkan can stall entering the first menus after shader preparation (open)
 
@@ -2064,8 +2084,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
-- Track the first Vulkan Play delay separately from in-game loading. Reduce it before enabling Vulkan
-  by default, and retest first-visit graphics and recovery with empty caches (bug 63).
+- Parallel shader preparation cut first Vulkan Play setup from 330 s to about 128 s on the test desktop.
+  Measure Play-to-window from a packaged build on the Legion Go and other release hardware, then retest
+  first-visit graphics, cancellation and OpenGL recovery there with empty caches (bug 63).
 - Repeat local pipeline preparation on more routes and GPUs. Use a history-only comparison before
   enabling setup compilation, and isolate the texture preparation cost that remains at Raceway entry
   (bug 64). Check which missing shaders are needed before the timing landmarks.

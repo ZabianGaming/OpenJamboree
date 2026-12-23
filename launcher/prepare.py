@@ -350,6 +350,12 @@ def install_pipeline_seed(sources, games):
     say(f'Prepared a local seed list with {len(entries)} Vulkan pipelines.')
 
 
+def shader_jobs(cpus=None):
+    """translation batches at once: half the logical processors, from 1 to 4, so setup leaves the PC usable"""
+    cpus = os.cpu_count() if cpus is None else cpus
+    return max(1, min(4, (cpus or 1) // 2))
+
+
 def prepare_vulkan_shaders(root, games, archives, scale):
     script = os.path.join(HERE, 'tools', 'nxshader', 'nxs_archive.py')
     if not os.path.isfile(script):
@@ -358,6 +364,7 @@ def prepare_vulkan_shaders(root, games, archives, scale):
             '--cache', os.path.join(games, GAME + '_nvn', 'cache')]
     for archive in archives:
         args.extend(('--archive', archive))
+    args.extend(('--jobs', str(shader_jobs())))
     run(args, 'Preparing Vulkan shaders', scale=scale)
 
 

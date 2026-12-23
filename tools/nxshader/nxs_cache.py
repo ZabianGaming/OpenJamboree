@@ -7,7 +7,7 @@ A translator rebuild changes d1 for every shader; a new version of one edit chan
 shaders); new facts for one shader change that shader's d1. The two inner stages are zlib-compressed (the translator's debug-mode SPIR-V shrinks about
 fivefold), the runtime's view is plain. Writes go through a temporary file and a rename, so a killed run leaves no half entry; `gc` drops the inner entries
 no published shader refers to (older generations)."""
-import hashlib, json, os, zlib
+import hashlib, json, os, threading, zlib
 
 LAYOUT = 'nxshader-cache 2'   # 2: compressed inner stages
 REFLECT_VERSION = 2   # 2: uses_subgroups from the operations a module runs, not the capabilities it declares
@@ -21,7 +21,7 @@ def sha(*parts):
 
 def atomic_write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + '.tmp-%d' % os.getpid()
+    tmp = path + '.tmp-%d-%d' % (os.getpid(), threading.get_ident())   # unique per writer thread
     with open(tmp, 'wb') as f: f.write(data if isinstance(data, (bytes, bytearray)) else data.encode('utf-8'))
     os.replace(tmp, path)
 

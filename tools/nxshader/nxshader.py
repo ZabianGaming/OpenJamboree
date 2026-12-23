@@ -65,10 +65,15 @@ class Builder:
         self.chain = chain_id(xl)
         self.notes = collections.Counter()
         self.first = {}   # key → the d1 of its first translation, when the integer-input answers translated it again
+        self.times = collections.Counter()   # seconds per stage across make() calls (setup and timing reports)
+
+    def timed(self, stage, start):
+        now = time.perf_counter(); self.times[stage] += now - start; return now
 
     def make(self, keys):
         """keys → {key: result}; translates the cache misses in one translator run (and the integer-input retranslations in a second)"""
         jobs, todo, out = {}, [], {}
+        t = time.perf_counter()
         for k in keys:
             try:
                 name, rec = self.corpus.record(k)
@@ -81,11 +86,14 @@ class Builder:
             d1 = C.sha('xlate', self.xl.id, F.job_digest(j))
             jobs[k] = (j, d1, name, rec)
             if not self.cache.xlate_get(d1): todo.append(j)
+        t = self.timed('jobs', t)
         err = self.xl.run(todo, self.w) if todo else {}
+        t = self.timed('translate', t)
         for j in todo:
             k = j['key']
             if k in err: continue
             self.cache.xlate_put(jobs[k][1], open(os.path.join(self.w, k + '.spv'), 'rb').read(), json.load(open(os.path.join(self.w, k + '.res.json'), encoding='utf-8')))
+        t = self.timed('store', t)
         # the integer-input retranslation of vertex shaders (nxnative's second pass, int_inputs)
         retry = []
         for k, (j, d1, name, rec) in jobs.items():
@@ -99,14 +107,18 @@ class Builder:
                 d1b = C.sha('xlate', self.xl.id, F.job_digest(j2))
                 jobs[k] = (j2, d1b, name, rec); self.first[k] = d1
                 if not self.cache.xlate_get(d1b, count=False): retry.append(j2)
+        t = self.timed('integer inputs', t)
         err2 = self.xl.run(retry, self.w) if retry else {}
+        t = self.timed('retranslate', t)
         for j in retry:
             k = j['key']
             if k in err2: err[k] = 'integer-input retranslation: ' + err2[k]; continue
             self.cache.xlate_put(jobs[k][1], open(os.path.join(self.w, k + '.spv'), 'rb').read(), json.load(open(os.path.join(self.w, k + '.res.json'), encoding='utf-8')))
+        t = self.timed('store', t)
         for k, (j, d1, name, rec) in jobs.items():
             if k in err: out[k] = {'key': k, 'stage': j['stage'], 'status': 'translation failed', 'error': err[k]}; continue
             out[k] = self.finish(k, j, d1, name, rec)
+        self.timed('finish', t)
         return out
 
     def finish(self, k, j, d1, name, rec):

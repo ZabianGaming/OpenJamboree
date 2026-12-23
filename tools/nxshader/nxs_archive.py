@@ -6,6 +6,8 @@
 """Prepare the local Vulkan shader cache from selected Switch 1 RomFS archives."""
 
 import argparse
+import collections
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from compression import zstd
 import hashlib
 import mmap
@@ -15,6 +17,7 @@ import subprocess
 import struct
 import sys
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -146,6 +149,82 @@ def say(message):
     print(message, flush=True)
 
 
+BATCH = 48
+
+
+def plan_batches(archives, published):
+    """(name, {key: record}) per archive → ({key: record}, batches): each unpublished key once, from the first archive
+    that has it, in sorted batches of BATCH per archive (the same batches the sequential run makes)"""
+    records, batches = {}, []
+    for name, found in archives:
+        if not found:
+            raise ValueError(f'{name}: no supported shader records found')
+        pending = [key for key in sorted(found) if key not in records and not published(key)]
+        records.update((key, found[key]) for key in pending)
+        batches.extend(pending[start:start + BATCH] for start in range(0, len(pending), BATCH))
+        print(f'{name}: {len(found)} shader keys, {len(found) - len(pending)} reused', flush=True)
+    return records, batches
+
+
+WORKER = {}
+_JOB = []   # the job object handle; it closes when this process ends, however it ends
+
+
+def end_workers_with_this_process():
+    """Windows: put this process in a kill-on-close job, so the workers and their translator runs end with it
+    even when only this process is stopped. Returns whether the job is in place."""
+    if sys.platform != 'win32' or _JOB:
+        return bool(_JOB)
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [('PerProcessUserTimeLimit', ctypes.c_int64), ('PerJobUserTimeLimit', ctypes.c_int64),
+                    ('LimitFlags', wintypes.DWORD), ('MinimumWorkingSetSize', ctypes.c_size_t),
+                    ('MaximumWorkingSetSize', ctypes.c_size_t), ('ActiveProcessLimit', wintypes.DWORD),
+                    ('Affinity', ctypes.c_size_t), ('PriorityClass', wintypes.DWORD), ('SchedulingClass', wintypes.DWORD)]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [('BasicLimitInformation', Basic), ('IoInfo', ctypes.c_uint64 * 6),
+                    ('ProcessMemoryLimit', ctypes.c_size_t), ('JobMemoryLimit', ctypes.c_size_t),
+                    ('PeakProcessMemoryUsed', ctypes.c_size_t), ('PeakJobMemoryUsed', ctypes.c_size_t)]
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    job = kernel.CreateJobObjectW(None, None)
+    if not job:
+        return False
+    info = Extended()
+    info.BasicLimitInformation.LimitFlags = 0x2000   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if (kernel.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))   # extended limits
+            and kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess())):
+        _JOB.append(job)
+        return True
+    kernel.CloseHandle(job)
+    return False
+
+
+def start_worker(xlate, dotnet, cache_root, work):
+    """one translator, cache view and work folder per worker process"""
+    N.below_normal()
+    corpus = ArchiveCorpus()
+    folder = tempfile.mkdtemp(prefix='w', dir=work)
+    WORKER['corpus'] = corpus
+    WORKER['builder'] = N.Builder(corpus, C.Cache(cache_root), F.Translator(xlate, dotnet), folder, validate=False)
+
+
+def run_batch(records):
+    """translate one batch (key → record); → (failed keys, printed lines, stage seconds)"""
+    builder, lines = WORKER['builder'], []
+    WORKER['corpus'].records = records
+    builder.times.clear()
+    _, failed = translate_batch(builder, sorted(records), lines.append)
+    return failed, lines, dict(builder.times)
+
+
 def archive_paths(parser, romfs, names):
     root = (romfs / 'Archive').resolve()
     paths = []
@@ -162,8 +241,11 @@ def main():
     parser.add_argument('--cache', type=Path, required=True)
     parser.add_argument('--archive', action='append', required=True, help='file name inside RomFS/Archive')
     parser.add_argument('--dotnet', default='dotnet')
+    parser.add_argument('--jobs', type=int, default=1, help='translation batches run at once (1-4, default 1)')
     args = parser.parse_args()
     paths = archive_paths(parser, args.romfs, args.archive)
+    if not 1 <= args.jobs <= 4:
+        parser.error('--jobs takes a value from 1 to 4')
 
     N.below_normal()
     corpus = ArchiveCorpus()
@@ -172,20 +254,49 @@ def main():
             raise FileNotFoundError('SPIRV-Tools (spirv-opt) is required')
         translator = F.Translator(HERE / 'xlate_bin', args.dotnet)
         cache = C.Cache(args.cache)
+        started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix='nxs_archive_') as work:
             builder = N.Builder(corpus, cache, translator, work, validate=False)
             cache.set_chain(builder.chain)
-            failures = 0
-            for i, path in enumerate(paths):
-                print(f'progress {i / len(paths):.3f} Preparing Vulkan shaders from {path.name}', flush=True)
-                corpus.records = read_archive(path)
-                if not corpus.records:
-                    raise ValueError(f'{path.name}: no supported shader records found')
-                pending = [key for key in sorted(corpus.records) if cache.lookup(key, builder.chain) is None]
-                for start in range(0, len(pending), 48):
-                    _, failed = translate_batch(builder, pending[start:start + 48], say)
-                    failures += len(failed)
-                print(f'{path.name}: {len(corpus.records)} shader keys, {len(corpus.records) - len(pending)} reused', flush=True)
+            records, batches = plan_batches(((path.name, read_archive(path)) for path in paths),
+                                            lambda key: cache.lookup(key, builder.chain) is not None)
+            read_time = time.monotonic() - started
+            corpus.records = records
+            total, done, failures = len(records), 0, 0
+            stages = collections.Counter()
+
+            def finished(failed, count):
+                nonlocal done, failures
+                done += count
+                failures += len(failed)
+                print(f'progress {done / max(total, 1):.3f} Preparing Vulkan shaders ({done} of {total})', flush=True)
+
+            print(f'progress 0.000 Preparing Vulkan shaders (0 of {total})', flush=True)
+            if args.jobs == 1 or len(batches) < 2:
+                for batch in batches:
+                    _, failed = translate_batch(builder, batch, say)
+                    finished(failed, len(batch))
+                stages.update(builder.times)
+            else:
+                # separate processes: the edits and reflection are Python work that threads would serialize
+                if sys.platform == 'win32' and not end_workers_with_this_process():
+                    print('Note: could not tie the shader workers to this process; stop the whole process tree to cancel.', flush=True)
+                with ProcessPoolExecutor(min(args.jobs, len(batches)), initializer=start_worker,
+                                         initargs=(str(HERE / 'xlate_bin'), args.dotnet, str(args.cache), work)) as pool:
+                    futures = {pool.submit(run_batch, {key: records[key] for key in batch}): len(batch) for batch in batches}
+                    try:
+                        for future in as_completed(futures):
+                            failed, lines, times = future.result()
+                            for line in lines:
+                                say(line)
+                            stages.update(times)
+                            finished(failed, futures[future])
+                    except BaseException:
+                        pool.shutdown(cancel_futures=True)
+                        raise
+            summary = ', '.join(f'{stage} {seconds:.2f} s' for stage, seconds in stages.items())
+            print(f'Shader preparation took {time.monotonic() - started:.2f} s with {args.jobs} job(s): '
+                  f'archive reads {read_time:.2f} s; summed batch stages: {summary}', flush=True)
         if failures:
             print(f'Vulkan shader preparation finished with {failures} failed translations.', flush=True)
             return 1

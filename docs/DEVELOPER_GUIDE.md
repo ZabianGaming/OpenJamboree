@@ -121,7 +121,12 @@ deps/python/python.exe launcher/prepare.py --data <development-install> --prewar
 ```
 
 Add individual archives with `--prewarm-vulkan` if needed. Setup processes each
-archive once and prepares shaders from the local game. The shared profile includes
+archive once and prepares shaders from the local game. Setup runs up to four translation batches at once,
+using half the logical processors. To time it directly, run
+`deps/python/python.exe -I tools/nxshader/nxs_archive.py --romfs <romfs-folder> --cache <scratch-cache> --jobs N --archive <name>`
+with a fresh cache folder. The last line reports wall time and the summed time of each step. `--jobs 1` keeps
+the sequential path. Compare the published `vk` folders when changing the batching; they must match byte for byte.
+The shared profile includes
 the resident graphics archive, whose standalone BNSH assets can be untagged. Texture
 and pipeline preparation use their own flags.
 

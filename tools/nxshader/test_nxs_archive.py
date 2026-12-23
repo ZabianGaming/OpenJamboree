@@ -7,7 +7,11 @@ from compression import zstd
 import struct
 import unittest
 
-from nxs_archive import BNSH_MAGIC, archive_assets
+import contextlib
+import io
+
+import nxs_archive
+from nxs_archive import BNSH_MAGIC, archive_assets, plan_batches
 
 
 def make_archive(tag, contents, *, compressed=False, declared_size=None):
@@ -52,6 +56,30 @@ class ArchiveAssetsTests(unittest.TestCase):
         contents = b'wrapper' + BNSH_MAGIC + b'synthetic shader data'
         archive = make_archive(b'_SHARCPK', contents, compressed=True)
         self.assertEqual(list(archive_assets(archive, include_untagged_shaders=True)), [contents])
+
+
+
+class PlanBatchesTests(unittest.TestCase):
+    def plan(self, archives, published=()):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            result = plan_batches(archives, lambda key: key in published)
+        return result + (out.getvalue().splitlines(),)
+
+    def test_each_missing_key_once_from_its_first_archive(self):
+        records, batches, lines = self.plan([('a', {'k2': b'a2', 'k1': b'a1'}), ('b', {'k1': b'b1', 'k3': b'b3', 'k0': b'b0'})],
+                                            published={'k0'})
+        self.assertEqual(records, {'k1': b'a1', 'k2': b'a2', 'k3': b'b3'})
+        self.assertEqual(batches, [['k1', 'k2'], ['k3']])
+        self.assertEqual(lines, ['a: 2 shader keys, 0 reused', 'b: 3 shader keys, 2 reused'])
+
+    def test_batches_do_not_cross_archives(self):
+        first = {f'a{i:03d}': b'' for i in range(nxs_archive.BATCH + 1)}
+        _, batches, _ = self.plan([('a', first), ('b', {'b000': b''})])
+        self.assertEqual([len(batch) for batch in batches], [nxs_archive.BATCH, 1, 1])
+
+    def test_archive_without_shaders_fails(self):
+        with self.assertRaisesRegex(ValueError, 'empty.nx.bea'):
+            self.plan([('empty.nx.bea', {})])
 
 
 if __name__ == '__main__':

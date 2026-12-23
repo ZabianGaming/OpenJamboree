@@ -8,6 +8,25 @@ from unittest.mock import patch
 from launcher import prepare
 
 
+class ShaderJobsTests(unittest.TestCase):
+    def test_uses_half_the_processors_from_one_to_four(self):
+        for cpus, jobs in ((None, 1), (1, 1), (2, 1), (4, 2), (6, 3), (8, 4), (24, 4)):
+            with self.subTest(cpus=cpus):
+                with patch.object(prepare.os, 'cpu_count', return_value=cpus):
+                    self.assertEqual(prepare.shader_jobs(), jobs)
+
+    def test_passes_the_job_count_to_archive_preparation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = Path(temp) / 'tools' / 'nxshader' / 'nxs_archive.py'
+            script.parent.mkdir(parents=True)
+            script.touch()
+            with patch.object(prepare, 'HERE', temp), patch.object(prepare, 'shader_jobs', return_value=3),                     patch.object(prepare, 'run') as run:
+                prepare.prepare_vulkan_shaders('root', 'games', ('a.nx.bea', 'b.nx.bea'), (0, 1))
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index('--jobs') + 1], '3')
+        self.assertEqual([args[i + 1] for i, item in enumerate(args) if item == '--archive'], ['a.nx.bea', 'b.nx.bea'])
+
+
 class VulkanPreviewSetupTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
