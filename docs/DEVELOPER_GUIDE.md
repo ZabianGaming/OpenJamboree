@@ -147,7 +147,11 @@ The tool builds a helper with the Windows NVN toolchain and reads single-layer, 
 ASTC textures from selected Switch 1 archives. It uses the Vulkan runtime's conversion code and
 writes `astc_cache/index2.bin` and `pack2.bin` beside the game executable. Close the target game
 before preparing its pack. A second setup reuses existing levels. The current tool also prepares
-small mip levels, including ones that may never use the runtime's disk pack.
+small mip levels, including ones that may never use the runtime's disk pack. A texture it cannot read is
+skipped and counted in that archive's line.
+
+The Windows Vulkan preview's first Play prepares the same pack for every character, board and minigame
+archive beside the shader batches and records `astc_cache/setup.txt`. Delete that receipt to prepare the pack again.
 
 To investigate missing objects, set `NXRT_VK_PASSDUMP` to the present immediately before the
 captured frame. For example, pair `NXRT_VK_PASSDUMP=5569` with a source capture at frame 5570. Follow

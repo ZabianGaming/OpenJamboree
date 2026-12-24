@@ -74,6 +74,7 @@ VULKAN_PREVIEW_ARCHIVES = tuple(dict.fromkeys(
 ))
 VULKAN_PREVIEW_RECEIPT = os.path.join(GAME + '_nvn', 'cache', 'vk', 'preview-setup.txt')
 VULKAN_BACKGROUND_RECEIPT = os.path.join(GAME + '_nvn', 'cache', 'vk', 'background-setup.txt')
+VULKAN_TEXTURE_RECEIPT = os.path.join('astc_cache', 'setup.txt')   # beside the runtime's pack2.bin / index2.bin
 
 
 def known_code(sha, build_id):
@@ -448,6 +449,54 @@ def game_source(data, build):
     return root
 
 
+def texture_archives(root):
+    """every archive whose textures setup converts: first-Play models plus all boards and minigames"""
+    return tuple(dict.fromkeys(preview_archives(root) + romfs_archives(os.path.join(root, 'romfs'), BACKGROUND_ARCHIVE)))
+
+
+def start_vulkan_textures(root, games):
+    """Converts the ASTC textures of the selected archives into the runtime's texture pack (astc_cache beside the
+    game), so boards and minigames do not wait for conversion when they first open. About half a minute and 0.7 GB
+    on the test desktop. The game holds the pack open while it runs, so this belongs to setup, not the background
+    step. Returns (process, log, receipt lines) to pass to finish_vulkan_textures, or None when nothing is needed."""
+    script = os.path.join(HERE, 'tools', 'nxshader', 'nxs_texture_cache.py')
+    archives = texture_archives(root)
+    receipt = os.path.join(games, VULKAN_TEXTURE_RECEIPT)
+    lines = [release(), archive_selection(archives)]
+    if not archives or not os.path.isfile(script) or receipt_matches(receipt, lines):
+        return None
+    args = [PY, '-I', script, '--romfs', os.path.join(root, 'romfs'), '--cache', os.path.dirname(receipt)]
+    for archive in archives:
+        args.extend(('--archive', archive))
+    log = tempfile.TemporaryFile(mode='w+', encoding='utf-8', errors='replace')
+    try:
+        proc = subprocess.Popen(args, cwd=HERE, stdout=log, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
+                                errors='replace', creationflags=subprocess.CREATE_NO_WINDOW if WIN else 0)
+    except OSError as error:
+        log.close()
+        say(f'Vulkan textures were not prepared ({error}). The game converts them while it runs.')
+        return None
+    return proc, log, receipt, lines
+
+
+def finish_vulkan_textures(job):
+    """Waits for start_vulkan_textures. Not fatal: textures left out are converted during play as before."""
+    if not job:
+        return
+    proc, log, receipt, lines = job
+    with log:
+        code = proc.wait()
+        log.seek(0)
+        out = [l.rstrip('\n') for l in log if not l.startswith('progress ')]
+    for line in out:
+        if line.startswith('Vulkan texture'): say(line)
+    if code:
+        say('Some Vulkan textures were not prepared. The game converts them while it runs.')
+        return
+    os.makedirs(os.path.dirname(receipt), exist_ok=True)
+    write_receipt(receipt, lines)
+
+
 def prepare_vulkan_preview(data, games, build, *, finish=1.0):
     root = game_source(data, build)
     receipt = os.path.join(games, VULKAN_PREVIEW_RECEIPT)
@@ -457,11 +506,22 @@ def prepare_vulkan_preview(data, games, build, *, finish=1.0):
     selection = archive_selection(archives)   # a changed archive set prepares the additions
     chain = current_chain(vk)
     if chain and receipt_matches(receipt, [version, chain, selection]):
+        job = start_vulkan_textures(root, games)
+        if job:
+            progress(finish - 0.01, 'Preparing Vulkan textures')
+            finish_vulkan_textures(job)
         progress(finish, 'Vulkan shaders already prepared')
         return
 
     progress(0, 'Preparing Vulkan shaders for first play')
-    prepare_vulkan_shaders(root, games, archives, (0.01, finish - 0.02))
+    job = start_vulkan_textures(root, games)   # runs beside the shader batches: one helper process, below normal priority
+    try:
+        prepare_vulkan_shaders(root, games, archives, (0.01, finish - 0.02))
+    except BaseException:
+        if job:
+            job[0].kill(); job[0].wait(); job[1].close()
+        raise
+    finish_vulkan_textures(job)
     prepare_runtime_shaders(games, finish - 0.01)
     chain = current_chain(vk)
     if not chain:

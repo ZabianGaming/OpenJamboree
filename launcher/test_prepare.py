@@ -169,6 +169,39 @@ class VulkanPreviewSetupTests(unittest.TestCase):
             self.prepare(self.build_shaders)
         self.assertTrue(self.receipt.is_file())
 
+    def texture_tool(self):
+        script = self.data / 'tools' / 'nxshader' / 'nxs_texture_cache.py'
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.touch()
+
+    def test_textures_for_boards_and_minigames_prepared_once(self):
+        self.texture_tool()
+        texture_receipt = self.game / prepare.VULKAN_TEXTURE_RECEIPT
+        with patch.object(prepare, 'HERE', str(self.data)), patch.object(prepare.subprocess, 'Popen') as popen:
+            popen.return_value.wait.return_value = 0
+            self.prepare(self.build_shaders)
+            args = popen.call_args.args[0]
+            archives = [args[i + 1] for i, a in enumerate(args) if a == '--archive']
+            for name in ('chara~pc01.nx.bea', 'bd~bd02.nx.bea', 'bd~bd05.nx.bea', 'mg~mg1004.nx.bea', 'mgm~mgm02.nx.bea'):
+                self.assertIn(name, archives)
+            self.assertEqual(Path(args[args.index('--cache') + 1]), texture_receipt.parent)
+            self.assertTrue(texture_receipt.is_file())
+            popen.reset_mock()
+            self.prepare(self.build_shaders).assert_not_called()
+            popen.assert_not_called()                      # both receipts current: nothing runs
+            texture_receipt.unlink()                       # an install whose shaders were prepared before this step
+            self.prepare(self.build_shaders).assert_not_called()
+            popen.assert_called_once()
+            self.assertTrue(texture_receipt.is_file())
+
+    def test_failed_textures_do_not_stop_play(self):
+        self.texture_tool()
+        with patch.object(prepare, 'HERE', str(self.data)), patch.object(prepare.subprocess, 'Popen') as popen:
+            popen.return_value.wait.return_value = 1
+            self.prepare(self.build_shaders)
+        self.assertTrue(self.receipt.is_file())
+        self.assertFalse((self.game / prepare.VULKAN_TEXTURE_RECEIPT).exists())
+
     def test_missing_game_copy_fails_without_translating(self):
         shutil.rmtree(self.source / 'romfs')
         with patch.object(prepare, 'prepare_vulkan_shaders') as shaders:

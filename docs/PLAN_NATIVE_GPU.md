@@ -97,7 +97,7 @@ signs off after testing the packaged build. Compatibility claims name the hardwa
 
 ### 6.1 Progress scorecard
 
-**Current estimate: about 65% (66/100).** The weights are a rough planning judgment.
+**Current estimate: about 70% (70/100).** The weights are a rough planning judgment.
 Each checked item earns its listed points once verified. Add the points for the overall percentage and round to
 the nearest 5 percentage points when reporting it. Investigation can move a milestone forward while its score
 stays flat. Reopen a check if a later result invalidates it. Keep a record of any agreed changes to scope or
@@ -107,10 +107,10 @@ weights so the estimate remains comparable over time.
 | --- | ---: | ---: |
 | Core renderer and playtest setup | 15 | 15 |
 | Gameplay and visual quality | 18 | 25 |
-| Loading and performance | 13 | 25 |
+| Loading and performance | 17 | 25 |
 | Hardware compatibility | 6 | 15 |
 | Packaging and release | 14 | 20 |
-| **Total** | **66** | **100** |
+| **Total** | **70** | **100** |
 
 Galleria's first turn, a complete 10-turn Raceway party with two save restores, and
 Lumber Tumble results are verified on the current build. A six-route NVIDIA validation suite
@@ -122,7 +122,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 | --- | --- | --- |
 | Seven-board visual sweep | The board matrix records Galleria and Raceway evidence plus paired Mega Wiggler and Goomba Lagoon routes | Cover the remaining boards and confirm first-visit scenery and board-specific effects |
 | First-run setup | Milestone verified on RTX 4060 Ti. First Play prepares the route profiles, every character and board object, and reaches the game in about 2.5 to 3 minutes. Board and minigame shaders follow in the background during play. A cache reset reaches the game in about 32 s | Repeat on the release hardware and address Galleria's first large hitch. Setup now also rebuilds shaders the game made in earlier sessions after a cache reset or update |
-| First-visit pipeline preparation | Optional local setup compiles recorded pipelines before play. At Raceway, supplying the history cut the longest entry pause from 4.13 seconds to about a second. The compiled cache reduced work during launch | Confirm which routes benefit from the compiled cache beyond a history alone. Close the remaining texture pauses, cover missing shaders and verify on other GPUs |
+| First-visit pipeline preparation | Optional local setup compiles recorded pipelines before play. At Raceway, supplying the history cut the longest entry pause from 4.13 seconds to about a second, and the setup texture pack brings it to about 0.3 seconds | Prepare pipelines for first visits without a local history, confirm which routes benefit from the compiled cache, cover missing shaders and verify on other GPUs |
 | NVIDIA validation | Milestone verified. Six representative routes logged zero errors on the current build | Rerun the suite after renderer changes and on other vendors |
 
 #### Core renderer and playtest setup
@@ -153,8 +153,12 @@ Evidence within open milestones is recorded separately from the weighted score.
 
 - [x] **3** Establish a repeatable warm Raceway replay with frame timings and diagnostics for the remaining pauses.
 - [x] **4** Show that prewarmed shaders, textures and pipelines reduce first-entry gaps on the tested route.
-- [ ] **4** Trace the two remaining Raceway pauses and verify improvements in repeatable, diagnostics-off tests
+- [x] **4** Trace the two remaining Raceway pauses and verify improvements in repeatable, diagnostics-off tests
   without regressions in board visuals or saves. Retest another board and Minigame Bay.
+  The texture part of the entry pause was ASTC conversion on the replay thread. First-Play setup now prepares the
+  texture pack for every board and minigame. In diagnostics-off pairs on RTX 4060 Ti, entry texture work fell from
+  about 1 s to 0.13 s at Raceway and Galleria. With a pipeline history the longest Raceway gap fell from 1.09 s to
+  0.27–0.36 s. Minigame Bay had little texture work and did not regress. The rest is pipeline creation (bug 64).
 - [x] **6** Prepare shader data from the player's own install during setup. Verify first-run and cache-reset
   routes draw correctly without a hand-seeded cache or missing scenes during shader translation.
   Packaged first Play prepared 5,823 shaders from the local archives, then a background step prepared
@@ -295,6 +299,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-23 | ~55% (53/100) | The packaged 1.0.7-preview.22 build reached the game 123.7 s after first Play from an empty cache, compared with 330.5 s before. It drew the Wiggler picker backdrop and reached the game in 0.5 s on repeat Play. After a published-cache reset it reached the game in 57.7 s instead of 173.3 s. Reusing the cached integer-input analysis cut standalone reset preparation from 55.8 s to 32.1 s with identical output. | Repeat packaged first Play on the Legion Go and other release hardware. Profile Raceway's remaining texture pause and extend validation beyond NVIDIA. |
 | 2026-12-23 | ~60% (62/100) | Closed the NVIDIA validation suite and setup shader preparation. Six routes, from three boards with their pickers to Lumber Tumble results and Party Plaza, logged zero validation errors. Setup now prepares every character and board object before first Play, then all boards and minigames in the background. With only setup-made shaders, live translations fell to the 37 runtime-built shaders and skipped draws fell about 80%. First Play took 152 s on a quiet system and 189 s under other desktop load. | Owner playtest on this PC, the seven-board sweep (three locked boards), Free Play coverage and the Raceway texture pause. |
 | 2026-12-24 | ~65% (66/100) | Covered the OpenGL Free Play baseline: all 107 unlocked minigames played on Vulkan with validation on and setup-only shaders, motion games included. Fixed an oversized sampler LOD bias, an integer texture in a float-sampled slot and a blit past its source. Setup now also rebuilds the shaders the game made in earlier sessions. | Owner playtest on this PC, the seven-board sweep (three locked boards), offline modes and the Raceway texture pause. |
+| 2026-12-24 | ~70% (70/100) | Traced the Raceway texture pause to ASTC conversion during entry. First-Play setup now prepares the texture pack for all boards and minigames beside the shader batches, adding about 4 s and 0.66 GB. Paired diagnostics-off replays cut entry texture work from about 1 s to 0.13 s at Raceway and Galleria, and the longest Raceway gap with a pipeline history from 1.09 s to 0.27–0.36 s. Bay entry did not regress. | Pipeline creation on first visits without a history (bug 64), owner playtest, the seven-board sweep and offline modes. |
 
 ## 7. Setting up (Windows)
 

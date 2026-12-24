@@ -87,14 +87,20 @@ def main():
             with worker.stdin as feed:
                 for i, path in enumerate(paths):
                     print(f'progress {i / len(paths):.3f} Preparing Vulkan textures from {path.name}', flush=True)
-                    levels = 0
+                    levels = skipped = 0
                     with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
                         for asset in archive_assets(data, TEXTURE_TAGS):
-                            for level, blocks in texture_levels(asset):
+                            try:   # whole textures only: an unreadable one is left to the game's own conversion
+                                found = list(texture_levels(asset))
+                            except ValueError:
+                                skipped += 1
+                                continue
+                            for level, blocks in found:
                                 feed.write(struct.pack('<7I', *level))
                                 feed.write(blocks)
                                 levels += 1
-                    print(f'{path.name}: {levels} supported texture levels', flush=True)
+                    note = f', {skipped} unreadable texture assets skipped' if skipped else ''
+                    print(f'{path.name}: {levels} supported texture levels{note}', flush=True)
             if worker.wait():
                 raise RuntimeError('texture cache helper failed')
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError, zstd.ZstdError) as error:
