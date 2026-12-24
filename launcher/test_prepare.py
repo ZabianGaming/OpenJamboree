@@ -138,6 +138,37 @@ class VulkanPreviewSetupTests(unittest.TestCase):
         shaders.assert_not_called()
         self.assertIn('already running', out)
 
+    def test_reset_retranslates_shaders_the_game_made(self):
+        script = self.data / 'tools' / 'nxshader' / 'nxs_live.py'
+        script.parent.mkdir(parents=True)
+        script.touch()
+        dumps = self.vk.parent / 'dumps'
+        with patch.object(prepare, 'HERE', str(self.data)), patch.object(prepare.subprocess, 'run') as run:
+            self.prepare(self.build_shaders)
+            run.assert_not_called()                      # a fresh install has no game-made shaders yet
+            dumps.mkdir(parents=True)
+            (dumps / '0123456789abcdef.ctl').touch()
+            (dumps / '0123456789abcdef.code').touch()
+            self.receipt.unlink()                        # a published-cache reset
+            run.return_value.stdout, run.return_value.returncode = 'prewarm: 1 shader dumps, 0 reused, 1 translated, 0 failed\n', 0
+            self.prepare(self.build_shaders)
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index('--dump') + 1], str(dumps))
+        self.assertIn('--prewarm', args)
+        self.assertTrue(self.receipt.is_file())
+
+    def test_failed_game_made_shaders_do_not_stop_play(self):
+        script = self.data / 'tools' / 'nxshader' / 'nxs_live.py'
+        script.parent.mkdir(parents=True)
+        script.touch()
+        dumps = self.vk.parent / 'dumps'
+        dumps.mkdir(parents=True)
+        (dumps / '0123456789abcdef.ctl').touch()
+        with patch.object(prepare, 'HERE', str(self.data)), patch.object(prepare.subprocess, 'run') as run:
+            run.return_value.stdout, run.return_value.returncode = '', 1
+            self.prepare(self.build_shaders)
+        self.assertTrue(self.receipt.is_file())
+
     def test_missing_game_copy_fails_without_translating(self):
         shutil.rmtree(self.source / 'romfs')
         with patch.object(prepare, 'prepare_vulkan_shaders') as shaders:

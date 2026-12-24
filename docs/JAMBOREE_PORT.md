@@ -1649,7 +1649,23 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   `build/nvn/libnvn.a` without rebuilding it. The playtest builder now refreshes the Vulkan layer first
   when the checkout builds it, so `runtime/nvn` edits reach the branch install.
 
+### Bug 66: Big-Top Quiz samplers exceeded the Vulkan LOD bias limit (fixed)
+
+- The first Vulkan Free Play pilot with validation on logged three `[RED] validation` errors in Big-Top Quiz on
+  the RTX 4060 Ti: `vkCreateSampler(): pCreateInfo->mipLodBias (-32.000000) ... is greater than
+  maxSamplerLodBias (15.000000)`, plus one at -17.3. The minigame drew normally.
+- Cause: the game's sampler LOD bias was passed to Vulkan unchanged. Vulkan requires its magnitude to stay
+  within the device's `maxSamplerLodBias`. OpenGL clamps an oversized bias to its own limit.
+- Fix: Vulkan samplers clamp the bias to the device limit, which matches what OpenGL draws.
+
 ## 3. Features added
+
+- Vulkan first-Play setup also prepares the shaders the game built while it ran in earlier sessions. These
+  come from no archive, so a shader-cache reset or an update used to leave them to live translation at boot
+  and the title screen. The runtime keeps their source in `Jamboree_nvn/cache/dumps`, and setup now runs the
+  live translator's `--prewarm` pass over that folder after the archive step. On the RTX 4060 Ti, the 32
+  dumps from a Minigame Bay session were rebuilt in 2.1 s, byte-identical to the live-built shaders. A failed
+  entry does not stop Play; the game translates it as before.
 
 - With Vulkan selected in the Windows preview, the launcher starts a low-priority background step after the
   game opens. It prepares shaders for every board and minigame archive that first Play left out, with half

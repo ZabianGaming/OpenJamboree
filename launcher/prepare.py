@@ -374,6 +374,28 @@ def prepare_vulkan_shaders(root, games, archives, scale, jobs=None):
     run(args, 'Preparing Vulkan shaders', scale=scale)
 
 
+def prepare_runtime_shaders(games, at=0.99):
+    """Shaders the game builds while it runs are in no archive. The runtime keeps the ones it met in cache/dumps, so
+    after a cache reset or an update they are translated again here instead of during play. Not fatal: anything left
+    out is translated live as before."""
+    cache = os.path.join(games, GAME + '_nvn', 'cache')
+    dump = os.path.join(cache, 'dumps')
+    script = os.path.join(HERE, 'tools', 'nxshader', 'nxs_live.py')
+    try:
+        pairs = any(n.endswith('.ctl') for n in os.listdir(dump))
+    except OSError:
+        pairs = False
+    if not pairs or not os.path.isfile(script):
+        return
+    progress(at, 'Preparing shaders the game made in earlier sessions')
+    p = subprocess.run([PY, '-I', script, '--prewarm', '--dump', dump, '--cache', cache], cwd=HERE,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+    for line in p.stdout.splitlines():
+        if line.startswith('prewarm:'): say(line)
+    if p.returncode:
+        say('Some earlier game-made shaders were not prepared. The game translates them while it runs.')
+
+
 def romfs_archives(romfs, pattern):
     """the archives in the player's RomFS whose names match pattern, sorted"""
     try:
@@ -439,7 +461,8 @@ def prepare_vulkan_preview(data, games, build, *, finish=1.0):
         return
 
     progress(0, 'Preparing Vulkan shaders for first play')
-    prepare_vulkan_shaders(root, games, archives, (0.01, finish - 0.01))
+    prepare_vulkan_shaders(root, games, archives, (0.01, finish - 0.02))
+    prepare_runtime_shaders(games, finish - 0.01)
     chain = current_chain(vk)
     if not chain:
         fail('The Vulkan shader cache could not be verified.')

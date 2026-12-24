@@ -1,5 +1,7 @@
 OpenJamboree (unreleased)
 
+- After a Vulkan shader-cache reset or an update, setup also rebuilds the shaders the game made in earlier sessions, so they are ready at boot.
+- Vulkan no longer passes out-of-range texture LOD biases to the driver (Big-Top Quiz validation errors).
 - First Vulkan Play also prepares every character and board object, and the remaining boards and minigames are prepared in the background while you play.
 - Vulkan validation logs no longer count a stale layer file from another program as a renderer error.
 - The branch playtest build now rebuilds the Vulkan layer, so renderer changes reach the test install.
