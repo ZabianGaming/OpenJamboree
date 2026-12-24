@@ -1658,6 +1658,25 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   within the device's `maxSamplerLodBias`. OpenGL clamps an oversized bias to its own limit.
 - Fix: Vulkan samplers clamp the bias to the device limit, which matches what OpenGL draws.
 
+### Bug 67: an integer texture in a float-sampled array slot failed validation (fixed, retest pending)
+
+- During the Vulkan Free Play sweep, one frame of a follow-on Sleight of Shell round logged eight `[RED] validation`
+  errors on the RTX 4060 Ti: `the combined image sampler descriptor ... Index 8 / Index 11 ... requires FLOAT
+  component type, but bound descriptor format is VK_FORMAT_R8G8B8A8_UINT`. The minigame drew normally.
+- Cause: entries of the shader's texture array held an 8-bit integer texture while the shader samples floats.
+  Maxwell hands the shader the integer bits, which read as a denormal near zero. No Vulkan view keeps those bits
+  for 8- and 16-bit formats; 32-bit ones were already viewed in the shader's class.
+- Fix: such a slot gets the null descriptor, which reads 0, and the log notes it once.
+
+### Bug 68: Chomp Wash's scaled copy read past its source texture (fixed)
+
+- The Free Play sweep logged eight `vkCmdBlitImage(): pRegions[0].srcOffsets ... x is 383 and srcOffsets[1].x is
+  1154 which exceed srcSubresource width extent (1152)` errors in Chomp Wash on the RTX 4060 Ti.
+- Cause: the game's scaled texture copy reaches two texels past the source edge. Vulkan requires blit regions to
+  stay inside the level; the console's copy engine clamps its reads.
+- Fix: the blit keeps the part of the source rectangle inside the level and the matching share of the
+  destination. A rerun of Chomp Wash on the fixed build logged zero validation errors.
+
 ## 3. Features added
 
 - Vulkan first-Play setup also prepares the shaders the game built while it ran in earlier sessions. These

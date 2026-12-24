@@ -824,6 +824,16 @@ static VkImageView tex_view(int tid, const vks_bind *b, VkImageLayout *layout, v
     }
     int cf = vkr_fmt_as_ct(v.set_format ? v.format : r.t.d.format, b->ct);
     if (cf >= 0 && !(im->aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) { v.set_format = 1; v.format = (uint16_t)cf; use = 1; }
+    else if (b->ct == VKS_CT_FLOAT && !(im->aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))) {
+        // An 8- or 16-bit integer texture in a slot the shader samples as float (an unused entry of a texture array in a
+        // minigame). The GPU the game was made for returns the integer bits, a denormal near 0, and no Vulkan view keeps
+        // them: VUID-vkCmdDrawIndexed-format-07753. The null descriptor reads 0.
+        const vkf_info *fi = vkf_get(v.set_format ? v.format : r.t.d.format);
+        if (fi && fmt_int_kind(fi->vk)) {
+            static volatile LONG said; if (!InterlockedExchange(&said, 1)) VKLOG("integer texture (format %#x) in a float-sampled slot of shader %s reads 0", (unsigned)(v.set_format ? v.format : r.t.d.format), g_cur_sh ? g_cur_sh->key : "?");
+            return VK_NULL_HANDLE;
+        }
+    }
     *layout = im->rest; *out_im = im; td_note(im);
     return vkt_view(im, use ? &v : NULL, r.t.set_swz, r.t.swz);
 }
@@ -1880,9 +1890,16 @@ static void copy_t2t(const p_copy_t2t *c) {
         if (c->flags & NVN_COPY_FLAGS_MIRROR_Y_BIT) { int t = y0; y0 = y1; y1 = t; }
         int depth = (sa & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
         int filt = linear && !depth && (fmt_features(s->fi->vk, 0) & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+        // A source rectangle past the level's edge (Chomp Wash: x 383..1154 of 1152) is VUID-vkCmdBlitImage-srcOffset-00243.
+        // The 2D engine clamps its reads; keep the part inside the level and the matching share of the destination.
+        int sx0 = c->sr.xoffset, sy0 = c->sr.yoffset, sx1 = sx0 + c->sr.width, sy1 = sy0 + c->sr.height;
+        int sw = (int)mipd(s->w, sl), sh = (int)mipd(s->h, sl);
+        if (sx1 > sw && sx1 > sx0) { x1 = x0 + (int)((int64_t)(x1 - x0) * (sw - sx0) / (sx1 - sx0)); sx1 = sw; }
+        if (sy1 > sh && sy1 > sy0) { y1 = y0 + (int)((int64_t)(y1 - y0) * (sh - sy0) / (sy1 - sy0)); sy1 = sh; }
+        if (sx0 >= sx1 || sy0 >= sy1) { if (s != d) xfer_out(cb, d, ld); xfer_out(cb, s, ls); return; }
         VkImageBlit r[64]; int n = 0;
         for (int z = 0; z < nz && n < 64; z++)
-            r[n++] = (VkImageBlit){{sa, sl, sz0 + c->sr.zoffset + z, 1}, {{c->sr.xoffset, c->sr.yoffset, 0}, {c->sr.xoffset + c->sr.width, c->sr.yoffset + c->sr.height, 1}},
+            r[n++] = (VkImageBlit){{sa, sl, sz0 + c->sr.zoffset + z, 1}, {{sx0, sy0, 0}, {sx1, sy1, 1}},
                                    {da, dl, dz0 + c->dr.zoffset + z, 1}, {{x0, y0, 0}, {x1, y1, 1}}};
         if (depth && s->fi->vk != d->fi->vk) RED_ONCE(93, "a depth copy between different formats: not copied");
         else vkCmdBlitImage(cb, s->img, ls, d->img, ld, (uint32_t)n, r, filt ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
