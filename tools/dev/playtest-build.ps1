@@ -48,6 +48,11 @@ $candidate = $null
 try {
     if (!$ApplyPending) {
         $candidate = Join-Path $state ([guid]::NewGuid().ToString() + '.exe')
+        # A checkout that links the Vulkan layer refreshes it first (incremental), so runtime/nvn edits reach the build.
+        if ((Test-Path -LiteralPath (Join-Path $root 'build/nvn/libnvn.a')) -and !$env:SWR_NO_NVN) {
+            & (Join-Path $root 'deps/python/python.exe') -u (Join-Path $root 'tools/build_nvn.py') --texture-prep
+            if ($LASTEXITCODE -ne 0) { throw 'Vulkan layer build failed. The installed runtime and any pending update are intact.' }
+        }
         & (Join-Path $root 'deps/python/python.exe') (Join-Path $PSScriptRoot 'build.py') $candidate
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $candidate -PathType Leaf)) {
             throw 'Runtime build failed. The installed runtime and any pending update are intact.'

@@ -16,7 +16,14 @@ const char *vk_vendor_name(uint32_t v) {
 
 static VKAPI_ATTR VkBool32 VKAPI_CALL on_debug(VkDebugUtilsMessageSeverityFlagBitsEXT sev, VkDebugUtilsMessageTypeFlagsEXT type,
                                                const VkDebugUtilsMessengerCallbackDataEXT *d, void *user) {
-    (void)type; (void)user;
+    (void)user;
+    // the Vulkan loader's own reports (a stale implicit-layer manifest from another program, for example) describe the
+    // system's layer setup, not this renderer: logged apart and kept out of the validation totals
+    if (!(type & (VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT)) &&
+        d->pMessageIdName && !strcmp(d->pMessageIdName, "Loader Message")) {
+        if (sev & (VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)) VKLOG("loader: %s", d->pMessage);
+        return VK_FALSE;
+    }
     if (sev & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) { uint32_t n = atomic_fetch_add(&g_vk.val_errors, 1); if (n < 200) VKRED("validation: %s", d->pMessage); }
     else if (sev & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) { uint32_t n = atomic_fetch_add(&g_vk.val_warnings, 1); if (n < 50) VKLOG("validation warning: %s", d->pMessage); }
     return VK_FALSE;
