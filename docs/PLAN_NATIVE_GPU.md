@@ -97,7 +97,7 @@ signs off after testing the packaged build. Compatibility claims name the hardwa
 
 ### 6.1 Progress scorecard
 
-**Current estimate: about 60% (62/100).** The weights are a rough planning judgment.
+**Current estimate: about 65% (66/100).** The weights are a rough planning judgment.
 Each checked item earns its listed points once verified. Add the points for the overall percentage and round to
 the nearest 5 percentage points when reporting it. Investigation can move a milestone forward while its score
 stays flat. Reopen a check if a later result invalidates it. Keep a record of any agreed changes to scope or
@@ -106,11 +106,11 @@ weights so the estimate remains comparable over time.
 | Area | Verified points | Available |
 | --- | ---: | ---: |
 | Core renderer and playtest setup | 15 | 15 |
-| Gameplay and visual quality | 14 | 25 |
+| Gameplay and visual quality | 18 | 25 |
 | Loading and performance | 13 | 25 |
 | Hardware compatibility | 6 | 15 |
 | Packaging and release | 14 | 20 |
-| **Total** | **62** | **100** |
+| **Total** | **66** | **100** |
 
 Galleria's first turn, a complete 10-turn Raceway party with two save restores, and
 Lumber Tumble results are verified on the current build. A six-route NVIDIA validation suite
@@ -140,8 +140,11 @@ Evidence within open milestones is recorded separately from the weighted score.
   including the crowd, water, shadows, menus and HUD at matching points in OpenGL. Track per-board results.
 - [x] **4** Finish a full party with a save and restart, board-to-minigame transitions, and the finale and results.
   One new 10-turn Raceway party restored at turns two and nine and reached detailed results and the Pro Rules unlock.
-- [ ] **4** Cover the OpenGL Free Play baseline on Vulkan, including controller and motion games. Track locked
+- [x] **4** Cover the OpenGL Free Play baseline on Vulkan, including controller and motion games. Track locked
   or untested games by name and resolve coverage gaps before claiming parity.
+  All 107 unlocked minigames played on RTX 4060 Ti with validation on, the same set as OpenGL, with the
+  motion and cooking games as one Joy-Con. Indices 73–77 remain locked on the test save. The sweep found
+  and fixed three validation error classes (port notes bugs 66–68).
 - [ ] **2** Smoke-test additional supported offline modes from their menus through first play and exit.
   Verify movie pacing and audio sync, input, display modes, captures and common settings. Resolve visible
   defects and explain any player-facing feature differences before release.
@@ -291,6 +294,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-23 | ~55% (53/100) | Timed each shader preparation step. The work ran one process at a time, so setup now runs up to four batches in worker processes. On the RTX 4060 Ti test desktop, the 4,581 preview shaders took 112.8 s with four jobs instead of 354.6 s, and the launcher path took 128 s instead of the earlier 330 s. All published shaders matched the sequential and replay-tested output byte for byte. Cancellation leaves no workers. | Measure packaged Play-to-window on the Legion Go and other release hardware. Profile Raceway's remaining texture pause and extend validation beyond NVIDIA. |
 | 2026-12-23 | ~55% (53/100) | The packaged 1.0.7-preview.22 build reached the game 123.7 s after first Play from an empty cache, compared with 330.5 s before. It drew the Wiggler picker backdrop and reached the game in 0.5 s on repeat Play. After a published-cache reset it reached the game in 57.7 s instead of 173.3 s. Reusing the cached integer-input analysis cut standalone reset preparation from 55.8 s to 32.1 s with identical output. | Repeat packaged first Play on the Legion Go and other release hardware. Profile Raceway's remaining texture pause and extend validation beyond NVIDIA. |
 | 2026-12-23 | ~60% (62/100) | Closed the NVIDIA validation suite and setup shader preparation. Six routes, from three boards with their pickers to Lumber Tumble results and Party Plaza, logged zero validation errors. Setup now prepares every character and board object before first Play, then all boards and minigames in the background. With only setup-made shaders, live translations fell to the 37 runtime-built shaders and skipped draws fell about 80%. First Play took 152 s on a quiet system and 189 s under other desktop load. | Owner playtest on this PC, the seven-board sweep (three locked boards), Free Play coverage and the Raceway texture pause. |
+| 2026-12-24 | ~65% (66/100) | Covered the OpenGL Free Play baseline: all 107 unlocked minigames played on Vulkan with validation on and setup-only shaders, motion games included. Fixed an oversized sampler LOD bias, an integer texture in a float-sampled slot and a blit past its source. Setup now also rebuilds the shaders the game made in earlier sessions. | Owner playtest on this PC, the seven-board sweep (three locked boards), offline modes and the Raceway texture pause. |
 
 ## 7. Setting up (Windows)
 

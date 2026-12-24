@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-23. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-24. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -15,7 +15,7 @@ Last updated 2026-12-23. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. A six-route NVIDIA validation suite (Wiggler, Galleria and Goomba through their pickers, Raceway turn five, Lumber Tumble through results and Party Plaza) reported zero Vulkan validation errors on RTX 4060 Ti (bug 65). See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. A six-route NVIDIA validation suite (Wiggler, Galleria and Goomba through their pickers, Raceway turn five, Lumber Tumble through results and Party Plaza) reported zero Vulkan validation errors on RTX 4060 Ti (bug 65). A Free Play sweep with validation on played all 107 unlocked minigames, including the motion and cooking games, with every capture drawn and zero validation errors on the final build (bugs 66–68). See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
 | Vulkan longer board routes | Raceway completed a new 10-turn party with save restores at turns two and nine. It reached detailed results, awarded Party Points and unlocked Pro Rules. Goomba Lagoon returned from its first minigame to a playable turn two at High Tide. See the board sweep in section 9. |
 | Vulkan first-visit scenery | The optional Wiggler and Goomba Lagoon profiles restored early turn-one terrain and water. The shared shader preparation drew the minigame picker backdrop in Raceway, Goomba Lagoon and Mega Wiggler's Tree Party. Raceway preparation also drew the coin award scenery (bug 40). |
 | Vulkan first-visit pacing | On RTX 4060 Ti, a local pipeline list cut the longest Raceway entry pause from 4.13 seconds to 1.03 seconds. The optional setup-compiled cache also removed pipeline work from that frame. Texture preparation still paused entry in both runs. See bugs 54 and 64. |
@@ -2014,6 +2014,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-24 | Vulkan Free Play sweep with validation, setup-only shaders (RTX 4060 Ti, background) | All 107 unlocked minigames played, matching the OpenGL baseline: 100 to the results menu, two to their results stage and five to the time limit while drawing normally. Motion games ran as one Joy-Con. Validation found and the sweep verified fixes for an oversized LOD bias, an integer texture in a float slot and a blit past its source. | Free Play coverage verified; five games locked on the test save. |
 | 2026-12-23 | Six-route Vulkan validation suite with setup-only shaders (RTX 4060 Ti, background) | Wiggler, Galleria and Goomba reached their boards and minigame pickers. Raceway reached turn five, Minigame Bay played Lumber Tumble through results, and Party Plaza reached the on-foot view. Each route logged zero validation errors and the ten known unused-output warnings. The shaders came only from packaged setup and the background step. The captures showed complete boards, pickers, the minigame and the plaza. | NVIDIA validation and setup shader milestones verified. The 37 runtime-built shaders still translate live on first launch (bug 63). |
 | 2026-12-23 | Packaged preview.22 to preview.24 first Play (RTX 4060 Ti, background) | First Play reached the game in 123.7 s (4,581 shaders), 152.1 s (5,725) and 189.5 s (5,823, under other desktop load). Each drew Wiggler's board and picker. Repeat Play took 0.5 s. Cache resets took 57.7 s and then 31.9 s. The background step prepared board and minigame shaders during play without a measurable change in slow frames. | First-Play wait cut from 330.5 s; owner playtest pending. |
 | 2026-12-16 | Local Vulkan pipeline preparation (RTX 4060 Ti, background) | Tested no history, history alone, and history plus a setup-compiled cache on the same Raceway and Bay checkpoints. All Raceway runs reached turn five. The no-history and compiled-cache Bay runs reached Lumber Tumble results. The history captured most of the observed entry gains. Texture preparation remained the largest part of the Raceway hitch. | Opt-in development setup verified on one GPU. Repeats, missing shader coverage, and the setup delay remain open. |
@@ -2182,6 +2183,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
+- Vulkan Free Play: the 107 unlocked minigames are covered (section 10). Repeat a shorter set after renderer
+  changes and on AMD and Intel. The five locked games need a save with them unlocked.
 - Vulkan: sweep all seven boards for playable turns and matching OpenGL visuals. Fix blockers
   and conspicuous graphics issues, and extend Minigame Bay and offline mode coverage.
   The 10-turn Raceway save-and-resume route reached results. Continue ordinary rank
@@ -2298,6 +2301,27 @@ those frames. The transition replay ran for about 41 seconds after opening the G
 pause over 1.5 s. The original 7.2 s stall remains open.
 
 ## 10. Minigame coverage
+
+Vulkan Free Play sweep, 2026-12-24, RTX 4060 Ti, background mode with validation on, setup-only shaders
+(the 20,547-shader set from packaged setup and the background step), CPUs on Easy and the same "All" list
+and save as the OpenGL sweep below:
+
+- **Played: 107 of 112, the same set as OpenGL.** Indices 73–77 are still locked ("?") on the test save.
+- 100 reached the results menu. Noggin Knock (88) and Coin Conveyor (94) reached their results stage and the
+  driver returned to the list. Five hit the 5.5-minute limit while still drawing normally: Sled to the Edge
+  (22) after its results, Luigi Rescue Operation (64, the unsolved room puzzle, as on OpenGL), Waluigi's
+  Pinball Arcade (68) and Trading Cards (84) near their ends, and Lane Change (93) on its score panel.
+- The motion games ran as one Joy-Con (F9), including all ten cooking games.
+- A contact sheet of five frames per game showed complete scenes, characters and HUDs. The only white or black
+  frames were scene transitions.
+- Validation found three error classes, each fixed during the sweep: an out-of-range sampler LOD bias in
+  Big-Top Quiz (bug 66), an integer texture in a float-sampled array slot in Sleight of Shell (bug 67), and
+  a scaled copy past its source in Chomp Wash (bug 68). Reruns of Big-Top Quiz, ThreeThrow and Chomp Wash,
+  and Sleight of Shell's next appearance, logged zero errors. The last full set of runs logged none.
+- Shader misses totalled 48 across the sweep, from 23 distinct runtime-built shaders.
+- The local driver (`_work/wave30-mgsweep.py`) reads the screen with Tesseract. It switches motion games to
+  one Joy-Con and advances with B after a game starts, because A pressed as the results menu appears
+  starts a random minigame. It restarts the game after a crash or a lost list and resumes from the next index.
 
 Experimental Vulkan smoke coverage includes Lumber Tumble in Minigame Bay Free Play from practice through a full
 round and the results menu. The background replay used an isolated copy of the local Minigame Bay checkpoint.

@@ -1,5 +1,6 @@
 OpenJamboree (unreleased)
 
+- Verified all 107 unlocked Free Play minigames on Vulkan, including the motion and cooking games.
 - Vulkan keeps texture copies inside their source texture (Chomp Wash validation errors).
 - Vulkan reads 0, as the console does, from integer textures sampled as floats in minigame texture arrays.
 - After a Vulkan shader-cache reset or an update, setup also rebuilds the shaders the game made in earlier sessions, so they are ready at boot.

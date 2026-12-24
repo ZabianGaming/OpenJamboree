@@ -269,6 +269,13 @@ validation log checker with the matching ordered RomFS landmarks, then record er
 separately from warnings. A missing landmark, validation-disabled log or unfinished
 run cannot count as a pass. Check the same routes with validation off in normal play.
 
+After sampler, texture-view or copy changes, rerun Big-Top Quiz, Chomp Wash and a few
+motion and cooking games from the Minigame Bay checkpoint with validation on, and the full
+Free Play list before claiming coverage again. Count only games that reached their results,
+score panel or a normally drawing time limit, and keep the five locked indices (73–77 on the
+test save) separate. Switch motion games to one Joy-Con with F9 first. Advance finished
+games with B: A pressed as the results menu appears starts a random minigame.
+
 For checkpoint staging, use both newer Jamboree and legacy Recomp snapshots. Verify that
 the staged save hashes match their checkpoint, a relative dump setting is resolved from
 the snapshot, and a corrupt checkpoint fails before staging. Use an explicit checkpoint
