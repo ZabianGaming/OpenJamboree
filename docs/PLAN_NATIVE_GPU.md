@@ -97,7 +97,7 @@ signs off after testing the packaged build. Compatibility claims name the hardwa
 
 ### 6.1 Progress scorecard
 
-**Current estimate: about 55% (53/100).** The weights are a rough planning judgment.
+**Current estimate: about 60% (62/100).** The weights are a rough planning judgment.
 Each checked item earns its listed points once verified. Add the points for the overall percentage and round to
 the nearest 5 percentage points when reporting it. Investigation can move a milestone forward while its score
 stays flat. Reopen a check if a later result invalidates it. Keep a record of any agreed changes to scope or
@@ -107,23 +107,23 @@ weights so the estimate remains comparable over time.
 | --- | ---: | ---: |
 | Core renderer and playtest setup | 15 | 15 |
 | Gameplay and visual quality | 14 | 25 |
-| Loading and performance | 7 | 25 |
-| Hardware compatibility | 3 | 15 |
+| Loading and performance | 13 | 25 |
+| Hardware compatibility | 6 | 15 |
 | Packaging and release | 14 | 20 |
-| **Total** | **53** | **100** |
+| **Total** | **62** | **100** |
 
 Galleria's first turn, a complete 10-turn Raceway party with two save restores, and
-Lumber Tumble results are verified on the current build. The seven-board visual check
-and clean validation suite remain open.
+Lumber Tumble results are verified on the current build. A six-route NVIDIA validation suite
+logged zero errors with shaders prepared only by setup. The seven-board visual check remains open.
 
 Evidence within open milestones is recorded separately from the weighted score.
 
 | Open milestone | Verified so far | Still required |
 | --- | --- | --- |
 | Seven-board visual sweep | The board matrix records Galleria and Raceway evidence plus paired Mega Wiggler and Goomba Lagoon routes | Cover the remaining boards and confirm first-visit scenery and board-specific effects |
-| First-run setup | Preview Play now prepares shared shaders and the five verified route profiles from local archives. Earlier prepared runs drew the Raceway, Goomba Lagoon and Wiggler picker backdrops. Galleria reached its first-turn prompt and Lumber Tumble reached Free Play results with fewer entry misses. Packaged first Play from an empty cache now reaches the game in 123.7 s instead of 330.5 s, and 57.7 s after a cache reset, with byte-identical shaders | Repeat clean setup and cache reset across supported routes and hardware and address Galleria's first large hitch |
+| First-run setup | Milestone verified on RTX 4060 Ti. First Play prepares the route profiles, every character and board object, and reaches the game in about 2.5 to 3 minutes. Board and minigame shaders follow in the background during play. A cache reset reaches the game in about 32 s | Repeat on the release hardware. Consider reusing the 37 runtime-built shaders after first launch and address Galleria's first large hitch |
 | First-visit pipeline preparation | Optional local setup compiles recorded pipelines before play. At Raceway, supplying the history cut the longest entry pause from 4.13 seconds to about a second. The compiled cache reduced work during launch | Confirm which routes benefit from the compiled cache beyond a history alone. Close the remaining texture pauses, cover missing shaders and verify on other GPUs |
-| NVIDIA validation | No errors logged in Galleria entry, Raceway turn five, and Lumber Tumble through results on RTX 4060 Ti | Extend the suite to other representative routes, close reproducible errors, and verify normal play |
+| NVIDIA validation | Milestone verified. Six representative routes logged zero errors on the current build | Rerun the suite after renderer changes and on other vendors |
 
 #### Core renderer and playtest setup
 
@@ -152,8 +152,11 @@ Evidence within open milestones is recorded separately from the weighted score.
 - [x] **4** Show that prewarmed shaders, textures and pipelines reduce first-entry gaps on the tested route.
 - [ ] **4** Trace the two remaining Raceway pauses and verify improvements in repeatable, diagnostics-off tests
   without regressions in board visuals or saves. Retest another board and Minigame Bay.
-- [ ] **6** Prepare shader data from the player's own install during setup. Verify first-run and cache-reset
+- [x] **6** Prepare shader data from the player's own install during setup. Verify first-run and cache-reset
   routes draw correctly without a hand-seeded cache or missing scenes during shader translation.
+  Packaged first Play prepared 5,823 shaders from the local archives, then a background step prepared
+  14,724 board and minigame shaders during play. Six routes drew correctly from that output, and only 37
+  shaders the game builds at runtime were translated live, mostly at boot and the title screen.
 - [ ] **8** Compare Vulkan and OpenGL on matched routes and settings after startup. Measure sustained frame
   rate, slow frames, longest loading gaps and memory across a longer session. Publish cold and warm results
   for a board, an active minigame and Party Plaza on the release test hardware.
@@ -166,8 +169,11 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
 #### Hardware compatibility
 
 - [x] **3** Run the integrated Vulkan build on the RTX 4060 Ti.
-- [ ] **3** Run the representative suite on NVIDIA with Vulkan validation enabled. Resolve reproducible
+- [x] **3** Run the representative suite on NVIDIA with Vulkan validation enabled. Resolve reproducible
   validation errors in supported routes and verify ordinary play with validation off.
+  Wiggler, Galleria and Goomba through their pickers, Raceway turn five, Lumber Tumble through results
+  and on-foot Party Plaza logged zero errors and the ten known unused-output warnings on RTX 4060 Ti.
+  The packaged Wiggler route played normally with validation off.
 - [ ] **6** Run the same packaged build on the Radeon 780M Legion Go and a discrete Radeon. Check stability,
   first loads and a longer session, prioritizing a card affected by the previous OpenGL crashes.
 - [ ] **3** Test a representative Vulkan-capable Intel GPU or explicitly document its support status and
@@ -284,6 +290,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-16 | ~55% (53/100) | Windows development setup built 707 local pipelines into a 34 MiB cache in about 11 seconds. Prepared runs reduced first-menu and first-entry pauses on RTX 4060 Ti. Raceway's remaining large pause was in texture preparation. Prior setup logs put 326 seconds of the five-and-a-half-minute first Play in shader translation batches. | Repeat the history and compiled-cache comparisons, reduce texture stalls and shader setup time, and extend validation beyond NVIDIA. |
 | 2026-12-23 | ~55% (53/100) | Timed each shader preparation step. The work ran one process at a time, so setup now runs up to four batches in worker processes. On the RTX 4060 Ti test desktop, the 4,581 preview shaders took 112.8 s with four jobs instead of 354.6 s, and the launcher path took 128 s instead of the earlier 330 s. All published shaders matched the sequential and replay-tested output byte for byte. Cancellation leaves no workers. | Measure packaged Play-to-window on the Legion Go and other release hardware. Profile Raceway's remaining texture pause and extend validation beyond NVIDIA. |
 | 2026-12-23 | ~55% (53/100) | The packaged 1.0.7-preview.22 build reached the game 123.7 s after first Play from an empty cache, compared with 330.5 s before. It drew the Wiggler picker backdrop and reached the game in 0.5 s on repeat Play. After a published-cache reset it reached the game in 57.7 s instead of 173.3 s. Reusing the cached integer-input analysis cut standalone reset preparation from 55.8 s to 32.1 s with identical output. | Repeat packaged first Play on the Legion Go and other release hardware. Profile Raceway's remaining texture pause and extend validation beyond NVIDIA. |
+| 2026-12-23 | ~60% (62/100) | Closed the NVIDIA validation suite and setup shader preparation. Six routes, from three boards with their pickers to Lumber Tumble results and Party Plaza, logged zero validation errors. Setup now prepares every character and board object before first Play, then all boards and minigames in the background. With only setup-made shaders, live translations fell to the 37 runtime-built shaders and skipped draws fell about 80%. First Play took 152 s on a quiet system and 189 s under other desktop load. | Owner playtest on this PC, the seven-board sweep (three locked boards), Free Play coverage and the Raceway texture pause. |
 
 ## 7. Setting up (Windows)
 

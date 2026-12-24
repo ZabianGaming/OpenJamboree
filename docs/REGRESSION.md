@@ -336,6 +336,11 @@ When shader translation or batching changes, prepare the Windows preview archive
 scratch caches with `nxs_archive.py --jobs 1` and `--jobs 4`. The published `vk` folders must be
 byte-identical. Record the wall times from each run's final line.
 Run `deps/python/python.exe tools/nxshader/test_nxs_cache.py` for the cached integer-input analysis.
+
+After renderer or setup changes, run the six-route NVIDIA validation suite with shaders produced only by
+packaged setup: Wiggler, Galleria and Goomba to their minigame pickers, Raceway turn five, Lumber Tumble
+through results, and on-foot Party Plaza. Each must reach its landmarks with zero validation errors.
+Count live shader misses per route; only shaders the game builds at runtime should remain.
 For a cache-reset check, move the published `vk` folder aside and rerun with the intermediate cache in place.
 
 ```sh

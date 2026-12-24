@@ -1,5 +1,8 @@
 OpenJamboree (unreleased)
 
+- First Vulkan Play also prepares every character and board object, and the remaining boards and minigames are prepared in the background while you play.
+- Vulkan validation logs no longer count a stale layer file from another program as a renderer error.
+- The branch playtest build now rebuilds the Vulkan layer, so renderer changes reach the test install.
 - Rebuilding Vulkan shaders after a cache reset reuses earlier analysis and finishes in about half the time.
 - First Vulkan Play prepares shaders about three times faster by translating up to four batches at once.
 - Windows Vulkan development setup can combine local pipeline histories and compile a GPU-specific cache before launching the game.

@@ -51,6 +51,7 @@ public static class Program
             var psi = new System.Diagnostics.ProcessStartInfo(Paths.GameExe) { WorkingDirectory = Paths.GameDir, UseShellExecute = false };
             foreach (var a in args.Skip(1)) psi.ArgumentList.Add(a);   // the player's launch options (--key=value overrides)
             var game = System.Diagnostics.Process.Start(psi);
+            Prepare.StartBackgroundShaders(args.Skip(1));
             // the Recomp Launcher times the session, backs saves up and reads the exit code when the program it
             // started ends, so stay until the game closes
             if (Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1" && game != null) { game.WaitForExit(); return game.ExitCode; }

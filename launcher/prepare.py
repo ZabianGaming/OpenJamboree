@@ -32,8 +32,13 @@ KNOWN_BUILD_ID = {
 SUPPORTED = '1.1.0'
 VULKAN_SHARED_SHADER_ARCHIVES = (
     'bq.nx.bea', 'flow~op.nx.bea', 'menu~menu00.nx.bea', 'menu~menu01.nx.bea',
-    'libbex~libbexgfx~libexgfx_resident.nx.bea',
+    'libbex~libbexgfx~libexgfx_resident.nx.bea', 'menu~menu_common.nx.bea', 'object~obj03_coin.nx.bea',
 )
+# before first Play, also every character model (not the chara~pcMot_* motion sets: parties and minigames pick CPU
+# characters at random) and board object
+MODEL_ARCHIVE = re.compile(r'(?:chara~(?:pc|npc)[0-9]+|object~obj[0-9]+_[A-Za-z0-9_]+)\.nx\.bea')
+# while the game runs, at low priority: every board and minigame scene, for Free Play and the boards not yet visited
+BACKGROUND_ARCHIVE = re.compile(r'(?:bd~(?:qt)?bd[0-9]+|mg~mg[A-Za-z0-9]+|mgm~mgm[A-Za-z0-9]+)\.nx\.bea')
 VULKAN_SHADER_PROFILES = {
     'lumber-tumble': VULKAN_SHARED_SHADER_ARCHIVES + (
         'mgm~mgm00.nx.bea', 'mgm~mgmet.nx.bea', 'mgm~mgm01.nx.bea', 'mg~mg0101.nx.bea',
@@ -68,6 +73,7 @@ VULKAN_PREVIEW_ARCHIVES = tuple(dict.fromkeys(
     archive for profile in VULKAN_SHADER_PROFILES.values() for archive in profile
 ))
 VULKAN_PREVIEW_RECEIPT = os.path.join(GAME + '_nvn', 'cache', 'vk', 'preview-setup.txt')
+VULKAN_BACKGROUND_RECEIPT = os.path.join(GAME + '_nvn', 'cache', 'vk', 'background-setup.txt')
 
 
 def known_code(sha, build_id):
@@ -111,11 +117,11 @@ def log_line(line):
         except OSError: pass
 
 
-def open_setup_log(data, a):
+def open_setup_log(data, a, name='setup'):
     global _setup_log
     try:
         os.makedirs(data, exist_ok=True)
-        p, q = os.path.join(data, 'setup.log'), os.path.join(data, 'setup.prev.log')
+        p, q = os.path.join(data, name + '.log'), os.path.join(data, name + '.prev.log')
         if os.path.isfile(p): os.replace(p, q)
         _setup_log = open(p, 'w', encoding='utf-8')
     except OSError: return
@@ -356,7 +362,7 @@ def shader_jobs(cpus=None):
     return max(1, min(4, (cpus or 1) // 2))
 
 
-def prepare_vulkan_shaders(root, games, archives, scale):
+def prepare_vulkan_shaders(root, games, archives, scale, jobs=None):
     script = os.path.join(HERE, 'tools', 'nxshader', 'nxs_archive.py')
     if not os.path.isfile(script):
         fail('Preparing Vulkan shaders requires the Vulkan preview tools.')
@@ -364,44 +370,130 @@ def prepare_vulkan_shaders(root, games, archives, scale):
             '--cache', os.path.join(games, GAME + '_nvn', 'cache')]
     for archive in archives:
         args.extend(('--archive', archive))
-    args.extend(('--jobs', str(shader_jobs())))
+    args.extend(('--jobs', str(jobs or shader_jobs())))
     run(args, 'Preparing Vulkan shaders', scale=scale)
 
 
-def prepare_vulkan_preview(data, games, build, *, finish=1.0):
-    root = build.get('source', {}).get('folder') or os.path.join(data, 'dump')
-    if not os.path.isfile(os.path.join(root, 'exefs', 'main')) or not os.path.isdir(os.path.join(root, 'romfs')):
-        fail('Game files are missing. Set up the game again from your copy.')
-    receipt = os.path.join(games, VULKAN_PREVIEW_RECEIPT)
-    vk = os.path.dirname(receipt)
-    chain_file = os.path.join(vk, 'CHAIN')
-    version = release()
+def romfs_archives(romfs, pattern):
+    """the archives in the player's RomFS whose names match pattern, sorted"""
     try:
-        with open(chain_file, encoding='utf-8') as stream:
-            chain = stream.read().strip()
-        with open(receipt, encoding='utf-8') as stream:
-            if chain and stream.read().splitlines() == [version, chain]:
-                progress(finish, 'Vulkan shaders already prepared')
-                return
-    except (OSError, ValueError):
-        pass
+        names = os.listdir(os.path.join(romfs, 'Archive'))
+    except OSError:
+        return ()
+    return tuple(sorted(n for n in names if pattern.fullmatch(n)))
 
-    progress(0, 'Preparing Vulkan shaders for first play')
-    prepare_vulkan_shaders(root, games, VULKAN_PREVIEW_ARCHIVES, (0.01, finish - 0.01))
-    with open(chain_file, encoding='utf-8') as stream:
-        chain = stream.read().strip()
-    if not chain:
-        fail('The Vulkan shader cache could not be verified.')
+
+def preview_archives(root):
+    return tuple(dict.fromkeys(VULKAN_PREVIEW_ARCHIVES + romfs_archives(os.path.join(root, 'romfs'), MODEL_ARCHIVE)))
+
+
+def archive_selection(archives):
+    return hashlib.sha256('\n'.join(archives).encode()).hexdigest()[:16]
+
+
+def receipt_matches(path, lines):
+    try:
+        with open(path, encoding='utf-8') as stream:
+            return stream.read().splitlines() == lines
+    except (OSError, ValueError):
+        return False
+
+
+def write_receipt(path, lines):
     temp = None
     try:
-        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=vk, delete=False) as stream:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=os.path.dirname(path), delete=False) as stream:
             temp = stream.name
-            stream.write(f'{version}\n{chain}\n')
-        os.replace(temp, receipt)
+            stream.write(''.join(line + '\n' for line in lines))
+        os.replace(temp, path)
     finally:
         if temp and os.path.exists(temp):
             os.unlink(temp)
+
+
+def current_chain(vk):
+    try:
+        with open(os.path.join(vk, 'CHAIN'), encoding='utf-8') as stream:
+            return stream.read().strip()
+    except (OSError, ValueError):
+        return ''
+
+
+def game_source(data, build):
+    root = build.get('source', {}).get('folder') or os.path.join(data, 'dump')
+    if not os.path.isfile(os.path.join(root, 'exefs', 'main')) or not os.path.isdir(os.path.join(root, 'romfs')):
+        fail('Game files are missing. Set up the game again from your copy.')
+    return root
+
+
+def prepare_vulkan_preview(data, games, build, *, finish=1.0):
+    root = game_source(data, build)
+    receipt = os.path.join(games, VULKAN_PREVIEW_RECEIPT)
+    vk = os.path.dirname(receipt)
+    version = release()
+    archives = preview_archives(root)
+    selection = archive_selection(archives)   # a changed archive set prepares the additions
+    chain = current_chain(vk)
+    if chain and receipt_matches(receipt, [version, chain, selection]):
+        progress(finish, 'Vulkan shaders already prepared')
+        return
+
+    progress(0, 'Preparing Vulkan shaders for first play')
+    prepare_vulkan_shaders(root, games, archives, (0.01, finish - 0.01))
+    chain = current_chain(vk)
+    if not chain:
+        fail('The Vulkan shader cache could not be verified.')
+    write_receipt(receipt, [version, chain, selection])
     progress(finish, 'Vulkan shaders ready')
+
+
+def hold_lock(path):
+    """an exclusive lock on path for this process's lifetime, or None when another process holds it"""
+    stream = open(path, 'a+b')
+    try:
+        if WIN:
+            import msvcrt
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        stream.close()
+        return None
+    return stream
+
+
+def prepare_vulkan_background(data, games, build):
+    """Board and minigame shaders while the game runs: below-normal priority, half the first-Play jobs, resumable.
+    Runs only after first-Play preparation finished for this release, and once at a time."""
+    root = game_source(data, build)
+    vk = os.path.dirname(os.path.join(games, VULKAN_PREVIEW_RECEIPT))
+    version = release()
+    chain = current_chain(vk)
+    first = os.path.join(games, VULKAN_PREVIEW_RECEIPT)
+    if not chain or not receipt_matches(first, [version, chain, archive_selection(preview_archives(root))]):
+        say('Background Vulkan preparation waits for the first-Play shaders.')
+        return 0
+    lock = hold_lock(os.path.join(vk, 'background.lock'))
+    if not lock:
+        say('Background Vulkan preparation is already running.')
+        return 0
+    with lock:
+        done = set(preview_archives(root))
+        archives = tuple(n for n in romfs_archives(os.path.join(root, 'romfs'), BACKGROUND_ARCHIVE) if n not in done)
+        receipt = os.path.join(games, VULKAN_BACKGROUND_RECEIPT)
+        lines = [version, chain, archive_selection(archives)]
+        if not archives or receipt_matches(receipt, lines):
+            say('Board and minigame shaders already prepared.')
+            return 0
+        say(f'Preparing shaders for {len(archives)} board and minigame archives in the background.')
+        prepare_vulkan_shaders(root, games, archives, None, jobs=max(1, shader_jobs() // 2))
+        if current_chain(vk) != chain:
+            fail('The Vulkan shader cache changed during background preparation.')
+        write_receipt(receipt, lines)
+        say('Board and minigame shaders ready.')
+    return 0
 
 
 def finish_pipeline_setup(games, seed, compile_cache):
@@ -444,6 +536,8 @@ def main():
     ap.add_argument('--data', default=os.environ.get('RECOMPLAUNCHER_DATA') or os.path.join(HERE, 'recompdata'))
     ap.add_argument('--prepare-vulkan-preview', action='store_true',
                     help='prepare the Vulkan preview shaders for an already built game')
+    ap.add_argument('--prepare-vulkan-background', action='store_true',
+                    help='prepare the remaining board and minigame shaders at low priority (the start screen runs this during play)')
     ap.add_argument('--prewarm-vulkan', metavar='ARCHIVE', action='append',
                     help='prepare Vulkan shaders from this local RomFS archive (repeat for more archives)')
     ap.add_argument('--prewarm-vulkan-profile', choices=VULKAN_SHADER_PROFILES,
@@ -459,11 +553,11 @@ def main():
         ap.error('--compile-vulkan-pipelines requires the Windows Vulkan preview runtime')
     profile_archives = VULKAN_SHADER_PROFILES.get(a.prewarm_vulkan_profile, ())
     vulkan_archives = tuple(dict.fromkeys(profile_archives + tuple(a.prewarm_vulkan or ())))
-    if not a.prepare_vulkan_preview:
+    if not a.prepare_vulkan_preview and not a.prepare_vulkan_background:
         check_launcher(a.data, False)
 
     data = os.path.abspath(a.data)
-    open_setup_log(data, a)
+    open_setup_log(data, a, 'vulkan-background' if a.prepare_vulkan_background else 'setup')
     dump = os.path.join(data, 'dump')
     games = os.path.join(data, 'game')
     marker = os.path.join(games, 'openjamboree_build.json')
@@ -474,6 +568,10 @@ def main():
     if os.path.isfile(marker):
         try: old = json.load(open(marker, encoding='utf-8'))
         except ValueError: old = {}
+    if a.prepare_vulkan_background:
+        if not old or not os.path.isfile(exe) or not os.path.isfile(module):
+            fail('Set up the game before preparing Vulkan shaders.')
+        raise SystemExit(prepare_vulkan_background(data, games, old))
     if a.prepare_vulkan_preview:
         if not old or not os.path.isfile(exe) or not os.path.isfile(module):
             fail('Set up the game before preparing Vulkan shaders.')
@@ -577,8 +675,9 @@ def main():
                      'Updated the game runtime', a.prewarm_vulkan_pipelines, a.compile_vulkan_pipelines)
         return
     check_launcher(a.data, True)
-    try: os.remove(os.path.join(games, VULKAN_PREVIEW_RECEIPT))
-    except FileNotFoundError: pass
+    for receipt in (VULKAN_PREVIEW_RECEIPT, VULKAN_BACKGROUND_RECEIPT):
+        try: os.remove(os.path.join(games, receipt))
+        except FileNotFoundError: pass
     if os.path.isfile(marker): os.remove(marker)   # a build cut short must never look finished
 
     # 1) compiler (once) and, on Windows, SDL3 for PlayStation/Switch pads

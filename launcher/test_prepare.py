@@ -1,5 +1,6 @@
 import contextlib
 import io
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,7 +39,11 @@ class VulkanPreviewSetupTests(unittest.TestCase):
         self.source = self.data / 'external-copy'
         (self.source / 'exefs').mkdir(parents=True)
         (self.source / 'exefs' / 'main').touch()
-        (self.source / 'romfs').mkdir()
+        archive = self.source / 'romfs' / 'Archive'
+        archive.mkdir(parents=True)
+        for name in ('chara~pc01.nx.bea', 'chara~npc116.nx.bea', 'chara~pcMot_bd.nx.bea', 'bd~bd02.nx.bea',
+                     'bd~bd05.nx.bea', 'object~obj19_goldblock.nx.bea', 'mg~mg1004.nx.bea', 'mgm~mgm02.nx.bea'):
+            (archive / name).touch()
         self.build = {'source': {'folder': str(self.source)}}
         self.version = '1.0.7-preview.21'
 
@@ -55,13 +60,25 @@ class VulkanPreviewSetupTests(unittest.TestCase):
         self.assertEqual(len(archives), len(set(archives)))
         for profile in prepare.VULKAN_SHADER_PROFILES.values():
             self.assertTrue(set(profile).issubset(archives))
+        self.assertIn('chara~pc01.nx.bea', archives)
+        self.assertIn('object~obj19_goldblock.nx.bea', archives)
+        self.assertNotIn('chara~pcMot_bd.nx.bea', archives)
+        self.assertNotIn('bd~bd02.nx.bea', archives)
+        self.archives = archives
         self.vk.mkdir(parents=True, exist_ok=True)
         (self.vk / 'CHAIN').write_text('current-chain\n', encoding='utf-8')
 
     def test_reuses_prepared_cache_until_version_or_chain_changes(self):
         self.prepare(self.build_shaders).assert_called_once()
-        self.assertEqual(self.receipt.read_text().splitlines(), [self.version, 'current-chain'])
+        receipt = self.receipt.read_text().splitlines()
+        self.assertEqual(receipt[:2], [self.version, 'current-chain'])
+        self.assertRegex(receipt[2], r'^[0-9a-f]{16}$')
         self.prepare(self.build_shaders).assert_not_called()
+        (self.source / 'romfs' / 'Archive' / 'chara~npc200.nx.bea').touch()
+        self.prepare(self.build_shaders).assert_called_once()
+        self.assertIn('chara~npc200.nx.bea', self.archives)
+        self.receipt.write_text(f'{self.version}\ncurrent-chain\n', encoding='utf-8')
+        self.prepare(self.build_shaders).assert_called_once()
         updated = '1.0.7-preview.22'
         self.prepare(self.build_shaders, version=updated).assert_called_once()
         (self.vk / 'CHAIN').write_text('different-chain\n', encoding='utf-8')
@@ -79,8 +96,50 @@ class VulkanPreviewSetupTests(unittest.TestCase):
         self.assertFalse(self.receipt.exists())
         self.prepare(self.build_shaders).assert_called_once()
 
+    def test_archive_sets_from_the_player_romfs(self):
+        romfs = str(self.source / 'romfs')
+        self.assertEqual(prepare.romfs_archives(romfs, prepare.MODEL_ARCHIVE),
+                         ('chara~npc116.nx.bea', 'chara~pc01.nx.bea', 'object~obj19_goldblock.nx.bea'))
+        self.assertEqual(prepare.romfs_archives(romfs, prepare.BACKGROUND_ARCHIVE),
+                         ('bd~bd02.nx.bea', 'bd~bd05.nx.bea', 'mgm~mgm02.nx.bea', 'mg~mg1004.nx.bea'))
+        self.assertEqual(prepare.romfs_archives(str(self.data / 'missing'), prepare.MODEL_ARCHIVE), ())
+
+    def background(self, action):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with patch.object(prepare, 'release', return_value=self.version):
+                with patch.object(prepare, 'prepare_vulkan_shaders', side_effect=action) as shaders:
+                    self.assertEqual(prepare.prepare_vulkan_background(str(self.data), str(self.game), self.build), 0)
+        return shaders, out.getvalue()
+
+    def test_background_waits_for_first_play_shaders(self):
+        shaders, out = self.background(None)
+        shaders.assert_not_called()
+        self.assertIn('waits for the first-Play shaders', out)
+
+    def test_background_prepares_what_first_play_left_once(self):
+        self.prepare(self.build_shaders)
+        calls = []
+        shaders, _ = self.background(lambda root, games, archives, scale, jobs: calls.append((archives, scale, jobs)))
+        shaders.assert_called_once()
+        archives, scale, jobs = calls[0]
+        self.assertEqual(archives, ('bd~bd02.nx.bea', 'mgm~mgm02.nx.bea', 'mg~mg1004.nx.bea'))   # bd05 came with first Play
+        self.assertIsNone(scale)
+        self.assertEqual(jobs, max(1, prepare.shader_jobs() // 2))
+        self.assertTrue((self.vk / 'background-setup.txt').is_file())
+        shaders, out = self.background(None)
+        shaders.assert_not_called()
+        self.assertIn('already prepared', out)
+
+    def test_background_runs_once_at_a_time(self):
+        self.prepare(self.build_shaders)
+        held = prepare.hold_lock(str(self.vk / 'background.lock'))
+        self.addCleanup(held.close)
+        shaders, out = self.background(None)
+        shaders.assert_not_called()
+        self.assertIn('already running', out)
+
     def test_missing_game_copy_fails_without_translating(self):
-        (self.source / 'romfs').rmdir()
+        shutil.rmtree(self.source / 'romfs')
         with patch.object(prepare, 'prepare_vulkan_shaders') as shaders:
             with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):
                 prepare.prepare_vulkan_preview(str(self.data), str(self.game), self.build)

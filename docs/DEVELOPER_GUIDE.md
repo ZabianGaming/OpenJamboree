@@ -62,6 +62,8 @@ For a local Windows playtest, run `tools/dev/playtest-build.ps1` from the source
 In a feature checkout, the scripts select `recompdata/branches/<branch>/` in the shared repository, with slashes
 in the branch name written as hyphens. The `main` checkout selects `recompdata/game/`, which the start screen plays.
 Prepare the branch's game folder first with its own runtime, compatible code DLL, config and working saves.
+When the checkout builds the Vulkan layer (`build/nvn/libnvn.a` exists), the script refreshes it with
+`tools/build_nvn.py` before linking, so `runtime/nvn` edits reach the install.
 
 A successful build updates a closed install and saves the previous runtime in its `.playtest`
 folder. Run `tools/dev/playtest-build.ps1 -ApplyPending` to apply a staged build without recompiling.
@@ -121,7 +123,11 @@ deps/python/python.exe launcher/prepare.py --data <development-install> --prewar
 ```
 
 Add individual archives with `--prewarm-vulkan` if needed. Setup processes each
-archive once and prepares shaders from the local game. Setup runs up to four translation batches at once,
+archive once and prepares shaders from the local game. Preview first Play adds every character model
+(`chara~pc*`, `chara~npc*`) and board object found in the local RomFS. After the game opens, the launcher runs
+`launcher/prepare.py --prepare-vulkan-background`, which prepares the remaining board and minigame archives
+with half the jobs, logs to `recompdata/vulkan-background.log` and writes `background-setup.txt` beside the
+first-Play receipt. Setup runs up to four translation batches at once,
 using half the logical processors. To time it directly, run
 `deps/python/python.exe -I tools/nxshader/nxs_archive.py --romfs <romfs-folder> --cache <scratch-cache> --jobs N --archive <name>`
 with a fresh cache folder. The last line reports wall time and the summed time of each step. `--jobs 1` keeps
@@ -228,7 +234,9 @@ the opt-in step. Omit the history option to reuse the installed seed. Keep histo
 binaries local.
 
 For a validation run, enable the Vulkan validation layer and give the completed replay to
-the log checker. Use ordered RomFS landmarks to confirm the route reached its intended scene.
+the log checker. Vulkan loader messages, such as a missing layer manifest left by another program, are logged
+as `[vk] loader:` and are not counted as validation errors. In Git Bash, set `MSYS_NO_PATHCONV=1` so
+`--landmark /Archive/...` is passed unchanged. Use ordered RomFS landmarks to confirm the route reached its intended scene.
 
 ```powershell
 deps/python/python.exe tools/dev/check-vk-validation.py --landmark /Archive/mgm~mgm00.nx.bea --landmark /Archive/mgm~mgm01.nx.bea <replay-folder>
