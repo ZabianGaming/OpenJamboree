@@ -6,6 +6,8 @@ OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4
 - Lost and Pound: with an Xbox controller, each button now picks the pad in its own position (top button, top pad).
 - Two-Axis Taxi: with an Xbox controller, you steer with the button in that direction (Y up, A down, X left, B right),
   and the controls list shows it.
+- Linux: the game no longer hangs at the loading screen (thanks to EscobozaEstrada). There is no Linux video decoder
+  in the project yet, so the intro movie plays with a black picture there.
 
 OpenJamboree 1.0.7 (2026-12-07) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 

@@ -5,11 +5,12 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-24. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-25. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
 | Boot, loading screen | works |
+| Linux boot | **fixed** (bug 41): the 64 KB stack of the audio clock thread was too small for Linux glibc, so the audio renderer never started and the game hung at frames=0. It now boots and draws. The intro movie is black unless a Linux OpenH264 library is added (`runtime/oh264/lin/`, not in the repo yet) |
 | White screen freeze after the loading screen | **fixed** (bug 1) |
 | Intro movie (bq_op.mp4, H.264 via NVDEC → OpenH264) | 60 FPS source, ~3 min 16 s, unskippable on first boot (same as console). See bug 24 for measured playback. |
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
@@ -882,6 +883,31 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   X left and B right; Switch layout X, B, Y, A as stock. The controls list matched and switched while on screen. The
   computer's cars drove normally. The front seat was also driven in the real match, not to the finish.
 
+### Bug 41: the game hung at the loading screen on Linux (frames=0) (fixed)
+
+- Evidence (2026-12-21, Linux, i7-7700HQ): `Jamboree.log` ended at "warning: 6 s without a new image (frames=0, GPU
+  submits=1)" and stayed there. `threads.txt`: `main` waited on a stack LightEvent; thread 89 spun in
+  `nn::audio::GetMemoryPoolState` + `svcSleepThread(5ms)` (lr=0x85cda0c) while loading `/Archive/_ResidentAudio.nx.bea`;
+  the audio renderer thread timed out every 100 ms on `g_aud_ev` (0xea01) and never called
+  `RequestUpdateAudioRenderer`.
+- Cause: `svc_core.c:1174` starts the 5 ms `audio_clock` timer with `plat_thread(audio_clock, NULL, 64*1024)`. On
+  Windows `CreateThread` succeeds with 64 KB. On Linux glibc `pthread_attr_setstacksize` counts the static TLS
+  (the binary, libGLX_nvidia, Jamboree_code.so) and the guard page inside the requested size, so `pthread_create`
+  failed with EINVAL, and the failure was ignored. `audio_clock` never ran, `g_aud_ev` (the audren renderer's 5 ms
+  software heartbeat) was never signalled, the renderer never advanced the audio memory pool, `AcquireMemoryPool`
+  spun forever and `main` waited on it. Not related to speakers: SDL2 initialised fine and a missing output device
+  only drops PCM buffers (bug 20).
+- Fix: `plat_thread` raises any stack below 1 MB to 1 MB (a no-op on Windows, where CreateThread already rounded
+  up) and frees the argument when `pthread_create` fails. `nvn_glue.c` gets `#define _GNU_SOURCE`, required to
+  compile it against Linux glibc.
+- Checks: 30 s background run on the same machine after the fix: frames=972, "video: 840 NVDEC jobs so far, 839
+  pictures decoded", ADPCM voices playing, 35.7 FPS, 0 warnings/FATAL/svcBreak. The 45 s run that found the cause
+  (same fix, clean tree): 0 warnings, 59 FPS at boot, 1079 pictures decoded. Those runs had a Linux OpenH264 library
+  that isn't in the repo; without one the log says "this build has no H.264 decoder" and the movie is black.
+- Review check (2026-12-25, Ubuntu 24.04 container, software OpenGL, same game code, 150 s each): `main` stayed at
+  frames=0, the fix reached frames=1105. The runtime's own thread-local data is 131 KB (0x20148), so a 64 KB stack
+  fails whatever the graphics driver; a small test program reproduced the failed `pthread_create`.
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
@@ -1132,9 +1158,11 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-25 | Linux boot, review of PR #65 (container, bug 41) | The game was built for Linux in an Ubuntu 24.04 container and run with software OpenGL for 150 s: `main` stayed at frames=0, the PR reached frames=1105 at about 7 FPS. The intro movie is black, as the repo has no Linux OpenH264 library. | fixed; movie picture open |
 | 2026-12-24 | Two-Axis Taxi with the Xbox layout (background, bug 42) | It steered with X/B and Y/A, which don't sit in those directions on an Xbox pad. It now steers by button position in both seats and the controls list shows those buttons; the Switch layout is stock. | fixed; real pads are M22 |
 | 2026-12-24 | Button icons in all minigames (background, bug 42) | After the Thwomp fix, every UI layout was searched for the same four-dot icon: Hot Cross Blocks, Luigi Rescue Operation, Jr.'s Jauntlet, Wario's Buzzer Beater, Peach's Day Off, Rocky Rope Race, mg1703, mg1408 and three board prompts use it. One hook now turns them all, live. Bug 22's texture rotation had left B and X wrong in the shared popup; it's gone. Lost and Pound's pads are picked by position. | fixed; real pads are M22 |
 | 2026-12-24 | Thwomp the Difference (issue #63, background) | Player report: with an Xbox pad and `pad_buttons=0` the dots under the pictures kept the Switch positions. Found the minigame turns one icon per picture from a table in `mg0116.nro`; the runtime now sets that table for the active layout (bug 42). Background replays from `minigame-bay` with `pad_buttons=0` and `=1`: the dots show the Xbox positions (top, left, right, bottom) and the stock Switch ones respectively, and X / Y picked the picture with the matching dot. | fixed; physical pad switch is M22 |
+| 2026-12-21 | Linux boot (background, bug 41) | First Linux runs on the contributor's machine (PR #65, i7-7700HQ): the game hung at the loading screen with frames=0 (bug 41: the 64 KB audio clock thread failed `pthread_create` on glibc). After the fix, a 30 s background run reached frames=972 with 839 NVDEC pictures decoded, ADPCM voices playing and 35.7 FPS, no warnings; the cause-finding 45 s run on the same fix had 0 warnings and 1079 pictures decoded. | fixed (bug 41) |
 | 2026-12-07 | Widescreen with 1.0.6 merged (owner, then background) | Branch build rebuilt after main 1.0.6 (local multiplayer) was merged in: the runtime only changed, so the code DLL was kept. Background boot to a board intro, no errors. Owner playtest of that build: everything working, widescreen and several controllers (M21). | works (M21) |
 | 2026-12-06 | Widescreen (background, owner) | Owner: after switching back to 16:9 the board looked squeezed (Mario thin); fixed as bug 39. Owner asked for the HUD to keep its shape before shipping; fixed as bug 40. Background: 16:9 to 21:9 to 32:9 and back on Mega Wiggler's Tree Party, 3D and HUD at the right shape 2 s after each switch, no crash. At 32:9 some scenes (the minigame preview) show black past the level's edge, as on the emulator mod. | fixed; edges at 32:9 open |
 | 2026-12-03 | Release 1.0.3 (background) | Built from a fresh clone of `main` at a300468 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 16 minutes, wrote `recompdata/setup.log`, and the marker says release `1.0.3`, game 1.1.0. The game booted into the intro movie in background mode, with the new log header (`build: OpenJamboree 1.0.3, game 1.1.0 (code 3d58c3215ca0e8e8)`) and no driver messages. GitHub's `digest` for the uploaded zip matched its local SHA-256 (4778272225b8...), and `OpenJamboree update` from that install reported "You have the latest version (1.0.3)". | works |
@@ -1254,6 +1282,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
    Local multiplayer (bug 36) is done on Windows; left out: motion (at rest) and single Joy-Con mode for players 2-8,
    and more than one player on Linux (X11).
    Run the F1 settings menu on Linux (X11) once, since it has only been compile-checked there.
+   Add a Linux OpenH264 library, with its source and build steps, so the movies have a picture there (bug 41).
 5. Full 10-turn parties through the results screen, and board-specific events on all seven boards.
 6. Bug 12's real cause (why the console keeps the snapshot copy), then drop the workaround.
 7. Board: a waiting player (Mario, on a space further down the path) looked see-through. Check whether that's the
