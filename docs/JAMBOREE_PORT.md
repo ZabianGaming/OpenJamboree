@@ -49,14 +49,15 @@ Last updated 2026-12-24. Keep this table current with every change (see `AGENTS.
 | Results star graph | **fixed** (bug 17) |
 | Minigame Bay sea | **fixed** (bug 18): no more black stripes |
 | Input | Windows reads Xbox and Switch Pro Controllers through SDL3, with XInput fallback. Local multiplayer is done: each controller is its own player (bug 36, owner-confirmed with real controllers, M20): the first is player 1 (with the keyboard), the next player 2, up to 8; `multi_controller=0` makes every controller player 1 again. A confirms Dice Block, X opens Look Around, and Y opens Board. `pad_buttons=1` forces Switch positions. F9 switches to one Joy-Con mode |
-| Button prompts | Windows OpenGL follows the active controller for the shared face-button glyphs and balloon destination icons (bugs 11 and 22) |
+| Button prompts | Windows OpenGL follows the active controller for the shared face-button glyphs and balloon destination icons (bugs 11 and 22), and for the button icons drawn as layout panes in minigames, popups and on the board; Lost and Pound and Two-Axis Taxi read the buttons by position (bug 42) |
 | Minigame select background | worked around (bug 12): the board shows behind the list instead of black; the real cause is open |
 | Esc | no longer quits on a tap: hold it 1.5 s (the title bar says so) |
 | Audio | audren mixer runs (DSP-ADPCM voices, BFSTM streams); a stalled output device no longer freezes the game (bug 20). Not checked by ear |
 | Background test evidence | Explicit milestone screenshots, bounded automatic captures, and cleanup for finished replays (bug 23) |
 | In-game settings (F1) | **F1** opens one settings menu, drawn by the renderer inside the game window on Windows and Linux. It reopens on the tab used last, and Q/E, Tab, L/R or a click switch tabs. Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit (30, 60, 90, 120 or unlimited) and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
+| Widescreen (F1, `aspect_ratio=`) | 16:10, 21:9, 32:9 or the window's shape, changed live from F1. The 3D view widens and the HUD keeps its shape, centred (bugs 39-40). Some scenes show their edge at 32:9. Owner-confirmed in play (M21) |
 | Local Windows playtest builds | `tools/dev/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
-| Owner checks | M1-M10, M12, M13, M15, M17 and M18 pending. The owner confirmed M11 on the updated runtime and M20 (several controllers) (section 7) |
+| Owner checks | M1-M10, M12, M13, M15, M17 and M18 pending. The owner confirmed M11 on the updated runtime, M20 (several controllers) and M21 (widescreen) (section 7) |
 
 Fastest path to a board with a save (keys): + skips the intro, Q+E at the title, A through the plaza, then in the
 balloon pick Mario Party; ~2.5 min from launch. With `tools/dev/run.ps1`: `-Keys` = `12:0x0D@500,22:0x51+0x45@500,
@@ -407,6 +408,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   upload so the bottom dot is filled in both states for Xbox. The Nintendo layout uses the stock texture
   positions. Keeping the guest shortcuts and glyph codes consistent lets the prompt positions update
   during a turn when switching controllers. `pad_buttons=1` forces Switch positions.
+- Since bug 42 the balloon icon is turned as a layout pane like the other button icons; the texture rotation on upload
+  described above is gone.
 - The Windows backend uses SDL3 gamepad types and recent button or deliberate stick activity to select
   the active pad. A board replay and native SDL3 startup are separate from a physical USB/Bluetooth test.
   If an input remapper exposes a Switch pad only as a virtual Xbox controller, the game sees the Xbox layout.
@@ -726,6 +729,32 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   header, `Jamboree.prev.log`, `setup.log`, the pre-filled report form, the video driver's own messages, the one-time
   untested graphics note and the opt-in crash dump.
 
+### Bug 39: after changing the picture shape, the 3D view stayed squeezed or stretched (fixed)
+
+- Evidence: owner screenshots on Mega Wiggler's Tree Party. After switching the new Aspect ratio setting back to
+  16:9 (console) in F1, Mario looked thin and more of the board showed at the sides, until the camera next changed
+  (the turn menu could stay like that for a long time). The same happened the other way after switching to 21:9.
+- Cause: the game reads the aspect ratio only when it sets a camera up. The perspective setter (0x884CDD4: camera,
+  fovy, aspect, near, far) bakes it into the camera's matrix, while the window stretch changed at once.
+- Fix: every camera move goes through 0x884CA80 (view x projection). A hook at its entry rebuilds a perspective
+  camera (kind +480 = 0) through the setter when its stored aspect (+472) came from the setting but isn't the
+  current one. The runtime marks the values it hands out by their two lowest bits (10, a change under 1e-7), so the
+  game's own ratios (render-to-texture cameras, for example) are left alone. Checked in background play: 16:9 to
+  32:9 and back on the board, Mario and the board at the right shape two seconds after each switch.
+
+### Bug 40: the HUD and menus were stretched with a wide aspect ratio (fixed)
+
+- Evidence: at 21:9 the HUD was about 1.3x too wide, at 32:9 2x. Fl4sh's emulator mod "Adjusted HUD" sets the
+  boot-time BaseWidth setting (0x852AA70, param flags byte changed from 3 to 20 so the settings file doesn't override
+  it); that works only from boot and the flags change crashed at boot here when given another value.
+- Cause: the HUD and menus are drawn by one orthographic camera of the same class (kind 3, +-960 x +-540), made
+  once at boot by 0x885B070 from BaseWidth/BaseHeight through 0x884D37C and never rebuilt.
+- Fix: a hook records that camera's address, and the runtime widens it to +-540 x aspect while the game runs
+  (projection +192, inverses +256 and +384, view x projection +320, rect +448, aspect +472), changing only values
+  equal to the current half-width or its inverse and only while the rect is still a symmetric 1080-high one. The
+  HUD keeps its shape, centred in the 16:9 area, and follows F1 on the next frame (log line `HUD camera: 1920 ->
+  2520 wide`). Widescreen HUD off in F1 (`wide_hud=0`) keeps it stretched.
+
 ### Bug 38: the balloon map runs at 43-50 FPS (investigated, not fixed; older than local multiplayer)
 - Symptom (owner, 2026-12-07, RTX 4060 Ti, i7-13700F): 60 FPS on the title, menus and Plaza, then 40-45 FPS from
   the Hot-Air Balloon map (Mario Party, minigames, Bowser, Koopathlon) on, at any resolution (100% gave 43-51 too).
@@ -811,6 +840,59 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   (issue #24). The RTX "won't run" reviews most likely were 1.0.0 copies; the keys prompt for folders came from the
   launcher's shared keys, replaced by per-game keys in 1.0.3 (#35). The RX 9070 XT review is the same crash as issue
   #32 (bug 34): AMD remains untested.
+
+### Bug 42: minigame button icons showed the Switch positions with an Xbox pad (fixed)
+- Symptom (issue #63, player with 8BitDo pads in X-input mode, `pad_buttons=0`): in Thwomp the Difference
+  (`mg0116.nro`) the four-dot prompt under each picture kept the Switch positions. The top dot was lit, the player
+  pressed the top Xbox button (Y), which sends Switch Y, and another picture was picked.
+- Cause: these icons aren't glyphs of the shared `bqfont_*_extension.ffnt` sheets (bug 11). They're layout panes: one
+  texture with the right dot lit, or an empty clover with a dot pane at its right, turned by the pane's rotation
+  (0 right, 90 top, 180 left, 270 bottom). All UI layouts of the dump were searched by texture content, by shape. Users:
+
+  | Where | Icon | How it's turned |
+  | --- | --- | --- |
+  | Thwomp the Difference (mg0116) | `x_clover` | by code, from a table |
+  | Hot Cross Blocks (mg0121) | `x_guide_00` | by code, constants |
+  | Luigi Rescue Operation (mg0905) | `pict_icon_0N` under `x_baloon_*` | fixed, right (A) |
+  | Jr.'s Jauntlet (mg0903) | `x_clover` and a dot pane | fixed, right (A) |
+  | Wario's Buzzer Beater (mg0913), Bullet Bill round | `x_clover` and a dot pane | by code, from a table |
+  | mg1703 | `clover_00` and a dot pane | fixed, right (A) |
+  | Shared popup `sys_icon_btn_00` (`bq::ComUiPopGuide::SetIcon`): Peach's Day Off (mg0909), Wario's Buzzer Beater, Rocky Rope Race (mg0504), mg1408, menu00, mf01, and the board's `bd00_guide_pop_00` | `x_icon_btn_top/under/right/left` | four panes, one shown |
+  | Balloon destination (`mn01_guide_clover_00`, bug 22) | `icon_btn_right` | fixed, right (A) |
+  | Board clap prompt (`bd00_guide_clap_00`), `sys_inserticon_00`, item window (`ca00_win_Item_window_03`) | clover and dot; `btn_icon_00` | fixed, right (A); top (X) |
+
+- Related defect found on the way: bug 22 rotated the balloon's texture on upload, found by its content hash. The
+  shared popup and mg0905 use byte-identical copies of that texture, so since bug 22 every popup was turned a quarter
+  too: A and Y came out right, B and X pointed at each other's button.
+- Fix (`runtime/kernel.c`, `jamboree_button_icon`): `nn::ui2d::Pane::Calculate` (main + 0x13FE290) and its override for
+  pictures (main + 0x1405120) are wrapped for the 1.1.0 main build ID. For the panes above, matched by name together
+  with size, parent or dot child so that nothing else in any layout matches, the matrix is worked out with the rotation
+  -90 - r (right <-> bottom, top <-> left) while the pad is mapped by label. The game's own value is put back, and the
+  icons are recalculated every frame, so a change of controller shows at once. This replaced a first fix that only
+  patched mg0116's table, and bug 22's texture rotation. `SWR_NO_ICON_SWAP=1` turns it off. Log: `prompts: button
+  icons in the layouts follow the pad layout`, then `prompts: button icon <pane> turned to the Xbox position`.
+- Lost and Pound (mg0303) has no lit dot to move: the four floor pads are laid out like the face buttons and stand for
+  them, so Xbox Y (top) hid the player on the left pad. The choice is now read by position there: the A/B and X/Y bits
+  of `InputModule::GetTrigger` (main + 0x192220) are swapped for the one call in `ComPlayerInput::UpdateInput`. With
+  Xbox and Switch pads mixed, it uses the layout of the pad pressed last, like the icons (bug 37).
+- Check (background, 2026-12-24, `minigame-bay` checkpoint, layout switched in the running game): balloon map, Thwomp the
+  Difference, Hot Cross Blocks and Peach's Day Off showed the Xbox positions, the stock Switch ones after the switch,
+  and back. Wario's Buzzer Beater (popup and Bullet Bill rounds), Luigi Rescue Operation, Jr.'s Jauntlet and Rocky
+  Rope Race were right with the Xbox layout. Presses matched the dots in Thwomp and Hot Cross Blocks. Lost and Pound:
+  Xbox Y hid on the top pad and A on the bottom one; Switch Y on the left one. 59 FPS average over the session; a board
+  replay (`raceway-turn-02`) loaded and ran normally.
+- Not seen in play: mg1703, mg1408, the clap prompt, the item window, menu00 and mf01 (same panes, same rule); real
+  controllers (owner check M22).
+- Two-Axis Taxi (mg0502) steers up/down with X/B and left/right with Y/A, which on an Xbox pad aren't in those
+  directions. Owner's decision (2026-12-24): steer by position there too, and change the prompts with it. The A/B and X/Y
+  bits are swapped in what `ComActorPad::GetTrigger` / `GetHold` (main + 0x1E74C / 0x1E54C) return to the four calls in
+  `Team::CheckInput`; pads driven by a computer player (byte 41 set) are left alone. The controls list is text with font
+  glyphs, so its two lines (`inst_mg0502_ctrl00` / `10`) get the glyphs of the buttons that now steer, where the text
+  component copies its message (main + 0x2495FC). A change of controller has the lines looked up again. Log: `prompts:
+  Two-Axis Taxi controls for the Xbox layout`.
+- Check of Two-Axis Taxi (background, 2026-12-24): Xbox layout, front seat Y up and A down (X and B do nothing), back seat
+  X left and B right; Switch layout X, B, Y, A as stock. The controls list matched and switched while on screen. The
+  computer's cars drove normally. The front seat was also driven in the real match, not to the finish.
 
 ### Bug 36: native renderer (renderer=vulkan) bring-up
 
@@ -1705,6 +1787,12 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 ## 3. Features added
 
+- Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
+  its 16:9 image, with wider cameras, and the window shows it stretched to 16:10, 21:9, 32:9 or the window's own
+  shape. The recompiler turns the game's 16:9 constants into reads of a live value (`nxloader.TUNE_SITES`, checked
+  against the original words of 1.1.0; sites from Fl4sh's 21:9 mod), cameras follow a change on the next frame
+  (bug 39) and the HUD camera is widened by the runtime (bug 40). Code and runtime must match: `RtAPI` gained
+  `tune`, so the code ABI is 2. A higher resolution scale keeps a wide picture sharp.
 - Vulkan first-Play setup also prepares the texture pack for every character, board and minigame archive.
   It runs beside the shader batches in one below-normal-priority helper and writes `astc_cache` beside the
   game, with a receipt so later Plays skip it. On the RTX 4060 Ti, first Play took 155.7 s with textures
@@ -1746,7 +1834,6 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   regular shader cache confirms the same file pair.
 - The shader archive coverage report uses a completed replay to suggest additional archives to prewarm
   and records which shader keys remain unmatched.
-
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
   - Log header (`main.c` `log_header`): `system:` Windows build (and Wine), CPU, threads and RAM; `build:` the
     OpenJamboree release, game version and code from `openjamboree_build.json`; `started by:` RecompLauncher and its
@@ -1886,6 +1973,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 | `SWR_GUEST_TIMING=1` | records CPU usage and time in NVN and guest syscalls between the same thread's presents (50 ms or longer) |
 | `SWR_GUEST_FOCUS=<RomFS path substring>` | traces main-thread waits after the first matching extracted RomFS read and samples the main thread on Windows |
 | `SWR_DRAW_SYNC=1` (with `SWR_NO_GLQ=1`) | `glFinish` after every draw, logs each draw and the slow ones |
+| `SWR_NO_TUNE_SITES=1` (when recompiling) | builds without the live settings in the code (widescreen off, the game's own constants) |
 | `SWR_TEST_UI_DUMP=1` | 1.5 s after the F1 settings menu opens, saves the whole window as drawn to `captures/settings_window.ppm` |
 | `SWR_TEST_FPS_DUMP=1` | with the FPS counter on, saves the window's top-left corner as drawn to `captures/fps_overlay.ppm`, rewritten each time the counter updates (a desktop capture of the background GL window is black) |
 | `SWR_TEST_VRAM_FREE_MB=N` | tests the settings menu's video memory guard by pretending N MB of video memory is free |
@@ -1915,7 +2003,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 | `SWR_TRACE_TEX=1` | F5 traces also save a thumbnail of every sampled RT at each draw (`dNNNN_texK.ppm`) |
 | `SWR_PROBE_FS=<fs>[,<rt addr>]` | after each draw with that fragment shader, log the average colour of its target (and of the given RT) |
 | `SWR_WATCH_RT=<w>x<h>` | log what happens to RTs of that size: created, parked, revived, cleared (with the clear's registers), dropped, freed; `SWR_WATCH_RT_TRACE=1` traces the frame after a second clear in one frame |
-| `SWR_NO_ICON_SWAP=1` | disable position transforms for the button icon sheets and balloon confirm mask (bugs 11 and 22) |
+| `SWR_NO_ICON_SWAP=1` | disable position transforms for the button icon sheets (bug 11) and the button icons drawn as layout panes, and the by-position input in Lost and Pound and Two-Axis Taxi (bug 42) |
 | `SWR_BACKGROUND=1` | background test mode: the window sits past the right edge of all monitors, is never activated, has no taskbar or Alt+Tab entry; sound is silenced (still sent to the device so audio timing is unchanged); the real pad, mouse and keyboard are ignored, only posted keys count. F7 captures and logs work as usual. `run.ps1` sets it unless `-Foreground` |
 | `SWR_SPEED=1`, `SWR_SPEED=2` or `SWR_SPEED=4` | startup fast-forward target on OpenGL, for scripted tests. Invalid values use 1x |
 | `SWR_GL_UPLOAD_MS=N` | log queued `glCompressedTexSubImage2D` driver calls taking at least N ms in `Recomp.log`. Off by default. Use with `SWR_SLOW_FRAME_MS` for board-entry stalls |
@@ -2106,10 +2194,16 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | 2026-12-06 | Warm Vulkan Raceway, focused trace and texture staging (RTX 4060 Ti, background) | Two traced runs identified repeat wakeup sources and later game CPU and texture hotspots. One matched diagnostics-off pair measured 291 ms before and 268 ms after. The updated build drew the first-turn sequence and still showed the known black crowd silhouettes. | texture scan fixed (bug 50); repeat timing and investigate the remaining pauses and crowd |
 | 2026-12-06 | Warm Vulkan Raceway, guest timing (RTX 4060 Ti, background) | Both timed replays found about 150 ms of waits just after archive open and a CPU-heavy pause a moment later. The diagnostic-off replay showed the first-turn HUD and player prompt, with a longest entry gap of 286 ms. | two pause sources narrowed down (bug 49) |
 | 2026-12-06 | Warm Vulkan Raceway entry (RTX 4060 Ti, background) | Same route and cache seeds in the controls and updated build. Pool changes fell from about 31 ms to 3 ms on the early entry frame. The course drew through the first-turn sequence. Some black crowd silhouettes appeared in both captures. The longest pause remained about 0.3 s. The updated build also opened the board and exited cleanly with diagnostics off. | ordered registration verified (bug 48); larger pause and crowd rendering still open |
+| 2026-12-24 | Two-Axis Taxi with the Xbox layout (background, bug 42) | It steered with X/B and Y/A, which don't sit in those directions on an Xbox pad. It now steers by button position in both seats and the controls list shows those buttons; the Switch layout is stock. | fixed; real pads are M22 |
+| 2026-12-24 | Button icons in all minigames (background, bug 42) | After the Thwomp fix, every UI layout was searched for the same four-dot icon: Hot Cross Blocks, Luigi Rescue Operation, Jr.'s Jauntlet, Wario's Buzzer Beater, Peach's Day Off, Rocky Rope Race, mg1703, mg1408 and three board prompts use it. One hook now turns them all, live. Bug 22's texture rotation had left B and X wrong in the shared popup; it's gone. Lost and Pound's pads are picked by position. | fixed; real pads are M22 |
+| 2026-12-24 | Thwomp the Difference (issue #63, background) | Player report: with an Xbox pad and `pad_buttons=0` the dots under the pictures kept the Switch positions. Found the minigame turns one icon per picture from a table in `mg0116.nro`; the runtime now sets that table for the active layout (bug 42). Background replays from `minigame-bay` with `pad_buttons=0` and `=1`: the dots show the Xbox positions (top, left, right, bottom) and the stock Switch ones respectively, and X / Y picked the picture with the matching dot. | fixed; physical pad switch is M22 |
+| 2026-12-07 | Widescreen with 1.0.6 merged (owner, then background) | Branch build rebuilt after main 1.0.6 (local multiplayer) was merged in: the runtime only changed, so the code DLL was kept. Background boot to a board intro, no errors. Owner playtest of that build: everything working, widescreen and several controllers (M21). | works (M21) |
+| 2026-12-06 | Widescreen (background, owner) | Owner: after switching back to 16:9 the board looked squeezed (Mario thin); fixed as bug 39. Owner asked for the HUD to keep its shape before shipping; fixed as bug 40. Background: 16:9 to 21:9 to 32:9 and back on Mega Wiggler's Tree Party, 3D and HUD at the right shape 2 s after each switch, no crash. At 32:9 some scenes (the minigame preview) show black past the level's edge, as on the emulator mod. | fixed; edges at 32:9 open |
 | 2026-12-03 | Release 1.0.3 (background) | Built from a fresh clone of `main` at a300468 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 16 minutes, wrote `recompdata/setup.log`, and the marker says release `1.0.3`, game 1.1.0. The game booted into the intro movie in background mode, with the new log header (`build: OpenJamboree 1.0.3, game 1.1.0 (code 3d58c3215ca0e8e8)`) and no driver messages. GitHub's `digest` for the uploaded zip matched its local SHA-256 (4778272225b8...), and `OpenJamboree update` from that install reported "You have the latest version (1.0.3)". | works |
 | 2026-12-07 | Balloon map FPS (owner, then background, bug 38) | Owner: 60 FPS up to the Plaza, 40-45 on the Hot-Air Balloon map and after, at any resolution, on the multi-controller branch build. Background replays: every build (branch, `main`, the 2026-11-26 reference) lands on either 60 or ~49 per run; `fps_limit=0` gives ~49 every time. Older than local multiplayer, not fixed |
 | 2026-12-07 | Several controllers (owner, physical) | Owner: with two controllers paired, each one now plays as its own player ("Separate controllers are now working properly"). After a restart the Hot-Air Balloon map held 60 FPS (bug 38 is intermittent per launch). | works (M20) |
 | 2026-12-06 | Several controllers (background, bug 36) | Owner: with several controllers paired, the game saw them all as one player. After the fix, from the `raceway-turn-02` checkpoint with `SWR_VIRTUAL_PADS=3`, picking 4 on "How many people will play on this system?" showed a controller with player lights 1-4 on each card and went on to the four-player "Change guest settings?" screen; the log listed controllers 2-4 connected. Without the virtual pads only card 1 had a controller and the game stayed on the count screen. The guest cards' name text reads "ues" (pre-existing text drawing issue, not from this change). | works with virtual pads; physical controllers pending (M20) |
+| 2026-12-07 | Release 1.0.7 (background) | Built from a fresh clone of `main` at e970588 (38.2 MB, 826 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in about 15 minutes (554 units); `setup.log` says release 1.0.7. The game booted in background mode at 57-60 FPS with `build: OpenJamboree 1.0.7`. GitHub's `digest` for the uploaded zip matched its local SHA-256 (eb428b6f85bf...), `releases/latest` is v1.0.7, and `OpenJamboree update --check` reported "You have the latest version (1.0.7)". | works |
 | 2026-12-07 | Release 1.0.6 (background) | Built from a fresh clone of `main` at 6b52f63 (38.1 MB, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in about 15 minutes (554 units); `setup.log` says release 1.0.6. The game booted in background mode at 59-60 FPS with `build: OpenJamboree 1.0.6`. GitHub's `digest` for the uploaded zip matched its local SHA-256 (298cc76cffdb...), and `releases/latest` is v1.0.6. | works |
 | 2026-12-06 | Release 1.0.5 (background, owner's Legion Go) | Built from a fresh clone of `main` at 89dece5 (38.1 MB, same file list as 1.0.4, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 14 minutes (554 units); the game booted to the Raceway flyover at 60 FPS in background mode, drawn right, with `build: OpenJamboree 1.0.5` and `gpu: compute results are read back by a driver call` (NVIDIA keeps the old readback). The 1.0.5 runtime on the owner's Legion Go (Radeon 780M, Lenovo driver 25.10.20) used `persistently mapped buffers` and ran without a crash at 42-49 FPS (owner: ran correctly). GitHub's `digest` for the uploaded zip matched its local SHA-256 (4fa5879ee127...), and `releases/latest` is v1.0.5. Not yet confirmed on the cards that crashed (RX 9070, RX 7800 XT). | works on NVIDIA and the Legion Go; AMD cards waiting on reports (#32, #47) |
 | 2026-12-05 | Release 1.0.4 (background) | Built from a fresh clone of `main` at 5b2f1d5 (38.1 MB, 752 files, no game files, keys, logs or personal paths). Unzipped into an empty folder, `OpenJamboree.exe prepare` built the game from the owner's `.nsp` in 15 minutes (554 units), `setup.log` says release 1.0.4, and the marker says release `1.0.4`, game 1.1.0. The game booted into the intro (Mega Wiggler's Tree Party scene) at 60 FPS in background mode, with `build: OpenJamboree 1.0.4` and `gpu: buffers are read back with glGetBufferSubData` (NVIDIA keeps the old readback). GitHub's `digest` for the uploaded zip matched its local SHA-256 (68c9ba5a3aaf...), and `OpenJamboree update --check` reported "You have the latest version (1.0.4)". | works |
@@ -2202,6 +2296,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M19 | Hotkeys tab (F1) | Open F1, go to Hotkeys, change a key with Enter and with Left / Right, and with a controller (A, then a key). Does the new key work after closing the menu and after restarting the game? Is the swap clear when you pick a key another action uses? | pending |
 | M18 | Start screen and Recomp Launcher | Run `OpenJamboree.exe` in the project folder: does Play start the game with your saves? Try Settings (change a value, check it in game), Tools (back up saves, shortcut) and Game files (Build again shows progress), with the mouse, keys and a controller. F11 toggles fullscreen. Then add the release to the Recomp Launcher from a folder (Developer tools): does Easy Setup ask for the game and keys, build, and play? | pending |
 | M20 | Several controllers (bug 36) | Pair two to four controllers and start the game. Is each one its own player (check the log's `input: gamepad ... player N` lines), in the order they connected? Start a party with as many players: does each controller move its own character and play its own minigame side? Unplug and replug player 2's controller: does it come back as player 2? With `multi_controller=0`, do all controllers play as player 1 again? With a Switch and an Xbox controller: on each player's turn, after their first press, do the four-dot prompts show their own controller's positions (bug 37)? | confirmed 2026-12-07: separate controllers work as separate players (owner); the mixed-layout prompts weren't reported on separately |
+| M21 | Widescreen (F1, Graphics) | Set Aspect ratio to 21:9 with a 21:9 window or fullscreen on an ultrawide screen (or 32:9). Do the board, characters and HUD look right, and does switching back to 16:9 (console) look normal straight away? Play a minigame or two at the wide shape: anything cut off, stretched or empty at the sides? | confirmed 2026-12-07: the owner played the widescreen branch build (with 1.0.6 local multiplayer merged in) and everything worked |
+| M22 | Minigame button icons with an Xbox pad (bug 42, issue #63) | With `pad_buttons=0` and an Xbox controller, play Thwomp the Difference, Hot Cross Blocks, Peach's Day Off and Wario's Buzzer Beater (Minigame Bay, Free Play). Does each lit dot sit on the Xbox button that picks that answer? In Lost and Pound, does the top button pick the top pad? In Two-Axis Taxi, do you steer in the direction of the button, as the controls list shows? Then press something on a Switch Pro Controller: do the dots move to the Switch positions? | pending (both layouts passed in background replays 2026-12-24) |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
@@ -2256,9 +2352,11 @@ tracks the rough percentage after each major iteration.
    the 1920x1080 pass that reads 10-14 ms of GPU time at any resolution.
    Why the hints rebuild is slower (see above) before using it; audio by ear, performance on long sessions.
 10. Packaging: make `--link` the tool's default, and a release check that no file in the package came from the dump. `docs/CHANGELOG.txt` has an OpenJamboree section, kept current per change.
-11. Release: 1.0.6 is out (2026-12-07; 1.0.5 on 2026-12-06, 1.0.4 on 2026-12-05, 1.0.3 on 2026-12-03, 1.0.1 and 1.0.2 on 2026-12-01, 1.0.0 on 2026-11-30). Next: submit it to the RecompLauncher catalog (recomplauncher.com/submit?platform=pc,
+11. Release: 1.0.7 is out (2026-12-07; 1.0.6 on 2026-12-07, 1.0.5 on 2026-12-06, 1.0.4 on 2026-12-05, 1.0.3 on 2026-12-03, 1.0.1 and 1.0.2 on 2026-12-01, 1.0.0 on 2026-11-30). Next: submit it to the RecompLauncher catalog (recomplauncher.com/submit?platform=pc,
     after a release carrying the new `recomplauncher.json`) and point the README badge at its game page, and test it on AMD and Intel graphics. Linux package: a runtime and the `OpenJamboree` command line built in an `ubuntu:22.04` container,
     as a `.tar.xz` and an AppImage.
+15. Widescreen: scenes that show black past their edge at 32:9 (the minigame preview); the HUD stays in the 16:9
+    area (anchoring corner elements to the window's edges would need the layouts' own panes moved).
 14. Game updates (after 1.0, decided 2026-11-30): multi-version setup aimed at 2.4.0, the only update a Switch can
     still download. Setup takes an optional update file (the unpacking is already in `launcher/app/Dump.cs`), knows
     each version's `exefs/main` fingerprint, and keeps saves apart or backed up when the version changes. The board
@@ -2271,6 +2369,8 @@ tracks the rough percentage after each major iteration.
     while the player keeps playing (mkw-recomp's `prepare.py --next`).
 13. Identify the work limiting fast-forward in heavy scenes and measure same-landmark progression on a CPU board
     turn and in an active minigame (F8 cycles 1x, 2x, 4x; `SWR_SPEED` in section 4 starts at a speed).
+16. Bug 42 with real pads (M22), and a look at the users not seen in play yet: mg1703, mg1408, the board's clap prompt
+    and the item window.
 
 ## 9. Board coverage
 

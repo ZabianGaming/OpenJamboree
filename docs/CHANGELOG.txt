@@ -1,4 +1,4 @@
-OpenJamboree (unreleased)
+OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 - First Vulkan Play also prepares the textures for every board and minigame, so boards open without a long texture pause.
 - Vulkan texture preparation skips a texture it cannot read instead of stopping.
@@ -84,6 +84,20 @@ OpenJamboree (unreleased)
 - Developers can prewarm the Vulkan shader cache from a previous run's local captures to avoid translating those shaders in play.
 - The replay cleanup tool supports current Jamboree replays and clears their Vulkan shader and texture caches while keeping logs and saves.
 - Scheduled input and shutdown follow the game window when the Vulkan runtime relaunches to reserve guest memory.
+- Xbox controllers: the four-dot button icons inside minigames now point at the right Xbox button and follow a change
+  of controller straight away: Thwomp the Difference (issue #63), Hot Cross Blocks, Peach's Day Off, Wario's Buzzer
+  Beater, Luigi Rescue Operation, Jr.'s Jauntlet, Rocky Rope Race, and the popups that use the same icons elsewhere.
+- Lost and Pound: with an Xbox controller, each button now picks the pad in its own position (top button, top pad).
+- Two-Axis Taxi: with an Xbox controller, you steer with the button in that direction (Y up, A down, X left, B right),
+  and the controls list shows it.
+
+OpenJamboree 1.0.7 (2026-12-07) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
+
+- Widescreen: F1 > Graphics > Aspect ratio picks 16:10, 21:9, 32:9 or the window's shape (`aspect_ratio=` in the
+  .ini). The game shows more of the scene at the sides, the HUD and menus keep their normal shape in the middle, and
+  a change applies straight away. Some scenes show their edge at 32:9. Based on Fl4sh's 21:9 emulator mod (issue #46).
+- Updating from an earlier release recompiles the game once on the next Play (the way the game code is built
+  changed).
 
 OpenJamboree 1.0.6 (2026-12-07) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
