@@ -31,6 +31,7 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
 | Local multiplayer | **done**: each paired controller is its own player (up to 8, Xbox and Switch mixed), in the order they connect; player 1 also has the keyboard |
+| Widescreen | 16:10, 21:9, 32:9 or the window's shape from the F1 menu (Graphics: Aspect ratio), applied straight away; the HUD keeps its normal shape in the middle. Some scenes show their edge at 32:9 |
 | Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows OpenGL, including the board turn menu and balloon destination selector. With several players they follow the player who pressed last |
 | Tested on | Confirmed working on NVIDIA graphics (Windows 11, RTX 4060 Ti). **AMD graphics have known compatibility issues:** some Radeon cards (RX 9070, RX 7800 XT on driver 26.11.2) crash about 3 s in; 1.0.5 has a new fix, not yet confirmed on those cards (issue #32), and AMD integrated graphics (Ryzen Z1 Extreme) run but slowly. Intel graphics haven't been tested. Reports are welcome |
 | Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; the Hot-Air Balloon map sometimes runs at 45-50 FPS for a whole session (restarting the game usually brings back 60); full 10-turn parties and later board events not yet played through (see the playtest log in the port notes) |
@@ -99,7 +100,8 @@ also has the keyboard), the next player 2, and so on. A controller keeps its pla
 `multi_controller=0` in the `.ini` makes every controller play as player 1.
 Button prompts on OpenGL follow the controller used last, so on the board they show the layout of the player whose
 turn it is (all players share one set of prompts, so they show one layout at a time). A confirms the
-selected Dice Block or balloon destination, X opens Look Around and Y opens Board. `pad_buttons=1` in the `.ini`
+selected Dice Block or balloon destination, X opens Look Around and Y opens Board. The button icons inside
+minigames follow it too, Lost and Pound picks the pad in the position of the button you press, and Two-Axis Taxi steers in its direction. `pad_buttons=1` in the `.ini`
 forces Switch positions on any controller.
 
 **Keyboard.**
@@ -114,7 +116,7 @@ forces Switch positions on any controller.
 | Stick clicks | U, O |
 
 **F1** opens the settings menu in game, with three tabs (Q / E or Tab switch them): **Controls** (mouse, audio, the
-key list), **Hotkeys** and **Graphics** (resolution, texture filtering, FPS limit and counter, shadows). It works with
+key list), **Hotkeys** and **Graphics** (resolution, aspect ratio for widescreen and ultrawide screens, texture filtering, FPS limit and counter, shadows). It works with
 the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap does nothing).
 
 **Hotkeys.** The defaults:
@@ -151,6 +153,7 @@ likely to want:
 | `docked=0` | 1 = TV mode (1080p), 0 = handheld (720p) |
 | `language=1` | game language (the `.ini` lists the numbers) |
 | `resolution=1` | internal 3D resolution scale, 0.25 to 4 (also F1) |
+| `aspect_ratio=16:9` | picture shape: 16:9 like the console, 16:10, 21:9, 32:9 or `window` to fill the window; wider shows more of the scene at the sides, with the HUD at its normal shape in the middle (also F1) |
 | `fps_limit=60` | 60 FPS like the console (an old `1` is read as 60), 30, 90 or 120 = other caps, 0 = unlimited (also F1) |
 | `shadows=1` | 0 skips shadow maps (faster on weak GPUs) |
 | `anisotropic_filtering=0` | 0 = the game's setting, 2 / 4 / 8 / 16 = sharper textures at an angle (also F1) |

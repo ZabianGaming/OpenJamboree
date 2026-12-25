@@ -27,20 +27,31 @@ static volatile int g_ui_tabx[UI_NTABS+1];   /* tab label edges in panel pixels,
 #define UI_TOP 78
 #define UI_ROW 50
 #define UI_H 668
-#define UI_NG 7
+#define UI_NG 9
 
 /* ---------------------------------------------------------------- Graphics tab */
 static const float ui_res[]={0.25f,0.5f,0.75f,1.0f,1.25f,1.5f,2.0f,2.5f,3.0f,4.0f};
 #define UI_NRES ((int)(sizeof ui_res/sizeof ui_res[0]))
-static const char* const g_names[UI_NG]={"Resolution scale","Dynamic resolution","Lowest dynamic scale","Texture filtering","Shadows","FPS limit","FPS counter"};
+static const char* const g_names[UI_NG]={"Resolution scale","Aspect ratio","Widescreen HUD","Dynamic resolution","Lowest dynamic scale","Texture filtering","Shadows","FPS limit","FPS counter"};
 static const char* const g_help[UI_NG]={
   "Renders the 3D scene at this size. Above 100% gives sharper edges and less shimmer, at a higher GPU and video memory cost.",
+  "The picture's shape. 21:9 and 32:9 show more of the scene at the sides for ultrawide screens. Window fills the window. Raise the resolution scale for sharper wide pictures.",
+  "With a wide aspect ratio, keeps the HUD and menus at their normal shape, centred. Off stretches them to the screen.",
   "Lowers the scale automatically while the GPU can't keep up, then raises it back up to the resolution scale.",
   "The lowest scale dynamic resolution may use.",
   "Anisotropic filtering keeps roads and floors sharp at an angle. Game default uses the game's own setting. 16x costs little on most GPUs.",
   "Off skips shadow maps, which is faster on weak GPUs.",
   "60 matches the console. 30 draws every other frame while the game keeps its normal speed.",
   "Shows frames per second and frame time in the top-left corner. It isn't included in screenshots or recordings."};
+/* aspect ratio steps (aspect_ratio= in the ini, main.c); 0 = the window's shape */
+extern float g_opt_aspect; extern int g_opt_wide_hud;
+static const float ui_ar[]={16.0f/10.0f,16.0f/9.0f,21.0f/9.0f,32.0f/9.0f,0};
+static const char* const ui_ar_ini[]={"16:10","16:9","21:9","32:9","window"};
+static const char* const ui_ar_name[]={"16:10","16:9 (console)","21:9","32:9","Window"};
+#define UI_NAR ((int)(sizeof ui_ar/sizeof ui_ar[0]))
+static void ui_aspect_text(char* o, size_t n){ int k=-1; for(int j=0;j<UI_NAR;j++) if(fabsf(ui_ar[j]-g_opt_aspect)<0.01f) k=j;
+  if(k>=0) snprintf(o,n,"%s",ui_ar_name[k]); else snprintf(o,n,"%.2f:1",g_opt_aspect); }
+static int ui_wide(void){ return g_opt_aspect==0 || g_opt_aspect>1.79f; }
 static int ui_gl(void){ return gpu_gl_render_scale()>0; }
 static float ui_vram_cap(void){ float m; int w,h; gpu_gl_res_info(&m,&w,&h); return m>1? m : 1; }   /* never below 100% */
 static void ui_res_text(float f, char* o, size_t n){
@@ -108,7 +119,7 @@ static const char* row_help(int tab, int i){
   return i<backend_opt_count()? backend_opt_help(i) : "When the PC can't keep up, live audio slows down smoothly instead of crackling. Every queued sample still plays."; }
 static int row_enabled(int tab, int i){
   if(tab!=UI_TAB_GRAPHICS) return 1;
-  return i==2? ui_gl() && g_opt_resdyn : i<4? ui_gl() : 1; }
+  return i==4? ui_gl() && g_opt_resdyn : i==2? ui_wide() : (i==0 || i==3 || i==5)? ui_gl() : 1; }
 static void row_value(int tab, int i, char* o, size_t n){
   char v[64];
   if(tab==UI_TAB_HOTKEYS){
@@ -118,11 +129,13 @@ static void row_value(int tab, int i, char* o, size_t n){
   if(tab!=UI_TAB_GRAPHICS){ if(i<backend_opt_count()) backend_opt_value(i,v,sizeof v); else snprintf(v,sizeof v,"%s",g_opt_audio_slowdown? "On" : "Off"); }
   else switch(i){
     case 0: if(!ui_gl()){ snprintf(o,n,"OpenGL only"); return; } ui_res_text(g_opt_resf,v,sizeof v); break;
-    case 1: snprintf(v,sizeof v,"%s",g_opt_resdyn? "On" : "Off"); break;
-    case 2: snprintf(v,sizeof v,"%d%%",(int)(g_opt_resmin*100+0.5f)); break;
-    case 3: if(g_opt_aniso>1) snprintf(v,sizeof v,"%dx",g_opt_aniso); else snprintf(v,sizeof v,"Game default"); break;
-    case 4: snprintf(v,sizeof v,"%s",g_opt_shadows? "On" : "Off"); break;
-    case 5: if(g_opt_fps==0) snprintf(v,sizeof v,"Unlimited"); else snprintf(v,sizeof v,"%d",g_opt_fps<30? 60 : g_opt_fps); break;
+    case 1: ui_aspect_text(v,sizeof v); break;
+    case 2: snprintf(v,sizeof v,"%s",!ui_wide()? "Off (16:9)" : g_opt_wide_hud? "On" : "Off"); break;
+    case 3: snprintf(v,sizeof v,"%s",g_opt_resdyn? "On" : "Off"); break;
+    case 4: snprintf(v,sizeof v,"%d%%",(int)(g_opt_resmin*100+0.5f)); break;
+    case 5: if(g_opt_aniso>1) snprintf(v,sizeof v,"%dx",g_opt_aniso); else snprintf(v,sizeof v,"Game default"); break;
+    case 6: snprintf(v,sizeof v,"%s",g_opt_shadows? "On" : "Off"); break;
+    case 7: if(g_opt_fps==0) snprintf(v,sizeof v,"Unlimited"); else snprintf(v,sizeof v,"%d",g_opt_fps<30? 60 : g_opt_fps); break;
     default: snprintf(v,sizeof v,"%s",g_opt_show_fps? "On" : "Off"); }
   if(row_enabled(tab,i)) snprintf(o,n,"<   %s   >",v); else snprintf(o,n,"%s",v); }
 static void row_change(int tab, int i, int dir){
@@ -141,13 +154,17 @@ static void row_change(int tab, int i, int dir){
     if(k<0) k=0; if(k>=UI_NRES) k=UI_NRES-1;
     if(ui_res[k]>g_opt_resf && ui_res[k]>ui_vram_cap()+0.001f){ LOG("settings: %.0f%% does not fit in the free video memory\n",ui_res[k]*100); return; }
     g_opt_resf=ui_res[k]; snprintf(v,sizeof v,"%g",g_opt_resf); ini_set("resolution",v); }
-  else if(i==1){ g_opt_resdyn=!g_opt_resdyn; snprintf(v,sizeof v,"%d",g_opt_resdyn); ini_set("dynamic_resolution",v); }
-  else if(i==2){ float m=g_opt_resmin+dir*0.05f; if(m<0.25f) m=0.25f; if(m>1) m=1; g_opt_resmin=m;
+  else if(i==1){ int k=0; for(int j=0;j<UI_NAR;j++) if(fabsf(ui_ar[j]-g_opt_aspect)<fabsf(ui_ar[k]-g_opt_aspect)) k=j;
+    k+=dir; if(k<0) k=0; if(k>=UI_NAR) k=UI_NAR-1; g_opt_aspect=ui_ar[k]; ui_aspect_text(v,sizeof v);
+    ini_set("aspect_ratio",ui_ar_ini[k]); }
+  else if(i==2){ g_opt_wide_hud=!g_opt_wide_hud; snprintf(v,sizeof v,"%d",g_opt_wide_hud); ini_set("wide_hud",v); }
+  else if(i==3){ g_opt_resdyn=!g_opt_resdyn; snprintf(v,sizeof v,"%d",g_opt_resdyn); ini_set("dynamic_resolution",v); }
+  else if(i==4){ float m=g_opt_resmin+dir*0.05f; if(m<0.25f) m=0.25f; if(m>1) m=1; g_opt_resmin=m;
     snprintf(v,sizeof v,"%.2f",m); ini_set("dynamic_resolution_min",v); }
-  else if(i==3){ static const int seq[5]={0,2,4,8,16}; int k=0; for(int j=0;j<5;j++) if(seq[j]==g_opt_aniso) k=j;
+  else if(i==5){ static const int seq[5]={0,2,4,8,16}; int k=0; for(int j=0;j<5;j++) if(seq[j]==g_opt_aniso) k=j;
     k+=dir; if(k<0) k=0; if(k>4) k=4; g_opt_aniso=seq[k]; snprintf(v,sizeof v,"%d",g_opt_aniso); ini_set("anisotropic_filtering",v); }
-  else if(i==4){ g_opt_shadows=!g_opt_shadows; snprintf(v,sizeof v,"%d",g_opt_shadows); ini_set("shadows",v); }
-  else if(i==5){ static const int seq[5]={30,60,90,120,0};   /* in menu order; a custom ini value steps from its nearest */
+  else if(i==6){ g_opt_shadows=!g_opt_shadows; snprintf(v,sizeof v,"%d",g_opt_shadows); ini_set("shadows",v); }
+  else if(i==7){ static const int seq[5]={30,60,90,120,0};   /* in menu order; a custom ini value steps from its nearest */
     int k= g_opt_fps==0? 4 : g_opt_fps<45? 0 : g_opt_fps<75? 1 : g_opt_fps<105? 2 : 3;
     k+=dir; if(k<0) k=0; if(k>4) k=4; g_opt_fps=seq[k]; snprintf(v,sizeof v,"%d",g_opt_fps); ini_set("fps_limit",v);
     if(!g_opt_fps) snprintf(v,sizeof v,"unlimited"); }
