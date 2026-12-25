@@ -15,7 +15,17 @@ Last updated 2026-12-24. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. A six-route NVIDIA validation suite (Wiggler, Galleria and Goomba through their pickers, Raceway turn five, Lumber Tumble through results and Party Plaza) reported zero Vulkan validation errors on RTX 4060 Ti (bug 65). A Free Play sweep with validation on played all 107 unlocked minigames, including the motion and cooking games, with every capture drawn and zero validation errors on the final build (bugs 66–68). See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
+| Vulkan longer board routes | Raceway completed a new 10-turn party with save restores at turns two and nine. It reached detailed results, awarded Party Points and unlocked Pro Rules. Goomba Lagoon returned from its first minigame to a playable turn two at High Tide. See the board sweep in section 9. |
+| Vulkan first-visit scenery | The optional Wiggler and Goomba Lagoon profiles restored early turn-one terrain and water. The shared shader preparation drew the minigame picker backdrop in Raceway, Goomba Lagoon and Mega Wiggler's Tree Party. Raceway preparation also drew the coin award scenery (bug 40). |
+| Vulkan first-visit pacing | On RTX 4060 Ti, a local pipeline list cut the longest Raceway entry pause from 4.13 seconds to 1.03 seconds. The texture pack that first-Play setup now prepares removed most of the remaining texture work, bringing that pause to 0.27–0.36 seconds. First visits without a pipeline history still pause for pipeline creation. See bugs 49, 54 and 64. |
+| Vulkan performance comparison | The shared trace now covers Raceway, Minigame Bay, Lumber Tumble and Party Plaza on RTX 4060 Ti. Fresh pipeline caches still produced several-second pauses on entry to Raceway and Minigame Bay. Both renderers drew the Party Plaza fountains and paving at the same on-foot prompt. See bugs 49, 51 and 64. |
+| Vulkan whole-pipeline creation | The optional draw pipeline worker shortened the longest Galleria entry gap in both launch orders on RTX 4060 Ti. The repeat gained 43 ms, and the recorder still waited 422 ms for compiler jobs across the entry window. See bugs 54 and 60. |
+| Vulkan shader preparation | Windows can optionally prepare shader modules and descriptor set layouts from registered keys before first use. See bug 54. |
+| Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
+| Vulkan graphics pipeline libraries | The optional path now keeps each pipeline with its matching layout during background preparation. Normal preview play uses whole pipelines. See bugs 54 and 58. |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
+| Windows Vulkan preview package | First Play prepares the route profiles plus every character model and board object from the local archives, then reaches the game. On the RTX 4060 Ti desktop that took 152 s for 5,725 shaders on a quiet system (preview.23) and 189.5 s for 5,823 under other desktop load (preview.24). After the game starts, a low-priority background step prepares the 14,724 board and minigame shaders. A cache reset reached the game in 31.9 s. Repeat Play takes 0.5 s. Clean recompilation, upgrade and Undo passed. Graphics settings can switch to OpenGL after a Vulkan startup failure (bug 63). |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
@@ -303,6 +313,8 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   so stale programs aren't reused.
 - Result: the graph draws its four lines (flat at 0 stars, then the bonus star step at turn 10). No other
   untranslated instruction was left among the 709 shaders that run used.
+- The December 14 Vulkan replay reached the Raceway winner announcement and the results Star
+  Graph. The horizontal histories and final bonus-star steps were visible on RTX 4060 Ti.
 - A first guess (the provoking vertex, register `0x5A1`) was ruled out: the game sets it to "last", GL's default.
 
 ### Bug 18: black horizontal stripes across the sea at Minigame Bay (fixed)
@@ -882,6 +894,897 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   X left and B right; Switch layout X, B, Y, A as stock. The controls list matched and switched while on screen. The
   computer's cars drove normally. The front seat was also driven in the real match, not to the finish.
 
+### Bug 36: native renderer (renderer=vulkan) bring-up
+
+Full status, setup, bugs, next steps and tips for whoever continues: `docs/PLAN_NATIVE_GPU.md`.
+
+The goal is to replace the OpenGL GPU emulation with the game's NVN calls drawn directly by Vulkan (no command
+decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Recomp repository has this renderer
+(`runtime/nvn`, `tools/nxshader`); the 0.4.1 release package this port started from left both out.
+- Imported (2026-12-06, branch `feat/vulkan-nvn`): `runtime/nvn`, `tools/nxshader`, `tools/build_nvn.py` and
+  `tools/s2r_paths.py` from upstream 63e385b. The path helpers look in `deps/` first. Local tools in
+  `deps/external`: Vulkan-Headers 1.4.345 (from upstream's Eden deps), glslang 16.6.0 (KhronosGroup release),
+  SPIRV-Tools 2026.4 (conda-forge, sha256 933e40fe...). The translator needs the .NET 10 runtime.
+- Fixes so far: `build_nvn.py` quoted the object list for `ar` (paths with spaces); `nxs_live.py` checked that the game
+  was still running with `os.kill(pid, 0)`, which on Windows sends CTRL_C_EVENT and raised, so the translator quit
+  right after "ready" and nothing was translated: it uses `OpenProcess`/`GetExitCodeProcess` now.
+- First runs (background, RTX 4060 Ti, `renderer=vulkan`): the game takes the NVN path ("NVN taken over ... 746
+  entries"), Vulkan 1.4 comes up and presents at a steady 60 per second. 89 shaders translated (0 failed, about 3 s
+  per batch of 48) and 228 draws a frame reach Vulkan. It stops at the opening movie: the "-/+ Skip" prompt is drawn
+  (its text looks blocky) but the movie stays black and the game doesn't move on, and Enter (+) doesn't skip it. The
+  log has no `video:` line, so the movie decoder (NVDEC/VIC) isn't running in this mode; upstream's glue stubs
+  `vdec_playing()`. The test window also doesn't close by itself at the end.
+- Opening movie (2026-12-06): the movie player asks for `nvnTextureGetNvRmSurfaceNVX` and `nvnSyncGetNvRmSyncNVX`,
+  which the NVN layer didn't have, so it got NULL and stopped after three frames. Added both (`hle_nvn.c`): the surface
+  record copies what the SDK's own driver writes (logged from the OpenGL path: 1920x1080, A8B8G8R8 `0x200A62120`,
+  layout 3 block linear, pitch 7680, nvmap handle, offset, kind 0xFE, size at +56), with an nvmap handle made over the
+  texture's pool (`swr_nvmap_handle_for` in `nvdrv.c`) so the runtime's VIC writes the frames into the pool; the sync
+  entry waits for the GPU work and leaves the NvRmSync empty. Then decoding still stopped after 4 jobs: a sync made by
+  `nvnSyncInitializeFromNvRmSyncNVX` was never signaled, and the player waited on it; it is signaled now (fence 0),
+  since the runtime runs NVDEC / VIC jobs at submit. `build_nvn.py` also missed changed files (gcc writes spaces in
+  dependency paths as `\ `). Result: the movie plays (5760 frames decoded in 100 s), and after 3 minutes the game is
+  at the title screen, 393 draws a frame, 147 shaders translated, none failed.
+- Follow-up (2026-12-06): the prompt reads “Press L+R”. Simultaneous Q+E in the background runner advances to player
+  count. The baseline and rebuilt Vulkan runtimes both exited with code 0 when the runner posted `WM_CLOSE`.
+- Census (OpenGL, 80 s intro to the Raceway): 537 NVN functions looked up, 200 called; busiest per frame are uniform
+  buffer binds (1000), buffer addresses (528), buffer maps (352), command list calls (345), texture handles (277).
+
+### Bug 37: striped textures and lettering in Vulkan (fixed)
+
+- Evidence: the title logo and the player-count prompt had repeating gaps even in the source PNG with standard bilinear
+  presentation selected. The same scenes rendered cleanly after selecting Tegra X1 GOB order. Forcing
+  `NXRT_TEX_ORDER=switch2` on the rebuilt runtime reproduced the stripes.
+- Cause: the NVN layer came from a Switch 2 renderer and defaulted to its byte order inside each 512-byte GOB. This
+  exchanged address bits 5 and 6 on Switch 1 textures, rearranging 16-byte runs inside the block.
+- Fix: initialize NVN texture I/O from `gob_native_on()`, the existing runtime selection also used by OpenGL and VIC.
+  `NXRT_TEX_ORDER` remains available for Vulkan texture diagnostics.
+
+### Bug 38: Vulkan window screenshots timed out (fixed)
+
+- Evidence: `NXRT_VK_SHOT_WINDOW=1` saved the source PNG but left out its `.window.png` companion in the background test.
+- Cause: the producer requested and waited for a swapchain readback before it queued that frame for presentation.
+- Fix: the readback path travels with the queued present. The present thread copies that frame's scaled swapchain image
+  before presenting and writes the PNG after the copy fence signals.
+- Verified on RTX 4060 Ti: all five source and window PNG pairs matched byte for byte with a 1280×720 source and
+  window, using standard bilinear presentation. Resizing the off-screen window produced a 984×661 window capture
+  paired with its 1280×720 source.
+
+### Bug 39: Vulkan title and Offline Data screens have black backdrops (fixed)
+
+- Evidence: on the same Windows PC, a background OpenGL run shows the animated sky and balloons behind the title logo.
+  The Vulkan source and window captures show the corrected logo and button prompt over black. Vulkan replay around
+  the capture reports one skipped draw per frame, with zero skips attributed to missing shaders, pipelines or targets.
+- The title readbacks showed sparse color in the 1152×648 scene target and an all-black target after composition.
+  The composition shaders' reflection supplied scalar `tex_ubo` and `samp_ubo` bindings, which were left empty.
+- Replay now reads reflected handles from their bound uniform-buffer slots and byte offsets, checking the range before
+  each read. It resolves the texture and sampler through the usual descriptor path and rebuilds sets whose handles can
+  change in place. The animated title and Offline Data backdrops returned on the same RTX 4060 Ti. Array bindings and
+  cube-view mismatch warnings remain open.
+
+### Bug 40: Vulkan Raceway shows its HUD over black during first-entry shader translation (open)
+
+- In a background resume with the board's shader cache cold, the Roll 'em Raceway archive opened at 78 seconds.
+  At 87 seconds the board showed the turn HUD over black while replay was still skipping hundreds of draws per frame.
+  Live shader translation published the board shaders and the 116-second capture showed the course, kart, dice and HUD.
+- With the shaders cached, the same copied save reached a visible course by the frame-4900 capture at about 87 seconds,
+  with zero missing-shader skips up to that point. The warm replay still skipped 16 draws per frame for missing targets.
+- A later pair on the same Vulkan build used the same checkpoint, settings and input schedule. At present 4,900,
+  the empty-cache run showed the first-turn dice and HUD over black. The prewarmed run drew the course and kart
+  at that present. Over 120 seconds, the final replay samples reported 1,100,253 versus 400 cumulative
+  missing-shader skips. Two shader keys outside the prepared capture set translated during the prewarmed run.
+  The first-entry picture is verified for this checkpoint. Fresh installs still need shader discovery during setup.
+
+- On the first board sweep, the current Vulkan build reproduced the cold scenery issue beyond
+  the earlier Raceway checkpoint. Roll 'em Raceway showed black scenery around the moving kart
+  and Mega Wiggler's Tree Party showed black ground during the CPU's first movement. Both drew
+  their terrain later in turn one. The cold Vulkan logs recorded missing-shader skips while
+  live translation filled each cache. The paired OpenGL replays drew early turn-one scenery.
+  Repeating Wiggler with only its generated shader cache copied from the first run restored
+  the paths and ground during the first CPU turn. This identifies shader availability as a
+  first-visit visual issue to address in normal setup.
+- A matched turn-10 checkpoint reproduced the issue at Raceway's coin award. OpenGL drew
+  Bowser's kart and the finish-line scenery, while the cold Vulkan replay showed black
+  silhouettes in those areas. The kart and course drew later in the same Vulkan run.
+- A subsequent cold Vulkan replay showed the final minigame picker and characters over a
+  black backdrop. Domination and the awards ceremony drew after the picker. The picker
+  logged five distinct missing shaders between its music cue and the minigame archive open.
+  All five match the shared board archive already included in the Raceway setup profile.
+- A fresh Vulkan replay of the same turn-10 checkpoint used the Raceway profile built
+  from local archives, with empty texture and application pipeline caches. It drew
+  Bowser's kart and the finish-line scenery at the coin award. The 1-vs-3 final picker
+  still showed a black backdrop. The log recorded no distinct missing shaders between
+  the picker music cue and the Cookie Cutters archive open. The surrounding replay
+  counters also showed no additional shader, pipeline or target skips. The earlier cold run
+  presented the four-player picker before Domination. A same-build OpenGL replay of
+  that turn-10 checkpoint drew Raceway behind the four characters while the 1-vs-3
+  title was visible and before the teams separated. Vulkan showed a black backdrop
+  at that stage. The 1-vs-3 runs chose different solo characters and minigames, so
+  compare the draw paths at a common capture size to locate the first missing
+  backdrop output. A separate fresh Raceway party also
+  showed a black picker at the end of turn one. Its 1-vs-3 match loaded
+  Unfriendly Flying Object, then drew the board behind the minigame standings.
+- The decisive miss happened about a third of a second before the picker music. Vulkan
+  rendered the course into an HDR image, but two missing shaders skipped the draw
+  that produced the smaller backdrop image. The picker then sampled the black
+  image. Preparing only that vertex and fragment pair in the old profile restored
+  the 1-vs-3 backdrop.
+- The pair comes from standalone, untagged BNSH assets in the local resident graphics
+  archive (`libbex~libbexgfx~libexgfx_resident.nx.bea`). Shader setup now reads those
+  assets and includes the archive in the shared profiles. A fresh Raceway setup
+  generated 2,783 shader pairs from local archives with empty texture and pipeline
+  caches. Its four-player picker lineup showed the board behind the characters.
+  The fresh setup replay loaded Stamp Out! afterward. This verifies the prepared
+  route on RTX 4060 Ti. Empty shader caches without preparation still need separate
+  coverage, as do other boards and GPUs.
+- A Goomba Lagoon pair used the same turn-two High Tide checkpoint and fresh texture
+  and pipeline caches. Both started with the same prepared board shaders, and the
+  second run also prepared the resident graphics archive. The control showed the
+  lineup over black and missed the same two shaders just before the picker cue.
+  The repeat drew the island behind the lineup. The runs selected different
+  minigames, and both opened the selected minigame archive and exited cleanly.
+- A fresh Wiggler profile with the resident archive drew the first-turn picker
+  backdrop, finished Sled to the Edge and reached turn two. The log reports no new
+  missing shader keys from one second before the picker cue to the minigame archive.
+  The same replay showed Wiggler's Big Move with the model, flowers and movement
+  effects visible. The game exited normally and OpenGL restored the turn-two save.
+- The `wiggler` setup profile prepared 2,171 shader keys from the player's archives and used
+  no replay cache, texture seed or pipeline history. The early CPU turn showed Wiggler's
+  dirt paths, grass and pond. Distinct shader misses in the first 20 seconds after the
+  board archive opened fell from 261 to 15. The replay reached Mario's dice prompt and
+  exited normally.
+- Goomba Lagoon showed black water and missing scenery during the first CPU turn on the
+  cold Vulkan replay. OpenGL drew those surfaces, and cold Vulkan recovered by the later
+  first-turn captures. The `goomba-lagoon` setup profile prepared 2,149 shader keys from
+  local archives, with an empty pipeline cache and no texture preparation or pipeline history.
+  It drew the board and water during early CPU actions, with distinct entry misses reduced
+  from 229 to 13. The prepared Goomba replay ran with Khronos validation and reported zero
+  errors and ten known unused-fragment-output warnings. Other routes and unprepared first visits
+  still need coverage.
+
+### Bug 41: Vulkan skipped draws with empty color slots (fixed)
+
+- The warm Raceway baseline skipped 16 draws per frame for missing targets even while its first turn rendered and
+  its shaders were ready. The replay counted color slots as supplied attachments even if every slot was null.
+- When the guest supplies no textures, replay now opens an attachment-less pass over the viewport. It still rejects
+  a pass when the guest supplies a target and no supplied target can be attached. The same warm save resumed with
+  zero missing-target skips. The pass trace showed a single empty color slot in 36×21 and 614×614 passes.
+  `NXRT_VK_PASSDUMP` identifies empty slots and logs the supplied targets for future skips.
+
+### Bug 42: Windows F7 capture produced no file with Vulkan (fixed)
+
+- The Win32 hotkey only set the OpenGL capture request. Vulkan testing used separate present counters or the control pipe.
+- The configured capture hotkey now queues the next Vulkan source frame as `captures/F7_*.png` through the existing
+  capture path. The request is nonblocking and the window can continue handling input. The background runner looks
+  for the source PNG when Vulkan also writes a scaled companion.
+- The background runner captured two PNGs at 8 and 24 seconds on each renderer. Both Vulkan source PNGs matched their
+  1280×720 window companions byte for byte. The build without the NVN layer fell back to OpenGL and saved both F7 PNGs.
+
+### Bug 43: published Vulkan metadata could keep an incomplete shader from being rebuilt (fixed)
+
+- The live worker skipped every shader with a published JSON file, even when the SPIR-V file was missing or
+  the metadata named an older translator chain. It now checks both files against the current chain and checks
+  the SPIR-V header before reusing an entry.
+- The same checks support `nxs_live.py --prewarm`, which fills a local cache from captured shader pairs
+  before launch. The developer guide documents the command and replay setup.
+- An offline run prepared all 1,153 captured shaders in about 129 seconds. The SPIR-V bytes and parsed reflection
+  matched the existing local cache for every shader. A repeat reused all 1,153 in about half a second. Removing one
+  module, marking another entry stale, and corrupting a module and a JSON file caused exactly four entries to be
+  rebuilt. A live-worker smoke test translated a pair that appeared after startup and exited with its parent.
+  The paired Raceway gameplay test is recorded in bug 40. The Minigame Bay check is in section 7.
+
+### Bug 44: first-entry Vulkan texture work can stall a prewarmed board (open)
+
+- The prewarmed Raceway replay logged a 1,965 ms frame shortly after the board archive opened. Of that frame,
+  902 ms were in texture uploads and 153 ms in pipeline creation. The nearby five-second texture summary
+  recorded 934 ms waiting for ASTC workers and 131 transcodes. Neither run started with a replay-local texture cache.
+- A follow-up on RTX 4060 Ti used the same prewarmed shaders, runtime, settings, checkpoint and key schedule.
+  Each run started with an empty Vulkan pipeline cache and either an empty ASTC pack or a copy with 294 entries.
+  The run order was cold, warm, warm, cold. Maxima are from the first 20 seconds after the Raceway archive opened.
+
+  | Texture pack | Longest present gap | Largest slow-frame texture upload |
+  | --- | ---: | ---: |
+  | Cold, first pass | 2,352 ms | 866 ms |
+  | Warm, first pass | 1,027 ms | 66 ms |
+  | Warm, second pass | 1,072 ms | 68 ms |
+  | Cold, second pass | 1,783 ms | 795 ms |
+
+- In the first five-second report with board texture traffic, the cold runs logged 200–202 transcodes and
+  968–1,015 ms of ASTC join time. The warm runs logged 118–202 pack reads, zero transcodes and 14–15 ms of join
+  time in that report. The remaining one-second gaps included up to 230 ms of pipeline creation. The timings
+  leave part of those gaps unaccounted for. See bug 46 for the pipeline-cache comparison.
+- Slow-frame logs now include ASTC join time as part of the texture upload total. The rebuilt runtime logged
+  817 ms of ASTC join time within 876 ms of texture uploads on a 1,953 ms cold-pack entry frame.
+
+### Bug 45: background runner could target the wrong process after a Vulkan restart (fixed)
+
+- The first prewarmed Minigame Bay attempt kept playing the intro despite scheduled input. The process tree
+  confirmed that the first instance was waiting for a restarted instance of the same executable. Vulkan can
+  restart this way when a host mapping occupies the reserved guest address space.
+- The runner follows same-executable descendants of the launched process and uses the actual game window for
+  input, screenshots and shutdown. A test fixture relaunched twice, received the scheduled key in its child
+  window and exited cleanly when the runner closed that window. A separate fixture saved a scheduled F7 capture
+  from a relaunched window. A later Minigame Bay replay relaunched twice, reached the Bay and closed with exit code 0.
+
+### Bug 46: first-use Vulkan pipeline preparation contributes to the Raceway entry hitch (open)
+
+- Four background replays on RTX 4060 Ti used the same runtime, checkpoint, input schedule and prewarmed shader
+  and texture seeds. The driver cache and pipeline list came from an earlier replay on this GPU and driver.
+  The longest present gap was measured in the first 20 seconds after the Raceway archive opened.
+
+  | Seed files | Longest present gap | Pipelines built ahead |
+  | --- | ---: | ---: |
+  | Empty cache | 1,067 ms | 0 |
+  | Driver cache only | 849 ms | 0 |
+  | Pipeline list only | 320 ms | 534 |
+  | Driver cache and pipeline list | 276 ms | 534 |
+
+- With just the driver file, the slowest entry frame logged 10 ms of pipeline creation inside an 855 ms
+  replay-tick interval. In the two runs with the list, 534 of 537 recorded pipelines were built ahead of play.
+  Three entries needed shaders missing from the prepared cache. The in-game translator still handled misses.
+- This is one replay per condition. In this sample, prewarming from the pipeline list gave the larger gain.
+  The largest gap with both files still exceeded a quarter of a second.
+- The rebuilt driver-cache-only replay logged 697 ms in command replay during an 887 ms entry frame, with
+  11 ms of pipeline creation. The following long frame logged 732 ms of command replay out of 754 ms.
+  The replay interval can include texture uploads, pipeline work and waiting within the walk. It gives a
+  narrower scope for profiling the remaining time.
+
+### Bug 47: warmed ASTC pack reads contribute to the Raceway entry hitch (open)
+
+- A warm-shader, warm-texture and warm-pipeline trace put 331 ms of a single entry frame inside indexed draw
+  commands. The texture report for that window recorded 202 pack reads and zero transcodes. In a separate
+  unprofiled run during host activity, the pack reported 2,712 ms reading cached data, and the longest entry
+  frame logged 2,752 ms of ASTC joins.
+- Slow frames can now log their busiest command type with `NXRT_VK_OP_TIMING=1`. The timed draw includes the
+  operations it calls, including texture preparation. This profiling mode is separate from the unprofiled timings.
+- An optional startup preload holds an immutable prefix of the existing ASTC pack in RAM. A fixture confirmed
+  byte-identical plain and compact entries and verified disk fallback for an appended entry. A background
+  Raceway run loaded the 56 MiB pack in 17 ms, served 240 of 240 pack hits from RAM in the first board-entry
+  texture report, and recorded a 423 ms longest present gap after the archive opened.
+- The same-build disk control completed after other game sessions closed. The first report with board
+  texture activity recorded 27 ms for 251 disk-path pack hits and 21 ms for 240 RAM hits. The longest
+  present gaps in the first 20 seconds after archive open were 349 ms on the disk path and 423 ms with
+  RAM preload. The pair verifies disk bypass while showing that the remaining gap needs further profiling.
+- Two background Galleria pairs on RTX 4060 Ti used the same shader and texture preparation and empty
+  application pipeline caches. A 64 MiB cap loaded a 56.7 MiB snapshot at startup in 15.9 and 16.9 ms.
+  The pack served all 178 and 183 entry hits from RAM. Pack work fell from 107 to 14 ms and from 120
+  to 15 ms. ASTC joins on the slowest frame fell from 50 to 9 ms and from 57 to 11 ms.
+  Longest present gaps were 820 and 842 ms in disk-then-RAM order, then 682 and 892 ms in RAM-then-disk
+  order. This supports keeping the preload optional.
+- Compact opaque entries now expand directly from the snapshot, removing a copy before BC3 expansion.
+  A native fixture compared every output byte for compact and full entries read from disk and RAM,
+  including an unaligned destination and a compact entry appended after preload. Four alternated
+  samples on a synthetic 4 MiB output level measured 0.281–0.346 ms per read before the change and
+  0.147–0.177 ms afterward. These timings isolate pack reads and expansion.
+- The rebuilt runtime reached the turn-one dice prompt from both disk and RAM with diagnostics off.
+  Those two verification runs measured 726 and 727 ms, respectively. A separate RAM-path replay
+  reached Galleria with Vulkan validation enabled and reported zero errors and ten previously seen
+  warnings about unused fragment output. Its lower frame rate put the scheduled capture beyond
+  the run, so the diagnostics-off runs provide the turn-one captures.
+
+### Bug 48: repeated memory-pool sorting during Vulkan board entry (fixed)
+
+- Raceway removes and adds hundreds of memory pools while the course loads. The first timed run measured
+  30.5 ms in Vulkan pool changes during a 165 ms early entry frame. Each pool registration sorted the full list.
+- New pools are now inserted at their address in the already ordered list. A fixture reproduced 261 registrations
+  with 1,517 existing pools and checked the resulting order against the full sort. It also verified lookups for
+  overlapping pools.
+- On the same warmed replay, the two full-sort controls spent 30.5 and 30.6 ms on pool changes in the first
+  slow frame after the archive opened. The updated renderer spent 2.8 ms. The longest present gaps over the
+  next 20 seconds were 286 and 294 ms in the controls and 287 ms with ordered insertion.
+- The optional load timing measured 98 ms of replay on a later 287 ms frame. The timed renderer work outside
+  replay was under 1 ms on that frame. No individual RomFS read or lock wait crossed 25 ms around entry in
+  this run. The remaining time is still unexplained.
+
+### Bug 49: two pauses remain during warm Vulkan Raceway entry (texture work fixed; pipelines in bug 64)
+
+- Two background replays used warmed shader, texture and pipeline caches on the RTX 4060 Ti. The first
+  pause lasted 165–166 ms just after the course archive opened. The presenting game thread spent 148–150 ms
+  in synchronization calls, with no single call over 6 ms and no timed Vulkan command replay.
+- About 1.6 seconds after archive open, the second pause lasted 289–356 ms. The same thread used 234–297 ms
+  of host CPU time. NVN calls took 97–147 ms including 92–142 ms replaying commands, and synchronization
+  calls took 51–60 ms. CPU time includes work inside the calls. The CPU use exceeds the total time in
+  the timed calls, so there is also CPU work to investigate outside those calls.
+- The same build with diagnostics off made it to turn one and recorded a 286 ms longest present gap
+  over the first 20 seconds after archive open. Use this control for the visible pause.
+- Two focused follow-up traces identified the same guest worker as the main source of early wakeups.
+  It released 25 and 27 condition waits of at least 1 ms, accounting for 124 and 134 ms, respectively.
+  The late pause used a different worker for the observed address waits. The exact jobs running on those
+  workers still need tracing.
+- Samples during the later pause repeatedly landed in recompiled game code and its vector-instruction
+  helpers, in Windows, and in Vulkan texture staging (bug 50). Samples include blocked threads, so
+  use the independent CPU timer to estimate active work.
+- The cross-renderer host trace on RTX 4060 Ti captured one fresh replay and one repeat per renderer
+  from the same turn-five checkpoint. On the repeats, the longest gap in the first eight seconds
+  after archive open was 446 ms on OpenGL and 264 ms on Vulkan. In seconds 11–18, the median was
+  about 16.7 ms on both and the longest gaps were 35 ms on OpenGL and 193 ms on Vulkan.
+  The warm Vulkan entry logged no new skipped draws in the measured window. Its slow-frame log showed
+  texture uploads and pool copies on the late entry pause. The first Vulkan replay skipped scenery draws
+  while shaders translated, so its frame timings represent a different workload. Retest with prepared
+  preview shaders, repeat each condition, and extend to the other release routes.
+- The longest gap in that Vulkan repeat's gameplay window ended at 96.1184 s. The slow-frame record at
+  96.12 s measured 197 ms, including 173 ms in pipeline creation. Two smaller nearby gaps also
+  coincided with pipeline work. This gives the prepared-cache follow-up a specific gameplay stall to check.
+- A follow-up using the preview's archive-prepared shaders and fresh pipeline and texture caches reached
+  turn five using scene-driven inputs. The trace measured separate 4.86 s and 5.01 s presentation gaps.
+  The matching frames reported 2.55 s and 3.50 s of pipeline creation, with additional texture upload
+  and decompression work. A capture confirmed the turn-five board and HUD after the pauses.
+- Repeating that Vulkan route with the caches retained lowered the longest gaps to 283 ms at entry
+  and 27 ms later on turn five. The entry frame with the largest pause showed texture and pool work.
+  The sampled window produced no new skipped draws.
+
+- On December 24, paired replays with diagnostics off traced the texture part of the entry pause to ASTC
+  conversion. The replay waited for the conversion workers before drawing the new board. Each run used the
+  setup-made shaders and fresh pipeline and driver caches. A texture pack prepared from every board and
+  minigame archive cut the entry window's texture work at Raceway from 957 and 1,089 ms to 140 and 130 ms.
+  ASTC waits fell from 897 and 1,026 ms to 78 and 71 ms, and conversions from 236–278 to 5. Galleria fell
+  from 1,038 and 1,003 ms to 133 and 122 ms. Without a pipeline history the longest gaps stayed 3–7 s,
+  dominated by pipeline creation (bug 64). With the history recorded by the first Raceway run, the longest
+  gap was 1,091 ms without the pack and 274 and 365 ms with it. A third pack run measured 1,000 ms where
+  one pipeline took 746 ms. One no-pack run also had a separate 6.6 s guest-side load wait with no GPU
+  submissions. Minigame Bay entry had 32–48 ms of texture work either way and did not regress.
+  Captures showed Raceway turn five and Galleria turn one drawn normally.
+- Fix: first-Play setup now prepares that texture pack (see section 3). The remaining entry pause is
+  pipeline creation on a first visit without a local history.
+
+### Bug 50: default Vulkan texture uploads still scan for optional BC1 hints (fixed)
+
+- The optional BC1 path uses alpha checks to decide whether an opaque texture can use a smaller format.
+  In both focused Raceway runs, the default BC3 path still spent time in the same opacity scan with BC1 off.
+- Texture creation now enables those upload scans only when the BC1 option uses them. A fixture verified
+  byte-identical BC3 staging with the option on and off, including transparent blocks, and verified that
+  the optional BC1 path still flags a transparent block for fallback.
+- With diagnostics off and identical cache seeds, one matched Raceway pair measured a 291 ms longest
+  present gap in the 20 seconds after archive open before the change and 268 ms after it. The updated
+  build rendered the first-turn sequence. Repeating the pair in reverse order measured 286 ms before
+  and 295 ms after. Median present intervals were 16.67 ms in all four runs. The change reduces texture
+  work as verified by the staging fixture, while the whole-pause timing varies across these replays.
+
+### Bug 51: Minigame Bay entry can pause with prewarmed Vulkan shaders (open)
+
+- With the preview shader set, a fresh Vulkan pipeline cache and a fresh texture cache, the Bay entry
+  trace recorded a 5.13-second gap. The matching frame spent 3.51 seconds building pipelines and
+  44 ms on texture uploads. The counters bracketing the entry showed no skipped draws. Later active
+  Lumber Tumble had a 16.67 ms median and a 76 ms longest gap in the nine-second sample before
+  results. The OpenGL first-run sample reached the same minigame and results.
+- A Vulkan repeat that retained the caches reached Free Play through the observed activity menu
+  and finished Lumber Tumble. Its longest Bay entry gap was 163 ms. In the active gameplay
+  window the median was 16.69 ms and the longest gap was 19 ms. The draw counters stayed flat
+  across both measured windows. The matched OpenGL repeat measured 243 ms on entry and 22 ms
+  during active play. Earlier fixed-input repeats entered Tag Match and were excluded from the
+  Lumber Tumble comparison.
+- The Windows preview's Lumber Tumble profile now prepares five additional character archives seen during Bay entry.
+  The same packaged route and texture setup missed 46 distinct shaders between Bay entry and the minigame archive
+  with the previous profile, and nine with the updated profile. Both runs drew Lumber Tumble and reached Free Play
+  results. Soundtrack and results landmarks were used to separate the Bay entry and minigame windows.
+
+- On the updated RTX 4060 Ti build, Minigame Bay opened with the shared shader seed and fresh Vulkan
+  texture and pipeline caches. The first 20 seconds contained a 1,544 ms present gap. The corresponding
+  1,545 ms frame included 1,473 ms in command replay, including 232 ms for pipelines and 49 ms for
+  texture uploads. The remaining replay time still needs tracing.
+- The entry capture showed the water, banks and docks, and the route reached the Free Play screen.
+  A repeat of the entry route on the same build using the first run's shader, texture and pipeline caches
+  built all 491 listed pipelines ahead and measured a 174 ms longest present gap in the same window.
+  The pair verifies a large drop with the caches warmed together. Isolate the cache types and investigate
+  how to prepare the useful entries during normal setup.
+
+- The validated Lumber Tumble route requested 122 distinct shaders between the minigame
+  archive opening and the results track. Preparing two local archives over the same seed
+  brought that to seven (94% fewer), the same seven keys the archive report could not match.
+  Both replays rendered gameplay and results and logged zero Vulkan validation errors.
+  They used the same checkpoint, runtime and texture pack with no replay pipeline seed.
+  CPU opponents varied. The standard archive reader found no exact key for the remaining
+  seven in the 934 local archives. Default first-run setup and those remaining shaders are open.
+
+- The Lumber Tumble development setup profile now prepares shaders from eight local
+  archives. A first-run test used the existing game build with fresh graphics caches.
+  Setup produced 1,861 shader entries and the separate texture option prepared 21 levels.
+  A repeat repaired one damaged shader and reused the rest. Normal Vulkan play reached
+  results and the live translator prepared all 11 minigame misses. Earlier Bay entry
+  recorded 46 misses, of which the archive report matched 36. Broader first-run coverage
+  and release packaging remain open.
+
+### Bug 52: Rainbow Galleria can reach turn one before Vulkan has its scenery ready (open)
+
+- On December 13, a matched OpenGL and cold Vulkan replay played Waluigi's first turn and advanced
+  to CPU play. At the first dice prompt, Vulkan had black floor and path surfaces while OpenGL
+  showed the board. Vulkan logged 253 distinct missing shaders in the first 20 seconds after
+  board open. The live translator prepared shaders during play. The scenery, the Lucky Space
+  roulette, and Bowser's movement were visible later in the Vulkan replay.
+- Repeating the first dice prompt with a Galleria shader cache prepared from local archives drew
+  the floor, paths and fountain. Both Vulkan runs started with empty texture and pipeline caches.
+  The prepared replay logged 10 distinct shader misses in the same 20-second window.
+- Resumed Offline Data slot four with the shared shader seed, Raceway's pipeline seed and an empty
+  texture cache. The Galleria archive opened and the turn-one HUD and characters rendered. At 12 seconds
+  after the archive opened, much of the board was still black. At 20 seconds, the later capture showed the
+  floor, paths, fountain and surrounding scenery. The translator was publishing missing shaders in this window.
+- The longest present gap in the first 20 seconds was 1,133 ms, with 16 gaps over 50 ms. The corresponding
+  frame spent 924 ms creating pipelines. Another frame recorded 662 ms of ASTC worker joins. Repeat with
+  Galleria's own warmed assets and verify the scenery at the same turn-one prompt.
+- With the prior replay's shader cache, Vulkan prepared 507 of 508 recorded pipelines before play.
+  The trace for frame 5570 recorded 1,152 draw attempts and no unavailable shaders, pipeline failures,
+  or unusable render targets. Boo's face, the Toad by the fountain, and parts of the upper-right planter
+  still rendered black. On the same checkpoint and turn-one prompt, OpenGL drew those areas in color.
+- The Vulkan frame logged 210 unwritten texture-array bindings across 32 distinct shader bindings.
+  These include indexed cube maps and 2D textures obtained from uniforms in the material shaders.
+  The trace also recorded 324 null sampled views. Trace the affected objects to their draws and verify
+  the texture handle layout before changing how Vulkan fills those arrays.
+- The translated shaders index the material handle table in eight-byte steps. Vulkan now writes
+  the indexed arrays whose texture and sampler come from the same handle word. Both follow-up
+  replays wrote all 210 previously unwritten array bindings at the turn-one frame. Across their
+  6,720 entries, 102 resolved to image views on the tested NVIDIA device. Boo, the Toad by the
+  fountain and parts of the planter still rendered black. The longest entry gaps were 484 and
+  320 ms, compared with 316 ms in the earlier trace, so a consistent timing change is undetermined.
+- A pixel trace targeted the Toad by the fountain. Two ordinary traces showed black at that point in
+  the scene's HDR target. In the marked trace the selected colour changed from magenta to black on
+  one opaque draw. Two later full-screen passes changed the marker to another value. The opaque
+  draw declared a 3D texture at one binding that Vulkan left null because the registered texture
+  was 1x1 and 2D. The same point in the OpenGL capture was pink. Verify what the shader should
+  sample through that binding before changing texture view handling.
+- A trial supplied the 3D lookup with the same neutral mapping used by OpenGL. The trace confirmed
+  the binding was written, and the Toad's pixel stayed black. A separate sample probe displayed
+  the fragment shader's sampled base colour at that pixel. The base texture returned colour before
+  the shader's remaining material work.
+- At the same pixel, all three colour channels were already zero before the final material branch,
+  which was skipped. The final colour calculation received a nonzero base-colour term and zeros
+  for both lighting-derived terms. The two lighting accumulators also entered the second lighting
+  stage at zero, and a zero mask read from the fragment storage buffer skipped that stage's loop.
+  Compare the light-list index and mask, and the earlier lighting inputs, on the matching OpenGL
+  draw to locate the first difference.
+- The matching OpenGL and Vulkan draws addressed the same first light-list word (5260) and
+  both saw zero masks. OpenGL still had nonzero values in both lighting accumulators before
+  the second loop. The directional contribution also differed at the sample, about 0.83
+  on OpenGL and zero on Vulkan. The base texture alpha and the red light colour both read 1.
+- Two ambient lighting inputs (bindings 9 and 11) were square, six-layer NVN textures
+  registered as 2D arrays. OpenGL sampled them as cubemaps. Vulkan had supplied 2D array
+  views to the cube samplers. Vulkan now creates compatible arrays with cube-view support
+  where the GPU supports the original format and usage, and binds matching cube views.
+- With the original material shader, Vulkan's selected HDR pixel gained colour on the same
+  Toad draw. The Galleria capture shows a shaded Toad, Boo and planter. Lighting still differs
+  from OpenGL in this capture, and first-run loading and the other boards still need coverage.
+- An NVIDIA validation replay reported cube-view mismatch errors on the previous runtime
+  and none on the candidate. Both runs reported the same shader-interface error. Validation
+  also reported a float-versus-integer texture-format mismatch on the candidate during board
+  entry. Its origin is still open.
+- The next validation replay identified the writer as `d15bc2ce354e4287`. Its output
+  carries integer register bits to an integer attachment through a float declaration.
+  Vulkan now selects an output-0 variant of the correct signed or unsigned type and
+  preserves those bits. The matching diagnostics-enabled replay no longer reported the
+  integer-attachment writer warning. The ordinary turn-one replay kept the cube lighting fix.
+- Six fragment shaders use unfiltered texel fetches to read integer flags or indices from
+  colour textures. Vulkan now selects an integer variant for scalar fetch-only samplers
+  when their bound texture is integer. It keeps the original register bits for later shader
+  operations and preserves the regular shader for floating-point textures. The variant is
+  selected during replay and can be reconstructed from pipeline history. A Galleria validation
+  replay selected all six variants from the original shader cache and reported no sampled-image
+  format mismatch. Signed, unsigned and multiple-fetch variants also passed SPIRV-Tools checks.
+- The two shader-interface errors came from pipeline pairs whose fragments declare
+  location 3 while their vertex shaders export only locations 1 and 2. A live replay
+  observed both pairs drawing with the third-texture flag clear and the slot unbound.
+  Vulkan now declares the missing full float-vector output on the vertex stage and
+  writes the existing NVN default, (0,0,0,1). The ordinary pipeline and replay prewarm
+  derive the variant from the pair. Aggregate interfaces and intermediate stages are
+  outside this correction. The matched Galleria replay cleared both stage-link errors.
+- With the same current validation layer, both runs still logged the warning about
+  an unused colour output on draws without that attachment. An older layer had also
+  reported multisample-state messages on both earlier builds.
+
+### Bug 53: setup has no shader cache for a board's first visit (partially addressed)
+
+- The preview launcher now prepares all five existing shader profiles from the local copy before the
+  first Vulkan launch. It marks the cache ready after all archives have passed and reuses completed
+  work on retry. A preview update or shader-cache reset rechecks preparation. OpenGL skips this step.
+- With an empty shader cache on the RTX 4060 Ti test system, the unpacked preview prepared 4,581
+  shaders from 41 archives. Play reached the game window in 5 minutes 31 seconds. The bundled
+  translator continued to fill runtime misses. A separate missing-archive test stopped before
+  creating a ready receipt. Switching to OpenGL let that test install launch without retrying.
+- Resetting the published Vulkan shader cache while keeping the intermediate translation data rebuilt
+  all 4,581 setup shaders and opened the game in 2 minutes 53 seconds. Repeat Play before the reset
+  reused the prepared cache and skipped the setup process.
+- During the reset replay's close, a renderer worker logged one more shader after the normal exit line.
+  Replay control now looks for the exit line in the current log after all replay processes have stopped.
+- The opt-in Windows preview ships SPIRV-Tools, the texture helper and embedded Python for setup and live
+  translation. Setup can populate fresh graphics caches from the player's archives using the unpacked launcher.
+- The experimental setup flag reads selected Switch 1 archives in place. It finds shader assets in
+  the SCNE table, reads the BNSH program descriptors and publishes through the existing Vulkan shader
+  cache. It uses the same key as the runtime. Of the 200 shader pairs captured by the Galleria
+  control replay, 171 matched the extracted records byte for byte.
+- Four selected archives produced 1,378 distinct shaders with zero translation failures. A fresh
+  Galleria replay started with only archive-built shaders and empty texture and pipeline caches.
+  At the same turn-one dice prompt, the floor, paths and fountain drew where the control had largely
+  black scenery. Some objects were still black and 70 distinct shader keys were first missed in
+  the 20 seconds after archive open, compared with 169 in the control with the earlier shared seed.
+- The archive-built replay still recorded a 2,555 ms longest gap with empty texture and pipeline
+  caches. Its slow frame logged 882 ms of texture upload work, including 843 ms waiting for ASTC.
+  These runs used different cache seeds. Use a matched cache test for an end-to-end speed comparison.
+  Setup still needs broader shader coverage and a plan for first-use texture and pipeline work.
+- The replay archive report found 60 of those 70 missing keys in twelve additional archives, mostly
+  shared and character assets. Preparing them increased the seed from 1,378 to 1,933 shaders with
+  zero translation failures. The expanded seed left 10 distinct misses over the same entry window.
+- The Windows preview's named Galleria profile includes the shared startup shaders and prepares 2,376
+  shader pairs. With the same turn-one checkpoint, texture preparation and empty pipeline cache, the
+  four-archive setup missed 70 distinct shaders in the first 20 seconds of entry, and the profile missed
+  10. The board and HUD rendered at the dice prompt in both runs. The longest entry gap was 1.99 seconds
+  in the control and 1.85 seconds with the profile in this single pair. The first large hitch remains.
+  None of those 10 live code blobs exactly matched a shader record found by the current archive
+  reader. Some black silhouettes still appeared at the turn-one prompt.
+- A fresh isolated setup fixture published 195 Minigame Bay shader entries and produced the
+  same set after resetting its shader cache. A damaged shader was repaired on retry and a
+  missing archive failed the preparation step while preserving the already prepared build.
+- The updated Galleria replay used archive-prepared shaders with empty texture and pipeline
+  caches and retained the restored Toad, Boo, and planter shading at the dice prompt. In a
+  20-second window after the board archive opened, it logged 10 distinct shader misses.
+  The same build with the warmed replay cache logged zero in that window.
+
+### Bug 54: Galleria's cold textures and pipelines delay entry with shaders prepared (open)
+
+- An optional bounded worker takes exact graphics pipeline keys as replay discovers them. The
+  recorder remains responsible for binds and can take a job the worker has yet to start. It
+  waits only if that job is active. If the 32 slots fill, subsequent binds use the
+  recorder-only path. Native fixtures covered ordered binding, copied inputs, active waits,
+  fallback, failed and mismatched pipelines, queue wrap, and shutdown.
+- Four background Galleria replays on the same RTX 4060 Ti executable kept command deferral,
+  shader preparation and texture seeds fixed. All had empty application pipeline caches and no
+  saved history, and all reached the turn-one dice prompt. The longest gaps in the first 20
+  seconds after archive open fell from 790 to 569 ms, and from 659 to 616 ms in reverse order.
+  The median later frame interval was 16.67 ms in all runs. The worker completed 187 and 202
+  requests in the two entry windows. The recorder waited 368 and 422 ms for active jobs and
+  used its full-queue fallback for ten binds in each run. Total recorder time resolving binds
+  fell in the first pair and rose slightly in the second. There were no failed binds or
+  skipped draws. A separate worker-enabled Khronos run reached Galleria with zero errors and
+  ten known warnings about unused fragment outputs.
+
+- The experimental recorder can resolve a whole graphics pipeline from the exact key built at
+  the draw. Replay computes the matching layout and can then prepare later commands while the
+  recorder resolves the queued bind in order. A native fixture checked copied keys, failed builds,
+  mismatched layouts, suppression of all graphics draw forms, and recovery at a valid bind or
+  command-buffer end.
+- Four exploratory background RTX 4060 Ti replays used the same executable, shader preparation,
+  textures and command deferral before the descriptor reuse fix in bug 60. Each started with an
+  empty application pipeline cache and no saved history.
+  Deferring pipeline creation shortened the longest gap in the first 20 seconds after board open
+  from 688 to 567 ms, and from 628 to 587 ms in reverse launch order. The two enabled runs moved
+  225 and 210 key binds to the recorder during this window. No pipeline binds failed, and all
+  four runs recorded ten distinct shader misses. The later-play median was 16.67 ms in every run.
+- On the reviewed build with the race fix, the same comparison measured 648 ms with synchronous
+  pipeline creation and 600 ms with deferred creation. The recorder resolved 207 key binds in the
+  entry window with no failed binds or skipped draws. Both runs reached the first-turn dice prompt
+  and later frame intervals had a 16.67 ms median. A separate Khronos validation replay reached
+  Galleria with zero errors, ten known unused-output warnings and no deferred bind failures.
+  Keep the experiment opt-in while coverage expands.
+
+- Optional Windows shader object preparation uses stable program keys and cached files already in
+  RAM to create shader modules and descriptor set layouts on a worker. The regular lookup checks
+  the translation chain before adopting a matching object. Missing files and failed speculative
+  builds follow the usual lookup and translation path. A native fixture passed 20 runs covering
+  duplicate requests, queue limits, foreground lock contention, failure recovery, chain replacement
+  and worker shutdown.
+- Four background replays on RTX 4060 Ti used the same final executable, prepared shaders and
+  textures, file prefetch, and empty application pipeline caches without a saved history.
+  The longest present gap in the first 20 seconds fell from 1,416 to 686 ms in the first pair
+  and from 776 to 742 ms in the reverse-order pair. The same ten distinct shader misses were
+  recorded in all four runs. Enabled runs used 226 and 209 prepared shader objects in the
+  entry window, with no stale objects or queue drops. Later-play median intervals were
+  16.67 ms in all four. Pipeline, upload and pool-copy times varied, so the full gap change
+  cannot be attributed to shader preparation alone. Keep the option off by default.
+- With a compatible local history and Khronos validation, the pipeline workers made 315 of 505
+  listed pipelines and the shader worker supplied 16 objects by the end of the board-entry run.
+  The replay reached Galleria and exited normally with zero validation errors and ten previously
+  seen warnings about unused fragment outputs.
+- A separate diagnostics-off Raceway replay with no saved pipeline history reached turn five, drew
+  Yoshi and the three item balloons in colour, and continued to Bowser's dice prompt.
+
+- A separate background profile used whole pipelines, shader file prefetch, prepared textures, and
+  an empty application pipeline cache with no recorded pipeline list. The slowest entry frame took
+  887 ms. Draw timing attributed 344 ms to pipeline lookup and creation, 135 ms to texture binding
+  within descriptor setup, and 83 ms to flight recording. The separate shader totals recorded 17 ms
+  in cache-file work and 54 ms in Vulkan shader setup. The run reached the turn-one dice prompt.
+  An earlier profiling attempt stalled during startup and was excluded from board timing.
+- Two diagnostics-off pairs then used the same rebuilt executable on RTX 4060 Ti, with those same
+  preparation conditions. Vulkan's disable-optimization flag for whole graphics pipelines reduced
+  the longest present gap in the first 20 seconds from 743 ms to 625 ms in the first pair and from
+  761 ms to 749 ms in the reverse-order pair. Pipeline work on the corresponding slow frames fell
+  from 278 ms to 250 ms and from 293 ms to 282 ms. All four replays reached the dice prompt and
+  closed normally. During seconds 10 through 20, median present intervals were 16.67 ms in all
+  four, and sampled median GPU time ranged from 3.04 to 3.17 ms per frame. The gain shrank to
+  12 ms in the repeat, so the prototype was removed.
+
+- Graphics pipeline libraries gave mixed results on RTX 4060 Ti. Four background replays used the
+  same checkpoint, shader prefetch, prepared textures, and empty Vulkan pipeline caches. The first
+  pair measured 0.86 s with whole pipelines and 1.06 s with libraries. Reversing the order on the
+  cache-fix build measured 0.71 s with libraries and 0.81 s with whole pipelines. All reached the
+  first-turn dice prompt. Keep the whole-pipeline path as the default and test pipeline preparation
+  that works on a fresh install without replay history.
+
+- The split shader timers attributed 1,521 ms of one cold slow frame to reading cache files and 62 ms to
+  Vulkan shader setup. Windows now has an opt-in background file prefetch using the existing shader pairs.
+- With the same prepared graphics data and no pipeline history, the longest gap in the first 20 seconds
+  of board entry was 1.67 s with prefetch off and 0.87 s with it on. The reverse-order repeat on the same
+  final executable measured 0.74 s with prefetch on and 1.88 s with it off. The prefetch runs loaded about
+  125 MiB of files. In the first 20 seconds of the opening movie the largest gap ranged from 0.20 to 0.24 s.
+  The remaining board-entry hitch and memory cost still need coverage across routes and GPUs.
+
+- A matched diagnostic pair with the same shaders, texture pack and checkpoint started with empty driver
+  caches. Loading only the local pipeline history built 315 pipelines ahead and reduced the longest
+  archive-relative present gap from 2.08 s to 0.37 s. Both reached the turn-one dice prompt. This still
+  requires history from an earlier run.
+- In a separate cold diagnostic pair the main slow frame was 2.28 s with pipeline-history recording on
+  and 2.22 s with recording off. Most time was inside indexed draws in both runs. This points away from
+  history writes as the source of the hitch.
+- Finer timing found 1.20 s inside flight recording, which asks for shaders before a draw looks them up.
+  With the recorder off on the same build, that time moved into the draw's shader lookup (1.05 s) and
+  the large gap remained. The next check is to separate cache file reads from Vulkan shader setup, then
+  try preparing the slowest part before the first draw.
+
+- On the RTX 4060 Ti, three diagnostics-off background replays used the same runtime, input route and
+  expanded shader seed. The longest present gaps in the 20 seconds after opening the board were
+  2,742 ms with empty texture and pipeline caches, 1,780 ms with warmed textures and empty pipelines,
+  and 301 ms with both warmed. Each cache condition was tested once.
+- The warmed runs started with the same 250-entry texture pack generated by the cold run. The final run
+  also reused the cold run's driver cache and recorded pipeline list. It built 315 of 505 pipelines ahead.
+  The other 190 required shaders absent from the startup cache. All three still logged the same 10
+  distinct shader misses during the board window.
+- The warmest replay reached the turn-one prompt with the board visible. Some small black silhouettes
+  persisted in both turn-one captures after the live helper had published all ten missing entries.
+  Compare the affected draws with the normal materials and check what the renderer actually loaded.
+- Setup now generates the texture pack from the Galleria archive alone. It wrote 958 unique levels
+  (56.7 MiB). The 218 overlapping entries in the 250-entry gameplay pack matched byte for byte.
+  A second setup reused every level. Two replays with archive-built textures and cold pipelines
+  measured longest present gaps of 1,878 and 1,759 ms. Texture worker waits on the slowest frame were 16 ms in each,
+  down from 848 ms in the empty-pack control. Small black objects still appeared at the first turn.
+  Parsing and cache creation also passed on the Raceway and Minigame Bay archives.
+- Setup installed a local history of 508 pipelines recorded by the Vulkan branch. Both replays used the
+  prepared shaders and textures with empty driver caches. Without the list, the longest Galleria entry gap
+  was 1,636 ms. With the installed list, it was 327 ms and 318 of the 508 pipelines were built ahead.
+  A separate legacy-list replay measured 356 ms with an empty driver cache. At turn one the black
+  objects were still visible. The setup path requires a history from a prior run on a matching GPU profile.
+
+### Bug 55: Raceway's turn-five item balloons can render black on Vulkan (partially addressed)
+
+- A copied turn-five checkpoint reached Boo's item sequence and Bowser's dice prompt.
+  The turn-five capture showed black item balloons while the course, karts, and HUD were shaded.
+- The first 20 seconds after the Raceway archive opened had 17 distinct shader misses.
+  All 17 matched shader records from two local archives. The full replay dumped 18 shader pairs
+  and all translated successfully.
+- Preparing `bd~bd00.nx.bea` and `chara~pc07.nx.bea` on top of the existing shader seed
+  eliminated entry shader misses on the repeat. Yoshi and the balloons had colour at the same
+  gameplay landmark. Use the archive preparation recipe when checking later turns. Default
+  setup still needs enough archive coverage for the complete first-run route.
+
+- The Raceway setup profile starts from the shared menu, board and character archives.
+  The initial profile prepared all 17 misses from the earlier replay seed before launch.
+  On a fresh graphics install it recorded 43 distinct misses in the first 20 seconds
+  after board entry. Adding seven character archives brought the count to 12 on a repeat
+  with the same save and a newly prepared texture pack. Miss sets differed between the
+  two runs. Both closed normally and the repeat showed Yoshi's coloured balloons and
+  CPU gameplay. The archive report associated five of the remaining misses with the
+  star object archive.
+
+### Bug 56: Windows preview updates miss newer Vulkan revisions
+
+- The updater previously looked only for the standard ZIP name and ignored the suffix when comparing versions.
+  Two previews on the same base version appeared equal, and a preview could be offered a newer standard build.
+- The updater matches each install with its own package type. Preview packages use `x.y.z-preview.N`, and the
+  version check includes the preview revision.
+- A loopback release fixture confirmed that a preview accepts its newer ZIP even when the standard ZIP appears
+  first. Older and cross-channel offers were ignored, a bad checksum left the install intact, and Undo restored
+  the previous release files.
+
+### Bug 57: a Vulkan startup failure leaves the player without a renderer choice in the launcher
+
+- The preview launcher exposes the renderer under **Settings > Graphics**. It saves the choice in the game's
+  `.ini` before the next launch. The Vulkan startup error points players back to this setting.
+- Background tests log the startup error and return an exit code, so the failure can be exercised off-screen.
+- On RTX 4060 Ti, an unavailable Vulkan device triggered the recovery message. Keyboard navigation in the launcher
+  switched to OpenGL and the same executable started. Switching back to Vulkan after clearing the device override
+  worked, with the other settings retained.
+
+### Bug 58: experimental Vulkan pipeline cache can return a mismatched layout (fixed)
+
+- Background preparation and gameplay can build the same entry. The experimental library path used
+  separate cache writes for the pipeline and its layout. A competing whole pipeline could leave the
+  linked pipeline's layout paired with it, or a reader could reach the entry between the writes.
+- The cache now publishes the winning pipeline and its layout together. Any losing pipeline is
+  released. Successful library parts notify the local driver cache writer, and the explicit renderer
+  teardown releases the cached parts and their layouts after releasing the finished pipelines.
+- A native fixture ran both publication orders, two concurrent publishers, failure recovery, an
+  allocation failure followed by a retry, and teardown ordering. It passed 25 runs with Windows locks.
+- With validation enabled on the RTX 4060 Ti, two workers built 315 pipelines from a previous play
+  session before Galleria opened. The game reached the first-turn dice prompt and closed normally.
+  The layer reported zero errors and ten warnings about unused fragment outputs. Earlier whole-pipeline
+  runs reported the same warning. The empty-cache library run saved a 3.7 MB driver cache.
+
+### Bug 59: Vulkan shader summaries omitted uniform-buffer texture bindings (fixed)
+
+- The per-shader log counted reflected bindings into a table that ended before the uniform-buffer
+  texture kind. Galleria uses that kind. The count could write beyond the diagnostic table.
+- The summary now includes that kind, checks the kind and available output space, and starts with
+  an empty string for shaders without bindings. A native fixture verified the count and output for
+  a mixture of uniform-buffer textures, regular textures and unrecognized kinds.
+
+### Bug 60: Vulkan pipeline statistics and descriptor reuse could race during background work (fixed)
+
+- The replay sampled counters that pipeline workers could update concurrently. Pipeline capture keys
+  also initialized on first use, which could happen on either thread. The replay lazily wrote a
+  shader's descriptor reuse flag while pipeline preparation could be copying that shader.
+- Pipeline counters now use atomic updates. The capture filter initializes before workers start,
+  and descriptor reuse eligibility is computed once from shader reflection and inherited by variants.
+
+### Bug 61: Cold Vulkan replays staged under the save library could lose live translation (fixed)
+
+- The first board sweep replay opened the Raceway archive but drew only clears. The runtime
+  logged that it could not find the live shader translator. The same build draws in place in
+  the dedicated Vulkan install.
+- The save-library replay directory sits beyond the runtime's checkout tool search. The
+  replay preparation script now offers `-AtWorkRoot`, which stages a fresh save and runtime
+  directly under the checkout's `_work` directory. The corrected cold replay started live
+  translation, populated its own shader cache and rendered Wiggler's first turn.
+- The replay tool also accepts `-Renderer opengl` or `-Renderer vulkan` to stage a comparison
+  directly. It changes only the replay's INI, including when the source has no renderer key.
+  Explicit Vulkan selection uses the placement needed by the live translator.
+
+### Bug 62: Vulkan can stop presenting in the Balloon menu before Raceway resumes (open)
+
+- The first cold background replay of the after-duel checkpoint stopped at 3,324 frames
+  before opening the board archive. The watchdog reported no GPU submits in its sample,
+  and the main guest thread was waiting on a condition variable. The window closed normally.
+- OpenGL and a second cold Vulkan replay using the same executable and checkpoint entered
+  Raceway. The repeat completed its last minigame and reached the awards. The trigger for
+  the first stall remains unknown.
+
+### Bug 63: first Vulkan Play waits several minutes for shader preparation (open)
+
+- On Windows preview 1.0.7-preview.21 and the RTX 4060 Ti test system, Play took 330.5 seconds to open the
+  game window from an empty shader cache. Setup processed 41 local archives for five profiles before
+  starting the game. Repeat Play reused the cache and opened the window in about one second.
+- The first-Play setup log reported 326.4 seconds across the sequential translation batches.
+  The cache-reset run reported 170.5 seconds for the same 4,581 shaders. Time the translation
+  and post-processing stages separately, then compare bounded parallel batches against the
+  current output before changing the setup defaults.
+- The Wiggler board archive opened 87.8 seconds into the separate gameplay replay, after the intro and
+  timed menu navigation. Measure board loads separately from shader setup and navigation.
+- Before enabling Vulkan by default, reduce the wait on the Play path. Measure time to the game window
+  and to the first playable scene from a clean install and after a reset. Verify that faster preparation
+  still draws the first-visit scenery and minigame pickers and preserves cancellation and OpenGL recovery.
+- Stage timing (Dec 23): archive preparation now reports the summed time of each step. Sequentially, the
+  4,581 preview shaders took 354.6 s on the 24-thread test desktop: Python edits, reflection and publishing
+  112 s, the per-vertex-shader `spirv-opt` integer-input analysis 87 s, the two translator runs 92 s, the
+  compressed intermediate store 49 s and job building 14 s. Archive reads took under half a second.
+  Every step waits on one process, so the CPU stays mostly idle.
+- Fix: `nxs_archive.py --jobs N` (1–4) plans every archive's batches first, each missing shader once from the
+  first archive that has it, in the same sorted batches of 48 as before, then runs them in worker processes.
+  Setup passes half the logical processors, from 1 to 4. Threads reached only 2.4× on a two-archive sample
+  because the Python steps serialize. On the full set, two jobs took 217.5 s and four took 112.8 s (3.1×).
+  The published `vk` folders of the sequential, two-job, four-job and launcher runs were byte-identical to
+  each other and to the replay-tested wave23 seed (9,163 files), so no new game replay was needed for visuals.
+  The launcher's `prepare_vulkan_shaders` path took 128 s wall time and reported batch progress as
+  "Preparing Vulkan shaders (n of 4581)".
+- Cancellation: the launcher stops the whole process tree, which left no workers or translator processes.
+  Stopping only the Python parent originally left four workers running. Setup now places itself in a
+  kill-on-close Windows job before starting workers, and the same test left none. A killed run can leave
+  a `.tmp-*` file in the intermediate cache; lookups ignore it.
+- Packaged check (Dec 23, 1.0.7-preview.22 on the RTX 4060 Ti desktop, 24 logical processors): the 951-file
+  ZIP passed its manifest and game-data audit. The OpenGL override skipped Vulkan preparation. From an empty
+  shader cache, Play prepared 4,581 shaders in 119.3 s with four jobs and reached the game in 123.7 s
+  (330.5 s on preview.21). The Wiggler route entered the board and drew the full picker backdrop
+  (`wave26-packaged-wiggler-picker.png`, private). Repeat Play reached the game in 0.5 s without setup.
+  After removing the published cache and keeping intermediate translations, Play reached the game in
+  57.7 s (173.3 s on preview.21).
+- That reset still spent 98 s of summed worker time in the `spirv-opt` integer-input analysis, which reran
+  on unchanged translations. The cache now stores each analysis next to its translation, keyed by the
+  `spirv-opt` binary and the analysis code. A standalone reset of the full set fell from 55.8 s to 32.1 s
+  of preparation. Cold and reset outputs were byte-identical to the replay-tested seed. Four-job cold runs
+  measured 112.8–129.9 s across this batch, with every stage slower in the slowest run.
+- Compression level is not the store cost: zlib level 6 takes about 1 ms per entry. The remaining reset time
+  is module parsing, edits and file writes in the finish step.
+- Setup coverage (Dec 23): a six-route suite with only the 4,581 profile shaders still hit 80 to 98 distinct
+  misses per route, 116 across all six. Coverage reports matched 79 of them to local archives: the common menu,
+  coins and the character models in each lineup. The other 37 matched no archive; the game builds them at
+  runtime, so setup cannot prepare them from the install. A Goomba run that entered a minigame and opened block
+  objects added 26 more archive matches.
+- Setup now also prepares every character model (`chara~pc*`/`chara~npc*`, not the motion archives), every
+  board object, the common menu and coins before first Play. The receipt records the archive set, so a release
+  that changes it prepares the additions. Preparing all boards and minigames would add 14,153 shaders and about
+  331 s, so a background step prepares them after the game opens (see Features).
+- Packaged check on preview.24: first Play prepared 5,823 shaders and reached the game in 189.5 s. The same set
+  took 183.1 s standalone while other desktop programs used about 40% of the CPU. The earlier 5,725-shader
+  preview.23 run took 152.1 s on the quieter system. The background step prepared 14,724 shaders in 751 s with
+  two workers while the Wiggler route played. After board entry, that run had 18 slow frames (worst 279 ms),
+  against 14 to 18 (worst 210 to 269 ms) in the two previous packaged runs without it.
+- With only setup-made shaders, the six routes reached the same landmarks, entered three minigames and logged
+  zero validation errors. Live translations fell to the 29 to 36 runtime-built shaders per route. Skipped
+  draws fell about 80% (Wiggler 5,682 to 1,096; Bay 4,404 to 984), mostly during the boot logos, intro and
+  title screen of the first launch. Later launches find those shaders in the cache.
+- Still open: repeat first Play on the Legion Go and other release hardware, where the background step will
+  compete with the game for fewer cores, and retest cancellation and OpenGL recovery there.
+
+### Bug 64: Vulkan can stall entering the first menus after shader preparation (open)
+
+- On the RTX 4060 Ti, a replay started with the 4,581 shaders from the preview profiles and empty
+  application pipeline and texture caches. The first menu stopped presenting for 13.65 seconds,
+  from 32.06 to 45.70 seconds after launch. This happened after the game opened.
+- The matching Vulkan slow-frame record reported 13.45 seconds in command replay, including 7.33
+  seconds building pipelines. The archive-produced shader cache was already in place. A fixed input
+  schedule reached the Balloon map but missed the planned Raceway entry.
+- Reproduce with a fresh application pipeline cache and scene-driven inputs. Measure the pipeline
+  work and the rest of command replay separately before choosing a fix. Keep this in-game stall
+  distinct from the first-Play setup wait in bug 63.
+- On a second replay with a freshly staged application cache, the longest initial menu gap in the same
+  archive-relative window was 3.84 seconds. The scene-driven inputs reached Raceway afterward.
+  Driver cache state was not verified across the two launches.
+- A replay of the Raceway checkpoint compared three application cache states on RTX 4060 Ti, with
+  the same 4,581 prepared shaders and no texture pack in each. The longest first-menu pause
+  was 3.29 seconds with no history, 214 ms with the history alone, and 227 ms with history and
+  the cache compiled during setup. Raceway entry measured 4.13, 1.03 and 1.15 seconds, respectively.
+  Pipeline work accounted for 2.25 seconds on the first run's longest entry frame and was absent
+  on the corresponding long frames when the history was supplied. Those frames still spent
+  roughly 0.8 seconds preparing and uploading textures.
+- Local setup combined the Plaza, Raceway and Bay histories and compiled 707 of 816 pipelines
+  in 10.84 seconds. The cache used about 34 MiB. A later launcher smoke test built the same 707
+  entries in 2.08 seconds and saved about 17 MiB. The remaining 109 graphics pipelines referenced
+  137 shader keys absent from the archive-prepared profiles. The compiled cache shortened
+  background prewarm in this comparison. Keep compilation opt-in pending repeats that establish
+  a benefit over a history alone and confirm the remaining texture cost.
+- Minigame Bay entry paused for 4.69 seconds with no history, 159 ms with the history alone and
+  173 ms with history and the compiled cache. The fresh-cache pause included 3.56 seconds of
+  pipeline work. The no-history and compiled-cache runs continued through Lumber Tumble results.
+  Each condition was sampled once per route, and the system driver cache state could not be
+  independently verified.
+
+- The December 24 texture-pack replays (bug 49) left pipeline creation as the main cost of first
+  visits without a history: 2.1–3.4 s on Raceway's worst entry frame, 3.4–3.5 s at Minigame Bay and
+  4.1–4.3 s at Galleria.
+
+### Bug 65: a stale Vulkan layer manifest from another program counted as a validation error (fixed)
+
+- With validation enabled, every replay on the RTX 4060 Ti desktop logged one `[RED] validation` error at
+  startup: `loader_get_json: Failed to open JSON file` for an overlay layer manifest left by another
+  program's installation. The checker therefore failed each route even though the renderer logged no
+  validation errors.
+- Cause: the debug messenger counted every error-severity message, including the Vulkan loader's own
+  general messages about the system's layer setup.
+- Fix: messages the loader reports as `Loader Message` without the validation or performance type are now
+  logged as `[vk] loader: ...` and kept out of the validation totals. The six-route suite then reported
+  zero errors, with the loader line still in each log.
+- The first rerun still counted the message because `tools/dev/playtest-build.ps1` linked the existing
+  `build/nvn/libnvn.a` without rebuilding it. The playtest builder now refreshes the Vulkan layer first
+  when the checkout builds it, so `runtime/nvn` edits reach the branch install.
+
+### Bug 66: Big-Top Quiz samplers exceeded the Vulkan LOD bias limit (fixed)
+
+- The first Vulkan Free Play pilot with validation on logged three `[RED] validation` errors in Big-Top Quiz on
+  the RTX 4060 Ti: `vkCreateSampler(): pCreateInfo->mipLodBias (-32.000000) ... is greater than
+  maxSamplerLodBias (15.000000)`, plus one at -17.3. The minigame drew normally.
+- Cause: the game's sampler LOD bias was passed to Vulkan unchanged. Vulkan requires its magnitude to stay
+  within the device's `maxSamplerLodBias`. OpenGL clamps an oversized bias to its own limit.
+- Fix: Vulkan samplers clamp the bias to the device limit, which matches what OpenGL draws.
+
+### Bug 67: an integer texture in a float-sampled array slot failed validation (fixed, retest pending)
+
+- During the Vulkan Free Play sweep, one frame of a follow-on Sleight of Shell round logged eight `[RED] validation`
+  errors on the RTX 4060 Ti: `the combined image sampler descriptor ... Index 8 / Index 11 ... requires FLOAT
+  component type, but bound descriptor format is VK_FORMAT_R8G8B8A8_UINT`. The minigame drew normally.
+- Cause: entries of the shader's texture array held an 8-bit integer texture while the shader samples floats.
+  Maxwell hands the shader the integer bits, which read as a denormal near zero. No Vulkan view keeps those bits
+  for 8- and 16-bit formats; 32-bit ones were already viewed in the shader's class.
+- Fix: such a slot gets the null descriptor, which reads 0, and the log notes it once.
+
+### Bug 68: Chomp Wash's scaled copy read past its source texture (fixed)
+
+- The Free Play sweep logged eight `vkCmdBlitImage(): pRegions[0].srcOffsets ... x is 383 and srcOffsets[1].x is
+  1154 which exceed srcSubresource width extent (1152)` errors in Chomp Wash on the RTX 4060 Ti.
+- Cause: the game's scaled texture copy reaches two texels past the source edge. Vulkan requires blit regions to
+  stay inside the level; the console's copy engine clamps its reads.
+- Fix: the blit keeps the part of the source rectangle inside the level and the matching share of the
+  destination. A rerun of Chomp Wash on the fixed build logged zero validation errors.
+
+### Bug 69: one unreadable texture asset stopped texture preparation (fixed)
+
+- Preparing textures for every board and minigame archive stopped after the first archive with
+  `invalid BNTX texture dimensions or mip count`. One texture asset in the Goomba Lagoon archive
+  had a mip count the reader rejects, and the error ended the whole run.
+- Fix: the tool skips a texture it cannot read, reports the count for that archive, and leaves that
+  texture to the game's own conversion during play. The full set then prepared 12,939 levels.
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
@@ -890,6 +1793,47 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   against the original words of 1.1.0; sites from Fl4sh's 21:9 mod), cameras follow a change on the next frame
   (bug 39) and the HUD camera is widened by the runtime (bug 40). Code and runtime must match: `RtAPI` gained
   `tune`, so the code ABI is 2. A higher resolution scale keeps a wide picture sharp.
+- Vulkan first-Play setup also prepares the texture pack for every character, board and minigame archive.
+  It runs beside the shader batches in one below-normal-priority helper and writes `astc_cache` beside the
+  game, with a receipt so later Plays skip it. On the RTX 4060 Ti, first Play took 155.7 s with textures
+  instead of about 152 s, for 12,939 levels in 0.66 GB. Boards then open without waiting for ASTC conversion
+  (bug 49). A failure does not stop Play; textures left out are converted while the game runs.
+
+- Vulkan first-Play setup also prepares the shaders the game built while it ran in earlier sessions. These
+  come from no archive, so a shader-cache reset or an update used to leave them to live translation at boot
+  and the title screen. The runtime keeps their source in `Jamboree_nvn/cache/dumps`, and setup now runs the
+  live translator's `--prewarm` pass over that folder after the archive step. On the RTX 4060 Ti, the 32
+  dumps from a Minigame Bay session were rebuilt in 2.1 s, byte-identical to the live-built shaders. A failed
+  entry does not stop Play; the game translates it as before.
+
+- With Vulkan selected in the Windows preview, the launcher starts a low-priority background step after the
+  game opens. It prepares shaders for every board and minigame archive that first Play left out, with half
+  the first-Play workers, one copy at a time, and records a receipt when it finishes. Its log is
+  `recompdata/vulkan-background.log`. A cut-short run resumes on the next Play.
+
+- The Windows playtest builder and background runner select the current branch's dedicated install.
+  Existing test folders can still be selected explicitly for isolated runs.
+- A completed isolated replay can be captured as a named, checksum-verified save-library checkpoint.
+- A running background replay can receive a key or chord, write a source screenshot, or close through its own window.
+- The Windows Vulkan preview launcher saves the **Settings > Graphics > Renderer** choice for the next launch.
+- Optional load diagnostics report slow RomFS reads and pool setup, Vulkan work outside command replay,
+  and the presenting thread's CPU time, waits and calls during long gaps. The focused trace records
+  wakeup sources and samples the main thread around an archive load.
+- The Vulkan replay timing tool compares completed replays over the same window after a named archive read.
+- Windows Vulkan development setup can merge compatible local replay histories in priority order.
+  The optional `--compile-vulkan-pipelines` step compiles their available pipelines before gameplay,
+  using the local GPU and prepared shader cache. See the developer guide for the isolated setup command.
+- Experimental setup accepts repeated `--prewarm-vulkan` archives and builds the local Vulkan shader cache
+  from the player's RomFS. The opt-in step also runs for an already prepared game.
+- Experimental setup accepts `--prewarm-vulkan-profile galleria`, `--prewarm-vulkan-profile lumber-tumble`, or `--prewarm-vulkan-profile raceway` for the route's local shader set. A profile can be combined with individual archives.
+- Experimental setup accepts repeated `--prewarm-vulkan-textures` archives and builds the local
+  texture pack from the player's RomFS with the runtime's conversion code.
+- Experimental setup installs a local Vulkan pipeline history for the matching graphics configuration.
+- Optional Windows Vulkan shader preparation uses stable registered keys to make shader modules and
+  descriptor set layouts from files already in RAM. A completed object is adopted only after the
+  regular shader cache confirms the same file pair.
+- The shader archive coverage report uses a completed replay to suggest additional archives to prewarm
+  and records which shader keys remain unmatched.
 - Diagnostics for bug reports (bugs 33-34, issues #32 and #34):
   - Log header (`main.c` `log_header`): `system:` Windows build (and Wine), CPU, threads and RAM; `build:` the
     OpenJamboree release, game version and code from `openjamboree_build.json`; `started by:` RecompLauncher and its
@@ -1003,8 +1947,31 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
 
 ## 4. Diagnostic switches added
 
+- `NXRT_VK_DEFER=1` records Vulkan commands on a worker. With `NXRT_VK_DEFER_PIPELINES=1`, the worker
+  can also create whole graphics pipelines from exact draw keys. With both options on,
+  `NXRT_VK_DEFER_PIPELINE_WORKER=1` gives those keys to a bounded compiler thread. It is opt-in.
+  Deferred pipeline creation starts disabled and uses the usual pipeline path with libraries,
+  executable statistics or per-draw GPU checkpoints.
+
+- `NXRT_VK_SHADER_PREPARE=1` enables the Windows shader object worker and file prefetch. Its log
+  reports objects made, used, discarded after a cache change, and requests dropped at the limit.
+
+- `NXRT_VK_PIXELTRACE=present,width,height,x,y[,mark]` reads a selected pixel after each eligible Vulkan draw
+  in the following frame, with a limit of 1,024 samples. Combine it with a pass dump to resolve raw
+  pixel values to the draw and shader key.
+
+- The Vulkan control pipe's `texdump trace` command collects image dumps and a pass log from the same frame.
+- Vulkan's existing `NXRT_VK_PASSDUMP` trace numbers draw attempts and reports skipped draws, shader
+  keys, and whether sampled texture views were written or came from a reused descriptor set.
+
+- Native Vulkan (bugs 37–38): `NXRT_TEX_ORDER=tx1` or `switch2` overrides the runtime's texture byte order selection for
+  Vulkan texture I/O. `NXRT_VK_SHOT_WINDOW=1` adds a `.window.png` for the same present as each requested source capture.
 | Env var | Effect |
 | --- | --- |
+| `SWR_TRACE_PRESENTS=1` | writes successful host present times to `host-presents.csv` on the log clock for OpenGL and native Vulkan |
+| `SWR_LOAD_TIMING=1` | records slow RomFS reads and lock waits (25 ms), NVN pool initialization (5 ms), and Vulkan work outside replay on slow frames |
+| `SWR_GUEST_TIMING=1` | records CPU usage and time in NVN and guest syscalls between the same thread's presents (50 ms or longer) |
+| `SWR_GUEST_FOCUS=<RomFS path substring>` | traces main-thread waits after the first matching extracted RomFS read and samples the main thread on Windows |
 | `SWR_DRAW_SYNC=1` (with `SWR_NO_GLQ=1`) | `glFinish` after every draw, logs each draw and the slow ones |
 | `SWR_NO_TUNE_SITES=1` (when recompiling) | builds without the live settings in the code (widescreen off, the game's own constants) |
 | `SWR_TEST_UI_DUMP=1` | 1.5 s after the F1 settings menu opens, saves the whole window as drawn to `captures/settings_window.ppm` |
@@ -1128,10 +2095,105 @@ Note: the minigames and boards are NROs in `romfs/nro/NX_Release/`. The recompil
 
 ## 7. Playtest log (found, not all fixed yet)
 
+- 2026-12-06, background Vulkan on RTX 4060 Ti: the opening played, Q+E advanced to player count, and the Tegra X1 byte
+  order cleared the repeating gaps in the title logo, player-count text, and menu background. After player count, the
+  replay showed a black picture with the skip prompt, then reached Mario Party's Offline Data menu around 99 seconds.
+  Baseline and both rebuilt test processes closed normally. OpenGL also reached player count and exited with code 0,
+  and its title capture confirmed the missing Vulkan backdrop. See bugs 36–39.
+- 2026-12-06, background Vulkan bindless follow-up on RTX 4060 Ti: the title sky, balloons and characters rendered.
+  The replay reached Mario Party's Offline Data menu with the blurred scenery behind the selection panel. All four
+  1280×720 source/window capture pairs matched byte for byte and the process exited normally.
+- 2026-12-06, background Vulkan board resume on RTX 4060 Ti: the copied checkpoint entered Roll 'em Raceway.
+  The first CPU turn showed the HUD while shaders translated. A later CPU dice roll showed the track and kart.
+  See bug 40.
+- 2026-12-06, paired warm-cache Vulkan Raceway resumes on RTX 4060 Ti: both rendered the first turn from the same
+  checkpoint. Missing-target skips fell from 16 per frame to zero after allowing empty color slots. See bug 41.
+- 2026-12-06, paired cold and prewarmed Vulkan Raceway resumes on RTX 4060 Ti: the first-turn course and kart
+  were visible at present 4,900 with prewarming. The cold capture at that present showed the HUD and dice over
+  black. The two runs exited normally. See bugs 40 and 44 for the shader skips and the remaining entry stall.
+- 2026-12-06, four Vulkan Raceway texture-pack replays on RTX 4060 Ti: the course, karts and turn HUD rendered
+  on entry with both pack conditions and prewarmed shaders. All four runs exited normally. See bug 44 for
+  archive-aligned present gaps and ASTC timings.
+- 2026-12-06, four Vulkan Raceway pipeline-cache replays on RTX 4060 Ti: a seeded pipeline list shortened the
+  entry hitch. The longest present gap fell from 1,067 ms with both seed files absent to 276 ms
+  with both loaded. See bug 46 for the conditions and individual results.
+- 2026-12-06, background Vulkan Raceway with an ASTC pack in RAM on RTX 4060 Ti: the copied checkpoint
+  opened the board and the runner closed with exit code 0. The first entry texture report served all 240
+  pack hits from RAM. The same-build disk control also completed. See bug 47 for the comparison.
+- 2026-12-06, background Vulkan Minigame Bay on RTX 4060 Ti: the copied Minigame Bay save reached Free Play, selected
+  Lumber Tumble, played a round and returned to the Free Play results menu. Several scenes rendered partially black
+  while shaders translated. Later captures showed the bridge and water during the round. The missing-target counter
+  stayed at zero through the replay.
+- 2026-12-06, Vulkan Minigame Bay prewarm on RTX 4060 Ti: the two 115-second runs opened the same Bay archive
+  around 82 seconds. The capture at present 4,900 shows Free Play characters over black with the empty shader
+  cache, and Bay scenery during the prewarmed entry transition. Final cumulative missing-shader skips were
+  1,707,890 cold and 1,169 prewarmed. The prewarmed count stayed at 1,169 from before the archive open through
+  exit. Both runs exited normally. The retry used extra intro-skip inputs and overlapped other game sessions,
+  so its timings are unsuitable for a frame-time comparison.
 Everything seen in manual and scripted play goes here first, fixed or not, so nothing gets lost.
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-24 | Vulkan Free Play sweep with validation, setup-only shaders (RTX 4060 Ti, background) | All 107 unlocked minigames played, matching the OpenGL baseline: 100 to the results menu, two to their results stage and five to the time limit while drawing normally. Motion games ran as one Joy-Con. Validation found and the sweep verified fixes for an oversized LOD bias, an integer texture in a float slot and a blit past its source. | Free Play coverage verified; five games locked on the test save. |
+| 2026-12-24 | Vulkan texture pack pairs (RTX 4060 Ti, background, diagnostics off) | Raceway, Galleria and Minigame Bay entries with and without the setup texture pack, two each, plus a Raceway pair with a pipeline history. The pack cut entry texture work from about 1 s to 0.13 s at Raceway and Galleria, and the longest Raceway gap with the history from 1.09 s to 0.27–0.36 s. Bay did not regress. Captures drew Raceway turn five and Galleria turn one. One no-pack run had a separate 6.6 s guest-side load wait. | Texture pause fixed (bug 49). Pipeline creation without a history remains (bug 64). |
+| 2026-12-23 | Six-route Vulkan validation suite with setup-only shaders (RTX 4060 Ti, background) | Wiggler, Galleria and Goomba reached their boards and minigame pickers. Raceway reached turn five, Minigame Bay played Lumber Tumble through results, and Party Plaza reached the on-foot view. Each route logged zero validation errors and the ten known unused-output warnings. The shaders came only from packaged setup and the background step. The captures showed complete boards, pickers, the minigame and the plaza. | NVIDIA validation and setup shader milestones verified. The 37 runtime-built shaders still translate live on first launch (bug 63). |
+| 2026-12-23 | Packaged preview.22 to preview.24 first Play (RTX 4060 Ti, background) | First Play reached the game in 123.7 s (4,581 shaders), 152.1 s (5,725) and 189.5 s (5,823, under other desktop load). Each drew Wiggler's board and picker. Repeat Play took 0.5 s. Cache resets took 57.7 s and then 31.9 s. The background step prepared board and minigame shaders during play without a measurable change in slow frames. | First-Play wait cut from 330.5 s; owner playtest pending. |
+| 2026-12-16 | Local Vulkan pipeline preparation (RTX 4060 Ti, background) | Tested no history, history alone, and history plus a setup-compiled cache on the same Raceway and Bay checkpoints. All Raceway runs reached turn five. The no-history and compiled-cache Bay runs reached Lumber Tumble results. The history captured most of the observed entry gains. Texture preparation remained the largest part of the Raceway hitch. | Opt-in development setup verified on one GPU. Repeats, missing shader coverage, and the setup delay remain open. |
+| 2026-12-16 | NVIDIA cross-renderer timing baseline (RTX 4060 Ti, background) | Captured Raceway turn five, Minigame Bay and active Lumber Tumble through results, and Party Plaza by Guide Toad. A prepared Vulkan run caught a 13.65-second first-menu pause, and the recovery reached the board using scene cues. Prepared first visits paused for 4.86 seconds entering Raceway and 5.13 seconds entering the Bay. Vulkan cache repeats cut both entry gaps below 300 ms. On foot in Party Plaza, the longest gap in the paired ten-second first-run samples was 27 ms on OpenGL and 18 ms on Vulkan. | The milestone has an observed NVIDIA baseline. Release-grade repeats, memory measurements, and other GPUs are still open. |
+| 2026-12-16 | Roll 'em Raceway turn five, shared timing trace (RTX 4060 Ti, background) | Four runs used the same runtime, checkpoint, and input schedule. Both renderers reached Bowser's turn and drew the course. Each renderer ran once with a fresh replay cache and once with its cache retained. The first Vulkan run skipped scenery draws during entry. The Vulkan repeat drew the board and showed a longer gameplay pause than the OpenGL repeat in the sampled window. | Cross-renderer timing verified on one route. Release comparison and treatment of remaining hitches are open. |
+| 2026-12-16 | Windows Vulkan preview 1.0.7-preview.21, Mega Wiggler's Tree Party (RTX 4060 Ti, background) | First Play prepared 4,581 shaders from 41 archives and reached the game window in 5 minutes 31 seconds. Wiggler's terrain, water and first-turn minigame picker backdrop were visible. Repeat Play skipped preparation. A reset of the published cache rebuilt the full shader set. A missing archive stopped Vulkan setup, and OpenGL then started cleanly. | Packaged first Play, repeat Play, cache reset and OpenGL recovery verified on RTX 4060 Ti. |
+| 2026-12-11 | Raceway shader object preparation (RTX 4060 Ti, background) | The prepared shader and texture caches started with an empty application pipeline cache and no saved history. The replay drew the turn-five item balloons and continued to Bowser's dice prompt. | Second route verified with shader preparation enabled. |
+| 2026-12-14 | Goomba Lagoon turn-two High Tide (RTX 4060 Ti, background) | Vulkan played the first board minigame and returned to the board at High Tide with water, platforms and a playable turn-two prompt visible. OpenGL restored the captured turn-two save and drew the same tide state during CPU movement. | Turn-two High Tide and checkpoint restore verified. The tide-change animation still needs a matched capture. |
+| 2026-12-15 | Mega Wiggler's Tree Party picker, minigame and Big Move (RTX 4060 Ti, background) | A fresh Vulkan shader cache drew the first-turn picker. The replay finished Sled to the Edge, returned to the board and showed Wiggler's Big Move. OpenGL reopened the resulting turn-two checkpoint. | Third prepared picker and Wiggler's board event verified. The Big Move captures came from different turns. |
+| 2026-12-15 | Goomba Lagoon turn-two picker (RTX 4060 Ti, background) | Both runs restored the same checkpoint. The old shader profile drew players over black. Adding only the resident archive drew the island behind the lineup. Both opened the selected minigame archive. | Verified the prepared picker backdrop on a second board. The minigames differed between replays. |
+| 2026-12-15 | Raceway picker on fresh Vulkan setup (RTX 4060 Ti, background) | The old setup drew a black picker backdrop. A repeat with just the two missing shaders prepared drew the 1-vs-3 backdrop. An empty-cache setup using the updated archive profile also drew it in the four-player lineup and opened Stamp Out! | Prepared restart and first-visit picker passed on the tested checkpoint. |
+| 2026-12-14 | Full Raceway party (RTX 4060 Ti, background) | Started a new 10-turn party in a copied Offline Data slot. The normal Play prompt restored the same party at turn two, then at turn nine after the test timer elapsed. It returned from Peach's Day Off, finished Sled to the Edge, and showed the winner, Star Graph and detailed results. Finishing awarded 1,000 Party Points, one achievement and Pro Rules, then returned to the Mario Party menu. After a clean close and reopen, the player returned to Party Plaza and saw First-Time Partygoer in Data House. The rewards track showed 1 of 50 rewards and the first rank-up at step 10. | Full-party, save-and-restart and achievement persistence verified. The first rank-up and board unlocks remain open. |
+| 2026-12-14 | Raceway prepared finale (RTX 4060 Ti, background) | Archive-prepared Vulkan drew the coin award scenery. The 1-vs-3 final picker still had a black backdrop, with no missing shader keys in its logged selection window. Cookie Cutters played to completion, and the results included the winner, Star Graph, Bonus Stars and Spaces Visited. | A same-checkpoint OpenGL replay drew the track at the equivalent 1-vs-3 lineup. The Vulkan backdrop is still open. |
+| 2026-12-14 | Raceway party results (RTX 4060 Ti, background) | One Vulkan replay stopped in the Balloon menu. OpenGL and a cold Vulkan repeat resumed the same checkpoint. The repeat finished Domination, drew the winner and rendered the results Star Graph with final bonus-star steps. | Vulkan results verified from turn 10. The Balloon stall, the picker backdrop and progression after results remain open. |
+| 2026-12-13 | Raceway late-turn checkpoints and finale route (RTX 4060 Ti, background) | Both renderers drew Bowser at the last-turn coin award. Cold Vulkan showed black karts and finish-line scenery that drew later. Vulkan played All the Marbles and returned to the board. OpenGL restored a captured late-turn save and advanced through the last minigame to the winner announcement and Star Graph. | Captured private late-turn saves. A save taken during the ceremony restored Peach's earlier board turn. Vulkan party results and normal rank progression remain open in this run. |
+| 2026-12-13 | Galleria first played turn and Wiggler crossing (RTX 4060 Ti, background) | Galleria reached CPU play after Waluigi completed his first turn on OpenGL and Vulkan. Cold Vulkan had black surfaces at the dice prompt. A local archive-prepared shader cache drew the floor, paths and fountain at that prompt. A Wiggler retry showed Koopa crossing Wiggler, with the spaces and terrain visible. | Wiggler's Big Move animation, Galleria's other board effects, and the three locked-board routes remain open. |
+| 2026-12-13 | Goomba Lagoon board sweep and first-visit shader preparation (RTX 4060 Ti, background) | OpenGL and cold Vulkan reached the player dice prompt. Cold Vulkan showed black water and missing scenery early in turn one. Archive-prepared Vulkan drew the first CPU turn in Wiggler and Goomba, with no prior replay shader cache. The prepared Goomba run logged zero validation errors and ten known warnings. | Sweep the locked boards and match the Wiggler move and Goomba tide effects. |
+| 2026-12-12 | Initial Vulkan board sweep (RTX 4060 Ti, background) | Paired Mega Wiggler's Tree Party and Roll 'em Raceway routes reached first-turn CPU actions. Cold Vulkan had black terrain during initial gameplay and recovered by the player dice prompt. A Wiggler repeat using the local shader cache drew the ground during the first CPU turn. | Continue the sweep and verify normal first-visit shader preparation. Fixed isolated replay staging in bug 61. |
+| 2026-12-12 | Galleria and Raceway draw pipeline worker (RTX 4060 Ti, background) | Four matched Galleria runs reached the first-turn dice prompt. The worker shortened the longest gaps from 790 to 569 ms and from 659 to 616 ms in reverse launch order. Khronos validation reached Galleria with zero errors and ten known warnings. Raceway reached Bowser's turn on turn five with 580 worker results and no failed deferred binds or skipped draws. | Startup without deferred pipeline creation fell back cleanly. The worker remains opt-in. |
+| 2026-12-11 | Galleria and Raceway deferred graphics pipelines (RTX 4060 Ti, background) | Both Galleria runs on the reviewed build reached the first-turn dice prompt. The longest entry gap went from 648 to 600 ms. A separate validation replay reached Galleria with zero errors and ten known warnings. Raceway reached Bowser's turn on turn five with no deferred pipeline failures. A recorder-off startup used synchronous compilation and exited normally. | The pipeline option remains disabled by default. |
+| 2026-12-11 | Galleria shader object preparation (RTX 4060 Ti, background) | Four matched runs reached the first-turn dice prompt. With preparation enabled, the longest present gap was 686 ms versus 1,416 ms, then 742 ms versus 776 ms in reverse order. A separate run used both background workers and reported zero validation errors and ten known warnings. | Shader preparation stays opt-in while pipeline cost and broader hardware coverage remain open. |
+| 2026-12-11 | Galleria ASTC pack (RTX 4060 Ti, background) | Four preload-comparison replays and two rebuilt-runtime replays reached the first-turn dice prompt. RAM cut pack work and ASTC joins in both measured pairs, while the longest present gap varied. A separate RAM validation replay reached Galleria with zero errors and ten known warnings. | Direct compact expansion verified. The RAM preload remains optional. |
+| 2026-12-10 | Galleria whole pipelines (RTX 4060 Ti, background) | A diagnostic run attributed 344 ms of an 887 ms entry frame to pipeline lookup and creation. With diagnostics off, disabling optimization shortened the longest gap from 743 ms to 625 ms, then from 761 ms to 749 ms in the reverse-order pair. All four reached turn one. | Prototype removed after the repeat showed only a small gain. |
+| 2026-12-10 | Galleria pipeline libraries (RTX 4060 Ti, background) | Four diagnostics-off replays with shader prefetch reached the turn-one prompt. The library path took 1.06 s versus 0.86 s in the first pair and 0.71 s versus 0.81 s in the repeat. A separate run prebuilt 315 pipelines with validation enabled and reached turn one with zero errors and ten known unused-output warnings. | Cache race fixed. Whole pipelines remain the default. |
+| 2026-12-10 | Galleria shader file prefetch (RTX 4060 Ti, background) | With fresh pipeline caches and diagnostics off, the longest board-entry gap fell from 1.67 s to 0.87 s. The reverse-order repeat measured 0.74 s with prefetch and 1.88 s without. The four runs reached the turn-one dice prompt and closed normally. | Opt-in improvement verified for this route and GPU |
+| 2026-12-10 | Raceway shader file prefetch (RTX 4060 Ti, background) | The same executable prefetched 1,115 pairs using about 66 MiB of cached files. The checkpoint resumed turn five, drew Bowser's dice sequence, and exited normally. | Gameplay smoke check passed |
+| 2026-12-10 | Galleria entry hitch (RTX 4060 Ti, background) | Matched diagnostic replays reached the first-turn dice prompt. With no driver cache, local pipeline history shortened the longest measured gap from 2.08 s to 0.37 s. Turning off the flight recorder moved about a second of work into the draw's shader lookup. | First-use shader work identified |
+| 2026-12-10 | Packaged Galleria and Lumber Tumble profiles (RTX 4060 Ti, background) | Four runs compared the previous and updated previews with the same checkpoints, fresh graphics state and matching texture preparation. Galleria reached the turn-one dice prompt in both. The Lumber Tumble runs drew the bridge, characters and water and reached Free Play results. Entry misses fell from 70 to 10 in Galleria and from 46 to nine in Minigame Bay. | Package setup profiles verified. Galleria's first large entry hitch remains |
+| 2026-12-10 | Clean Windows Vulkan preview install (RTX 4060 Ti, background) | Setup fetched its dependencies, recompiled from the player's extracted copy in place, and prepared 2,284 shader pairs and 1,204 texture levels. Repeat setup reused the game module. The fresh install drew the opening movie on Vulkan and closed normally. | First setup and launch passed without developer tools on `PATH` |
+| 2026-12-10 | Windows Vulkan preview upgrade, Undo and recovery (RTX 4060 Ti, background) | A loopback release feed supplied preview.5 to a built preview.4 install. Setup refreshed the runtime without recompiling the game. An unavailable GPU forced the startup error, and the launcher setting restored OpenGL play. Switching back to Vulkan and undoing the update preserved the copied saves and other settings. | Packaged update and renderer recovery verified |
+| 2026-12-10 | Windows Vulkan preview, Roll 'em Raceway (RTX 4060 Ti, background) | The unpacked launcher reused the local recompiled game module and prepared 2,284 shader pairs and 1,204 texture levels. The packaged game resumed turn five, drew Bowser and the course in colour, and translated runtime misses without developer tools on `PATH`. | Packaged graphics setup and gameplay passed |
+| 2026-12-07 | Minigame Bay, Lumber Tumble (RTX 4060 Ti, background) | The first run reached the Free Play picker. An extended replay played Lumber Tumble with the course and characters visible and returned to the Free Play results menu. | Gameplay and results verified |
+| 2026-12-07 | Roll 'em Raceway, turns 1, 5 and 10 (RTX 4060 Ti, background) | Three separate checkpoints reached gameplay. Turn five showed black item balloons with the original replay cache. Preparing two archives restored Yoshi and the balloons on repeat and reduced the first 20 seconds of entry misses from 17 to zero. | Later turns verified and archive preparation reproduced (bug 55) |
+| 2026-12-07 | Roll 'em Raceway, fresh graphics setup profile (RTX 4060 Ti, background) | Development setup prepared 2,284 shader pairs and a texture pack with the expanded profile. The turn-five entry recorded 12 distinct shader misses, down from 43 with the first profile. Yoshi and the balloons rendered in colour, and Bowser's turn continued. | Development first run verified for this route. Broader coverage remains open (bug 55) |
+| 2026-12-07 | Lumber Tumble, fresh graphics setup profile (RTX 4060 Ti, background) | Setup populated a fresh shader cache and texture pack. With no saved pipeline history, normal Vulkan play drew the arena and reached Free Play results. The live translator published all 11 shader entries missed during the minigame window. | Development first run verified for this route. Bay entry coverage remains open (bug 51) |
+| 2026-12-07 | Minigame Bay, prepared Lumber Tumble shaders (RTX 4060 Ti, background) | Between the same archive and results landmarks, misses fell from 122 to seven after archive preparation. The run reached Free Play results and reported zero Vulkan validation errors. | Archive coverage improved on this route. Clean setup and seven misses remain open (bug 51) |
+| 2026-12-07 | Minigame Bay, Lumber Tumble validation (RTX 4060 Ti, background) | Bay loaded, Lumber Tumble played through to the Free Play results screen, and validation logged zero errors. The replay still recorded 122 distinct shader misses after the minigame archive opened. | Validation passed for this route. Archive coverage remains open (bug 51) |
+| 2026-12-07 | Roll 'em Raceway, turn-five validation (RTX 4060 Ti, background) | The prepared-cache replay resumed the turn-five checkpoint and ran through Bowser's Double Dice and red-space stop. Vulkan validation logged zero errors. | Validated on this route |
+| 2026-12-07 | Rainbow Galleria, missing vertex outputs (RTX 4060 Ti, background) | The original replay reported two shader-stage linking errors. The candidate supplied the default varying in each pair and logged zero linking errors with the same validation layer. A separate run created both pipelines live and reached the turn-one dice prompt with the fountain shading intact. | Stage-link check passed on this route. Broader validation remains open (bug 52) |
+| 2026-12-07 | Rainbow Galleria, integer texture reads (RTX 4060 Ti, background) | The runtime selected all six integer-fetch variants from the original shader cache and the validation replay logged no sampled-image format mismatch. A normal replay rebuilt all six from a setup-installed pipeline history and reached the turn-one dice prompt with the fountain characters and planter shaded. | Texture-read check passed. Two stage-interface reports remained in this run (bug 52) |
+| 2026-12-07 | Rainbow Galleria, integer output and archive-only cache (RTX 4060 Ti, background) | Validation stopped reporting the integer-attachment writer mismatch. Ordinary and archive-only replays kept the cube-view fix visible at the turn-one dice prompt. The archive-only run logged 10 distinct entry shader misses. | Writer fixed. Integer fetch, stage-interface and first-run gaps open in this run (bugs 52–53) |
+| 2026-12-07 | Roll 'em Raceway, cube-view regression (RTX 4060 Ti, background) | The same Vulkan build resumed Raceway. The first-turn capture showed the karts, characters, course and HUD while Bowser took his turn. The replay exited normally. | First-turn smoke check passed |
+| 2026-12-07 | Rainbow Galleria, cube lighting views (RTX 4060 Ti, background) | Matched OpenGL and Vulkan draws by shader instructions and compared their lighting inputs. With regular shaders, the candidate restored shading on the fountain Toad, Boo and the planter at the turn-one prompt. | Black materials fixed on this replay. Lighting parity and first-run checks open (bug 52) |
+| 2026-12-06 | Rainbow Galleria, intermediate lighting probes (RTX 4060 Ti, background) | Three isolated replays captured the same turn-one pixel and exited normally. The base colour was present at the final calculation. Both lighting terms and both incoming accumulators read zero, and a zero mask skipped the second lighting loop. | Compare the light-list inputs on OpenGL (bug 52) |
+| 2026-12-06 | Rainbow Galleria, fragment sample probe (RTX 4060 Ti, background) | Three replays reached the dice prompt and exited normally. The neutral 3D lookup trial left the Toad black. Both probes returned a coloured base texture sample, and the unmarked probe showed the Toad in colour. | The ordinary material shader still needs investigation after the texture sample (bug 52) |
+| 2026-12-06 | Rainbow Galleria, Toad pixel trace (RTX 4060 Ti, background) | Three replays reached turn one and exited normally. An opaque draw wrote black at the selected point before post-processing. The draw bound a null view for a 3D texture whose registered source was 2D. | Exact draw identified, texture view behavior open (bug 52) |
+| 2026-12-06 | Rainbow Galleria, indexed Vulkan texture arrays (RTX 4060 Ti, background) | Both replays reached turn one and Vulkan filled the previously unwritten texture arrays. The black material regions remained visible. | Indexed binding support verified, visual issue open (bug 52) |
+| 2026-12-06 | Rainbow Galleria, warmed Vulkan and OpenGL turn-one comparison (RTX 4060 Ti, background) | Vulkan still showed black material regions with no shader, pipeline, or target skips in the captured frame. OpenGL drew the affected characters and planter in color. | Missing texture-array bindings are the next lead (bug 52) |
+| 2026-12-06 | Rainbow Galleria, setup-installed Vulkan pipeline history (RTX 4060 Ti, background) | Both replays reached turn one. With the driver cache empty, the longest entry gap went from 1,636 ms without a list to 327 ms with the setup-installed history. Some small objects still rendered black. | Pipeline history verified on the tested hardware (bug 54) |
+| 2026-12-06 | Rainbow Galleria, archive-prepared Vulkan textures (RTX 4060 Ti, background) | Both runs reached the turn-one dice prompt. The setup-made pack brought the longest entry gaps to 1,878 and 1,759 ms with cold pipelines, compared with 2,742 ms with both caches empty. Small black objects remained visible. | setup texture pack verified in play (bug 54) |
+| 2026-12-06 | Rainbow Galleria, expanded archive shaders and warm cache comparison (RTX 4060 Ti, background) | Three replays reached the board and exited normally. Same expanded shader seed, with 10 distinct entry misses in each. The longest gaps were 2,742 ms with empty caches, 1,780 ms with textures warmed, and 301 ms with textures and pipelines warmed. The warmest run still showed small black silhouettes. | texture and pipeline preparation both matter on this route (bug 54) |
+| 2026-12-06 | Rainbow Galleria, archive-prepared Vulkan shaders (RTX 4060 Ti, background) | The runtime used the shader cache built from four local game archives and started with empty texture and pipeline caches. The turn-one capture showed the floor, paths and fountain, with some smaller objects still black. The largest entry pause was 2,555 ms and the run exited normally. | archive preparation verified; first-run coverage and loading open (bug 53) |
+| 2026-12-06 | Rainbow Galleria Vulkan resume (RTX 4060 Ti, background) | Offline Data slot four opened the Galleria archive and reached the turn-one dice menu. The early turn capture showed black scenery, and the later capture showed the floor, paths and fountain. The longest entry gap was 1,133 ms. | board smoke check reached turn one; first-load visuals and timing open (bug 52) |
+| 2026-12-06 | Warm Vulkan Raceway, repeat timing (RTX 4060 Ti, background) | Identical warm cache seeds and diagnostics off. The original control/update pair measured 291/268 ms, and the pair repeated in reverse order measured 286/295 ms. The updated build drew turn one. | redundant work removed, longest pause still varies (bug 50) |
+| 2026-12-06 | Minigame Bay first-use and warm Vulkan entry (RTX 4060 Ti, background) | With prewarmed shaders and empty texture and pipeline caches, the Bay opening and Free Play scenes drew, and the longest entry gap was 1,544 ms. The warm replay reused Bay's own caches and measured a 174 ms gap. Both exited cleanly. | entry smoke check passed; first-use pause open (bug 51) |
+| 2026-12-06 | Warm Vulkan Raceway, focused trace and texture staging (RTX 4060 Ti, background) | Two traced runs identified repeat wakeup sources and later game CPU and texture hotspots. One matched diagnostics-off pair measured 291 ms before and 268 ms after. The updated build drew the first-turn sequence and still showed the known black crowd silhouettes. | texture scan fixed (bug 50); repeat timing and investigate the remaining pauses and crowd |
+| 2026-12-06 | Warm Vulkan Raceway, guest timing (RTX 4060 Ti, background) | Both timed replays found about 150 ms of waits just after archive open and a CPU-heavy pause a moment later. The diagnostic-off replay showed the first-turn HUD and player prompt, with a longest entry gap of 286 ms. | two pause sources narrowed down (bug 49) |
+| 2026-12-06 | Warm Vulkan Raceway entry (RTX 4060 Ti, background) | Same route and cache seeds in the controls and updated build. Pool changes fell from about 31 ms to 3 ms on the early entry frame. The course drew through the first-turn sequence. Some black crowd silhouettes appeared in both captures. The longest pause remained about 0.3 s. The updated build also opened the board and exited cleanly with diagnostics off. | ordered registration verified (bug 48); larger pause and crowd rendering still open |
 | 2026-12-24 | Two-Axis Taxi with the Xbox layout (background, bug 42) | It steered with X/B and Y/A, which don't sit in those directions on an Xbox pad. It now steers by button position in both seats and the controls list shows those buttons; the Switch layout is stock. | fixed; real pads are M22 |
 | 2026-12-24 | Button icons in all minigames (background, bug 42) | After the Thwomp fix, every UI layout was searched for the same four-dot icon: Hot Cross Blocks, Luigi Rescue Operation, Jr.'s Jauntlet, Wario's Buzzer Beater, Peach's Day Off, Rocky Rope Race, mg1703, mg1408 and three board prompts use it. One hook now turns them all, live. Bug 22's texture rotation had left B and X wrong in the shared popup; it's gone. Lost and Pound's pads are picked by position. | fixed; real pads are M22 |
 | 2026-12-24 | Thwomp the Difference (issue #63, background) | Player report: with an Xbox pad and `pad_buttons=0` the dots under the pictures kept the Switch positions. Found the minigame turns one icon per picture from a table in `mg0116.nro`; the runtime now sets that table for the active layout (bug 42). Background replays from `minigame-bay` with `pad_buttons=0` and `=1`: the dots show the Xbox positions (top, left, right, bottom) and the stock Switch ones respectively, and X / Y picked the picture with the matching dot. | fixed; physical pad switch is M22 |
@@ -1240,6 +2302,33 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 8. Next steps
 
+- Owner playtest of the preview on the RTX 4060 Ti desktop: first Play (about 2.5 to 3 minutes), the
+  background board and minigame preparation, and ordinary play. Then repeat on the Legion Go and other
+  release hardware, including cancellation and OpenGL recovery (bug 63).
+- Prepare pipelines for first visits without a local history (bug 64): those entries still pause for 2–4 s
+  of pipeline creation on RTX 4060 Ti. Repeat local pipeline preparation on more routes and GPUs, and use a
+  history-only comparison before enabling setup compilation.
+
+The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
+tracks the rough percentage after each major iteration.
+
+- Vulkan Free Play: the 107 unlocked minigames are covered (section 10). Repeat a shorter set after renderer
+  changes and on AMD and Intel. The five locked games need a save with them unlocked.
+- Vulkan: sweep all seven boards for playable turns and matching OpenGL visuals. Fix blockers
+  and conspicuous graphics issues, and extend Minigame Bay and offline mode coverage.
+  The 10-turn Raceway save-and-resume route reached results. Continue ordinary rank
+  progression to unlock more boards. The shared five-slot checkpoint covers four
+  unique boards. Capture isolated checkpoints for Western Land, Mario's Rainbow Castle, and
+  King Bowser's Keep to extend the sweep. Check the restored scene before using a save captured
+  at the Raceway ceremony. The game can restore an earlier board turn from that autosave.
+  Use the preview's automatic first-Play preparation on the remaining board routes and preview hardware.
+  The prepared picker backdrop draws on the tested Raceway, Goomba Lagoon and Wiggler routes.
+- Start packaged AMD and Intel checks as hardware becomes available. Expand NVIDIA validation
+  on the board and minigame routes and verify renderer recovery where applicable.
+- Record non-blocking load and frame-pacing findings during coverage runs. Revisit earlier
+  pipeline compilation, the warm Raceway waits, and optional ASTC and shader preparation
+  tuning during the performance phase. Prioritize first-run correctness and player-visible stalls.
+
 0. AMD: the mapped readback (1.0.4) still crashed on both cards. A log from a build with fix 2 (persistently mapped
    compute staging, bug 34) from game713 (RX 9070) or pretoleane (RX 7800 XT), issues #32/#47. If it still crashes,
    read compute results straight from the dispatch's buffers on AMD (no staging copy). Find out which version game713's `.nsp` is (bug 33, issue #34).
@@ -1285,6 +2374,32 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 ## 9. Board coverage
 
+Experimental Vulkan coverage includes a Roll 'em Raceway resume from a copied save. The first-turn HUD and later CPU
+dice roll were reached. Prewarming captured shaders cleared the first-turn black course on the paired replay
+(bug 40). The warm replay also verified the attachment-less drawing fix (bug 41).
+Separate checkpoints exercised turns five and ten. Archive preparation restored the turn-five item balloons
+on the matched repeat (bug 55).
+Rainbow Galleria also reached its first-turn dice menu on Vulkan. The cube-view fix restored
+shading on the fountain Toad, Boo and the planter at that prompt (bug 52).
+
+### Vulkan board sweep
+
+For each board, compare the same gameplay landmark on the same build and matched replay saves.
+The initial sweep targets playable turns and obvious visual differences. Board-specific effects
+and events that were not visible during a replay stay pending.
+
+| Board | Vulkan coverage | OpenGL comparison and remaining checks |
+| --- | --- | --- |
+| Mega Wiggler's Tree Party | Turn-one CPU action, Lucky Space roulette, Koopa crossing Wiggler, and Mario's dice prompt | The ground was black during early cold Vulkan gameplay and recovered by Mario's turn. The setup-generated shader profile drew the ground on the first CPU turn. Both renderers showed Wiggler's Big Move in runs from the same initial checkpoint. Prepared Vulkan drew the first-turn picker and played into turn two. OpenGL restored the resulting checkpoint. Automatic first Play in the packaged preview drew the first-turn board and picker from an empty shader cache. See bugs 40 and 53. |
+| Rainbow Galleria | Waluigi's first turn completed and CPU play followed on both renderers | Cold Vulkan played through a Lucky Space roulette. Much of the board was black at the first dice prompt. The archive-prepared repeat drew the floor, paths and fountain at that prompt. Other board effects remain pending. See bug 52. |
+| Goomba Lagoon | Both renderers reached first-turn CPU movement and turn-two High Tide. Vulkan played the first board minigame and returned to a playable turn two | Cold Vulkan showed black water and missing scenery during early movement. The setup-generated cache drew the water during the first CPU turn under validation. The High Tide state is verified on both renderers, and shared shader preparation restored the Vulkan turn-two picker backdrop. Capture the tide-change animation itself. See bug 40. |
+| Roll 'em Raceway | Turns 1, 5 and 10 from checkpoints. A new Vulkan party restored turns 2 and 9 and finished all 10 turns through detailed results and the Pro Rules unlock. Late-turn Domination and Cookie Cutters replays also reached results | Archive preparation drew the coin-award scenery. The updated archive-only Vulkan setup drew the four-player picker backdrop. A targeted shader-pair test also restored the 1-vs-3 variant. Crowd and item balloons still need a matched check. See bugs 17, 40 and 62. |
+| Western Land | Pending | Check a played turn and the train event |
+| Mario's Rainbow Castle | Pending | Check a played turn and the tower transition |
+| King Bowser's Keep | Pending | Check a played turn and the board's opening event |
+
+### OpenGL background smoke tests
+
 Background Party Rules smoke tests on Switch 1 v1.1.0 with an isolated save. The first pass checked board entry,
 intro dialogue, the turn HUD, spaces and movement. Full parties and later board events remain open.
 The game has seven boards. Western Land, Mario's Rainbow Castle and King Bowser's Keep require Silver, Gold and
@@ -1319,6 +2434,32 @@ those frames. The transition replay ran for about 41 seconds after opening the G
 pause over 1.5 s. The original 7.2 s stall remains open.
 
 ## 10. Minigame coverage
+
+Vulkan Free Play sweep, 2026-12-24, RTX 4060 Ti, background mode with validation on, setup-only shaders
+(the 20,547-shader set from packaged setup and the background step), CPUs on Easy and the same "All" list
+and save as the OpenGL sweep below:
+
+- **Played: 107 of 112, the same set as OpenGL.** Indices 73–77 are still locked ("?") on the test save.
+- 100 reached the results menu. Noggin Knock (88) and Coin Conveyor (94) reached their results stage and the
+  driver returned to the list. Five hit the 5.5-minute limit while still drawing normally: Sled to the Edge
+  (22) after its results, Luigi Rescue Operation (64, the unsolved room puzzle, as on OpenGL), Waluigi's
+  Pinball Arcade (68) and Trading Cards (84) near their ends, and Lane Change (93) on its score panel.
+- The motion games ran as one Joy-Con (F9), including all ten cooking games.
+- A contact sheet of five frames per game showed complete scenes, characters and HUDs. The only white or black
+  frames were scene transitions.
+- Validation found three error classes, each fixed during the sweep: an out-of-range sampler LOD bias in
+  Big-Top Quiz (bug 66), an integer texture in a float-sampled array slot in Sleight of Shell (bug 67), and
+  a scaled copy past its source in Chomp Wash (bug 68). Reruns of Big-Top Quiz, ThreeThrow and Chomp Wash,
+  and Sleight of Shell's next appearance, logged zero errors. The last full set of runs logged none.
+- Shader misses totalled 48 across the sweep, from 23 distinct runtime-built shaders.
+- The local driver (`_work/wave30-mgsweep.py`) reads the screen with Tesseract. It switches motion games to
+  one Joy-Con and advances with B after a game starts, because A pressed as the results menu appears
+  starts a random minigame. It restarts the game after a crash or a lost list and resumes from the next index.
+
+Experimental Vulkan smoke coverage includes Lumber Tumble in Minigame Bay Free Play from practice through a full
+round and the results menu. The background replay used an isolated copy of the local Minigame Bay checkpoint.
+The follow-up Bay entry reached Free Play on the updated renderer and recorded a shorter entry gap with Bay's
+own warmed caches (bug 51).
 
 Minigame Bay, Free Play, "All" list, 2026-11-26/27, background mode with CPU opponents on Easy and the test
 player pressing A only when the screen waits. The sweep captured a frame about every 1.3 s. The local evidence

@@ -662,6 +662,12 @@ static void log_header(void){
 
 int swr_main(int argc, char** argv){
   split_path(argv[0]);
+#ifdef _WIN32
+  if(argc==2 && !strcmp(argv[1],"--prepare-vulkan-pipeline-cache")){
+    extern int swr_prepare_vulkan_pipeline_cache(void);
+    return swr_prepare_vulkan_pipeline_cache();
+  }
+#endif
   char ini[1400];
   snprintf(ini,sizeof ini,"%s%s.ini",g_exedir,g_exename); ini_open(ini);
   for(int i=1;i<argc;i++){ if(!strcmp(argv[i],"-v")) g_verbose=2; else if(!strncmp(argv[i],"--",2) && strchr(argv[i],'=')){ char k[256]; snprintf(k,sizeof k,"%s",argv[i]+2); char* e=strchr(k,'='); if(!e) continue; *e=0; backend_ini(k,e+1); if(!strcmp(k,"docked")) g_opt_docked=atoi(e+1); if(!strcmp(k,"fps_limit")){ g_opt_fps=atoi(e+1); if(g_opt_fps!=30 && g_opt_fps<60 && g_opt_fps!=0) g_opt_fps=60; } } }
@@ -674,6 +680,7 @@ int swr_main(int argc, char** argv){
   pm_init(&g_vt_m);
   g_vt_mi=1;
   LOG("SwitchRecomp - %s (runtime %s, built %s)\n",g_exename,SWR_RUNTIME_VERSION,__DATE__);
+  { extern void host_present_trace_init(void); host_present_trace_init(); }
   log_header();
   extern int g_edenvk_want, gpu_nvn_wanted(void);
   g_speed_available=!g_edenvk_want && !gpu_nvn_wanted();

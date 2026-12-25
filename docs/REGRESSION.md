@@ -30,15 +30,325 @@ Pass when:
 - the Windows zip contains no game files, `recompdata/`, `_work/` or `__pycache__` (only `deps/python`);
 - every new source file starts with the MZ Labs header and `docs/CHANGELOG.txt` has a line for the change.
 
-For the Windows playtest updater, use `tools/dev/playtest-build.ps1 -GameDir <isolated game folder>`.
-Verify that a successful build replaces a closed game’s executable and saves the previous one in `.playtest`.
+For the Windows playtest updater, run `tools/dev/playtest-build.ps1` from a feature checkout with a branch install.
+Verify that the build updates the closed branch install, saves its previous executable in `.playtest`, and leaves
+the main install and other branches' executable hashes intact. Verify that explicit `-GameDir` updates to those
+other installs are rejected, then use `tools/dev/run.ps1` to smoke-test the branch install in background mode.
 With that executable in use, verify that the current file stays in place and the new one is staged. Close it,
 run the same command with `-ApplyPending`, and compare the DLL, settings, and save hashes with the originals.
 
 The runtime prints the version `0.4.1` in the first line of every game log. A build that says anything else
 (`0.4.1-something`) is not a release build.
 
+For changes to the experimental Windows Vulkan renderer, build `libnvn.a` and the runtime using
+`docs/PLAN_NATIVE_GPU.md`. In a background run on the Switch 1 build, confirm that the log selects `Tegra X1` GOB
+order, Q+E advances past the title, and the title logo and player-count text have smooth edges. Check for the animated
+sky and balloons behind the title logo and the blurred scene behind the Offline Data menu. With
+`NXRT_VK_SHOT_WINDOW=1`, check that a requested present produces both the source PNG and the matching `.window.png`.
+Confirm the background runner reports that the test closed with exit code 0.
+
+For a warm Vulkan Raceway resume, use a copied checkpoint and confirm the `bd04` archive opens. Check a first-turn
+capture and the cumulative `no target` count in the replay log. The verified route keeps that count at zero.
+`NXRT_VK_PASSDUMP` shows passes with empty slots and the bound targets for any draw that still skips.
+
+Use `run.ps1 -ShotList` on a background Windows Vulkan replay to verify the F7 path. With
+`NXRT_VK_SHOT_WINDOW=1`, the runner collects the full-resolution source PNG and the scaled companion stays in
+`captures`. Recheck the same F7 schedule on OpenGL.
+
+For shader prewarm changes, run `nxs_live.py --prewarm` on a captured dump folder into an empty local cache. Repeat
+the command and check that it reuses every entry. In the test cache, remove one SPIR-V file and make another
+entry's chain stale. Repeat and check that both entries are republished. For the visual check, run a copied
+Raceway or Minigame Bay checkpoint with cold and prewarmed caches and compare skipped shaders and the first
+fully rendered scene at the same gameplay milestone.
+
+Use the same executable, settings, checkpoint and input schedule in both background runs, with separate working
+saves and cache directories. Compare the replay's `no shader` counter near the first scene archive open, and
+check for missing scenery in a capture from each run. Preserve the relevant logs and captures, then preview
+`finish-replay.ps1 -GameDir` before applying cleanup to the isolated replay directories.
+
+When checking the Windows runner, cover both a direct launch and a same-executable relaunch. A scheduled key and
+F7 request should reach the window-owning descendant, and the runner should close the process chain at timeout.
+
+For Vulkan texture-cache comparisons, give each replay the same prewarmed shader cache and a separate texture pack
+directory selected with `NXRT_VK_ASTC_PACK_DIR`. Leave the cold directory empty and copy both `index2.bin` and
+`pack2.bin` from a completed run into the warm directory. Confirm the startup log reports empty Vulkan pipeline
+caches and the intended number of texture pack entries. Align the results to the board archive opening and compare
+present gaps, slow frames, and ASTC pack activity. ASTC joins are already included in the texture upload time.
+
+For a pipeline-cache comparison, keep the shader and texture seeds fixed and use a separate
+`NXRT_VK_CACHE_DIR` for each replay. Test the empty directory, the saved `pipelines-*.bin` alone,
+`pipelines.tsv` alone, and both files together. Use the same GPU and driver for the binary cache.
+Verify the loaded byte count and the number of pipelines built ahead in the log before comparing the entry gaps.
+
+For the optional ASTC RAM preload, use identical shader, texture and pipeline seeds and leave opcode timing off.
+Compare runs with `NXRT_VK_ASTC_PACK_RAM_MB=0` and a limit that covers the copied pack. Check the logged preload
+time, board entry gaps, texture pack reads and RAM hit count. Use a small limit or append a new entry to verify
+that data outside the snapshot still reads from disk.
+
+For load timing, enable `SWR_LOAD_TIMING=1` on the same warmed Raceway route in both builds. Check that the
+archive opens, the first-turn board draws, and the test exits normally. Compare `pool changes` on the first
+slow frame near archive open and the longest present gap over the following 20 seconds. The former covers
+memory-pool updates and the latter measures the visible pause.
+
+For guest timing, rerun the warmed route with `SWR_GUEST_TIMING=1`. After the course archive opens,
+compare `guest timing:` to the renderer's slow-frame log at the same time. Keep CPU time separate
+from NVN and syscall elapsed time. Repeat with guest timing disabled and confirm the diagnostic is quiet.
+
+For a focused board-load trace, set `SWR_GUEST_FOCUS` to the board archive path as well. Check the log for
+one first-read marker and matching main-thread wait records. On Windows, verify that `load-samples.tsv`
+contains module offsets within the 0.8 to 2.3 second sampling window. Check that a separate run with
+the focus setting unset emits neither the marker nor the sample file.
+
+For matched Vulkan replay timings, run `tools/dev/measure-vk-replay.py --archive <RomFS path> <replays>`
+with the bundled Python. Confirm that the named archive opened and each run covers the full measurement
+window. Inspect a matching gameplay landmark before comparing timing results across builds. Repeat with
+`--offset 10 --seconds 10` to measure later gameplay. Explicit `--offset 0` must match the default
+report. Negative and nonfinite offsets and windows extending beyond the recorded presents must fail.
+
+For cross-renderer timings, run `deps/python/python.exe -m unittest discover -s tools/dev -p 'test_measure_vk_replay.py'`.
+Use `SWR_TRACE_PRESENTS=1` with the same build and checkpoint in both renderers. Check that each trace
+has one renderer and covers the same archive-relative windows, then measure with `--host-presents`.
+Use separate replay folders and keep first-run and repeat caches distinct in the report. Clear the
+setting and check that a new replay creates no host trace.
+
+With `--largest-gaps 3`, check that gap timestamps are on the game log clock, including for a
+legacy Vulkan replay with a different trace clock. Use `--end-before <RomFS path>` to accept a
+window inside a minigame and reject a window that reaches results or has no later results cue.
+
+For a Windows Vulkan preview package check, build with `-VulkanPreview` and unpack the ZIP in an empty folder.
+Compare its files with `release-files.txt` and check for game data, logs and caches before adding local fixtures.
+Run the packaged SPIRV-Tools with the SDK and development directories removed from `PATH`. Prepare a route
+from the unpacked launcher and check that an off-screen replay can translate shader misses using the package.
+Also build the standard package with a Vulkan library present in the checkout and verify it has no Vulkan helpers
+or native Vulkan renderer.
+
+For automatic preview preparation, run `deps/python/python.exe -m unittest launcher.test_prepare`. In the
+unpacked preview, set up an isolated game, choose Vulkan and start with empty graphics caches. Verify Play
+creates the shader receipt before launching, the next Play skips setup, and clearing the published `vk`
+shader directory triggers preparation again. Cancel a fresh preparation and retry to verify existing shaders
+are reused without a receipt from the cancelled run. Check that OpenGL, including `--play --renderer=opengl`,
+launches without invoking the Vulkan preparation.
+
+For packaged scene coverage, use separate data folders with the same checkpoint, prepared texture option,
+and empty pipeline caches. Compare Galleria from the board archive open through the first turn. For the
+Lumber Tumble profile, check both the Minigame Bay opening and the minigame through Free Play results.
+Compare shader misses between the same archive landmarks and inspect captures for the scene and gameplay state.
+
+To investigate a Galleria hitch, keep the prepared shaders, textures and save fixed. Run with empty Vulkan
+pipeline caches, then repeat with only a compatible local pipeline history. Use `NXRT_VK_OP_TIMING=1` and
+`NXRT_VK_PHASES=1` to join the longest board-entry frame to its draw timings and verify a turn-one capture.
+Check that the draw phase details appear only when enabled. Use diagnostics-off runs for release timing.
+
+For ASTC pack preloads, test compact opaque and full BC3 entries both from disk and RAM. Use distinct
+colour bytes across an odd number of compact blocks to check byte-for-byte output and append an entry
+after preload to verify disk fallback. During matched replays, check the pack hit and transcode counts
+and compare pack work, ASTC joins and present gaps. Seed both caches with the same prepared pack.
+
+When comparing whole-pipeline creation changes with shader prefetch on, verify that the prefetch completed
+before entry and the log confirms the intended runtime settings. Alternate launch order and record the
+later gameplay window as well as the initial gap.
+
+For shader file prefetch, keep the prepared cache identical and pipeline caches empty, then alternate runs
+with and without `NXRT_VK_SHADER_PREFETCH=1` on Windows. Check the prefetch completion message, the first 20
+seconds of presents after Galleria opens, and the turn-one capture. Replacing the translation chain before
+first use must discard the older prefetched pair and allow the current loose files to load.
+
+For shader object preparation, use `NXRT_VK_SHADER_PREPARE=1` with the same prepared shader and texture
+inputs as the control. Confirm the worker makes and adopts objects while the pipeline cache starts
+empty. Run the comparison in both launch orders and check the turn-one capture. Exercise duplicate
+requests, queue limits, a failed background build, and a translation-chain replacement after the
+worker has already made the old module. Check that the worker stops before shader teardown. Run a
+separate validation replay with a local pipeline history to exercise both background paths together.
+Check the shader summary with ordinary texture bindings and uniform-buffer texture bindings in
+the same shader.
+
+For deferred whole graphics pipelines, keep `NXRT_VK_DEFER=1` in both runs and toggle only
+`NXRT_VK_DEFER_PIPELINES`. Use an empty application pipeline cache and no local history. Check that
+the recorder reports key binds with zero failed binds or skipped draws during the gameplay replay.
+Exercise pipeline failure, a mismatched layout, and a successful bind after each failure in a
+native fixture. Compare turn-one captures and present gaps in both launch orders. A separate
+Vulkan validation replay checks graphics draws and descriptor binding with both options enabled.
+Check a second route from a fresh pipeline cache. Then set `NXRT_VK_DEFER=0` with
+`NXRT_VK_DEFER_PIPELINES=1` and verify that startup logs the fallback to synchronous creation.
+
+To compare the draw pipeline compiler, leave both recorder options on and toggle only
+`NXRT_VK_DEFER_PIPELINE_WORKER`. Compare `--pipeline-work` and present-gap results in both launch
+orders with the same seeds, empty application pipeline caches and no pipeline history. Verify a
+worker result completed before the bind, a bind waiting for an active job, a bind taking a queued
+job, full-queue fallback, a failed compile and queue wrap. Also run a worker-enabled validation
+replay, a second board, and startup with worker requested but deferred pipeline creation disabled.
+
+For experimental graphics pipeline libraries, compare `NXRT_VK_GPL=1` with the normal Vulkan path
+using the same checkpoint, shader prefetch setting, and empty pipeline caches. Try both publication
+orders when a linked pipeline and a whole pipeline compete for the same key. The winner's layout must
+travel with its pipeline. A failed build must preserve an existing winner and allow a successful build
+already in progress to replace the failure marker. Check the explicit pipeline teardown in a native
+fixture. Repeat with a compatible pipeline history and the Khronos validation layer to check
+background preparation and descriptor binding through normal gameplay.
+
+For a packaged preview update check, serve two consecutive preview revisions using the loopback update
+fixture described in the developer guide. The older preview must pick the newer preview ZIP even if the
+standard ZIP appears first. Check that a stable-only offer, an older preview and a mismatched checksum
+leave the install intact. Repeat with a built game and hashes of the settings, game module and saves.
+Run setup after the update and after Undo, check the runtime and release in the build marker, and repeat
+setup once more to confirm that the rebuilt install is current.
+
+For renderer recovery, select Vulkan in the preview's Graphics settings and run a background test with
+`NXRT_VK_DEVICE=99999`. The launch should exit with a message pointing to the renderer setting. Change to
+OpenGL in the launcher and repeat with the same device override, then clear it and switch back to Vulkan.
+Check both renderer logs, exit codes and that the copied saves and other settings are preserved.
+
+For archive-based Vulkan preparation, use an isolated development install and pass `--prewarm-vulkan` to
+`launcher/prepare.py` with a supported archive name. Verify that it works when the executable is current,
+reuses published shaders on a second run, and repairs a deliberately truncated SPIR-V entry. A missing
+archive should fail the shader step while keeping the prepared game usable. Replay from the resulting
+shader cache and check the same first-turn image. Record the texture and pipeline cache conditions.
+
+For archive-based texture preparation, pass `--prewarm-vulkan-textures bd~bd05.nx.bea` to setup
+on a closed, isolated Windows install. Check that a second run reuses all levels and preserves both pack
+files byte for byte. Compare the prepared pack with a prior gameplay-built pack by full key, decoded
+size and stored bytes. Check that out-of-range BNTX pointers and truncated helper inputs fail cleanly.
+Replay Galleria with the same shader seed and input route, hold pipelines cold, confirm pack hits at
+entry, and inspect the turn-one dice prompt.
+
+For a Vulkan visual discrepancy, take a source frame and enable `NXRT_VK_PASSDUMP` for the
+preceding present. Verify that the log distinguishes skipped draws from draws with null sampled
+views. Keep the capture and trace together and check whether the symptom persists with the
+prior run's locally prepared shaders.
+
+For indexed Vulkan textures, use the Galleria turn-one route with a warmed local shader cache
+and a frame 5569 pass dump. Check that formerly unwritten uniform-buffer arrays are written and
+look at how many entries resolve to image views. Verify the board reaches turn one and compare
+Boo, the Toad by the fountain and the planter with the existing OpenGL capture.
+
+For a pixel trace, use `NXRT_VK_PIXELTRACE=5569,1152,648,658,151` with the Galleria checkpoint.
+Check the recorded target, shader and draw against the same frame's pass dump. Compare the traced
+screenshot with an ordinary capture at the same turn-one prompt.
+
+For the sample probe, compile a fragment shader with a combined sampler and validate its probe
+with SPIRV-Tools. Check that an existing output stays intact and that multiple sample sites
+require explicit selection. For Galleria, probe the Toad's base-colour sample in an isolated
+replay. Compare the pixel trace and turn-one frame with the ordinary shader.
+
+For the intermediate RGB probe, use three float32 result IDs from the fragment shader.
+Check that they appear in the requested channel order with the original alpha. Reject an
+integer or boolean ID and a branch-local value unavailable at a return. Repeat the same
+input to check deterministic output and verify that an existing probe stays intact.
+
+For the OpenGL shader matcher, compare the same archived graphics shader against captured
+OpenGL inputs. Verify the reported vertex and fragment keys against the same draw in a
+frame trace. Check that a changed instruction and a different stage fail to match and that
+truncated shader input records produce an error.
+
+For Vulkan cube lighting, use the ordinary shaders on the Galleria turn-one route. Check
+that the two six-layer inputs are bound for cube sampling and that the fountain Toad, Boo
+and the planter are shaded. Repeat with Vulkan validation and check for view-type errors.
+Also smoke-test Raceway first turn for regressions in existing texture views.
+
+For integer colour writes, validate the signed and unsigned output variants with SPIRV-Tools,
+including both whole-colour and component stores. Run Vulkan validation through Galleria
+entry and check that the output type matches the integer attachment. Inspect the pipeline
+history for the recorded fragment variant. Compare normal turn-one captures and record
+shader-interface reports that remain.
+
+For integer texture reads, check signed and unsigned fetch variants with SPIRV-Tools.
+Cover multiple fetches and reject bindings that also use filtered sampling. Run the Galleria
+turn-one route with the original shader cache and Vulkan validation. Verify that it selects the
+integer variants for the bound textures and compare the fountain scene to the previous build.
+Check that setup accepts the updated pipeline history and that prewarm reconstructs the variants.
+
+For vertex-to-fragment linking, validate a vertex shader with an added whole float-vector
+output and check that all original outputs are still present. Cover multiple missing locations
+and an aggregate that must be left alone. In the Galleria replay, compare validation with
+the previous build and verify the turn-one visuals. Test both a recorded history and live
+pipeline creation.
+
+For wider NVIDIA coverage, check Galleria turn one, Raceway turn five, and Minigame Bay
+through Lumber Tumble results. Verify the intended scene in the capture. Run the
+validation log checker with the matching ordered RomFS landmarks, then record errors
+separately from warnings. A missing landmark, validation-disabled log or unfinished
+run cannot count as a pass. Check the same routes with validation off in normal play.
+
+After sampler, texture-view or copy changes, rerun Big-Top Quiz, Chomp Wash and a few
+motion and cooking games from the Minigame Bay checkpoint with validation on, and the full
+Free Play list before claiming coverage again. Count only games that reached their results,
+score panel or a normally drawing time limit, and keep the five locked indices (73–77 on the
+test save) separate. Switch motion games to one Joy-Con with F9 first. Advance finished
+games with B: A pressed as the results menu appears starts a random minigame.
+
+For checkpoint staging, use both newer Jamboree and legacy Recomp snapshots. Verify that
+the staged save hashes match their checkpoint, a relative dump setting is resolved from
+the snapshot, and a corrupt checkpoint fails before staging. Use an explicit checkpoint
+library from a linked checkout and verify the working files stay in the checkout.
+
+For checkpoint capture, save a completed isolated replay using `capture-checkpoint.ps1` and
+stage it again with `prepare-replay.ps1`. Verify both restored save files match the originals.
+Attempt a capture while the replay is running, after an unclean exit, and with an existing
+checkpoint name. Each attempt must fail without publishing a checkpoint or changing an existing one.
+
+For live replay control, run OpenGL or Vulkan in a background replay. Send a known key or chord
+to an observed prompt, capture a complete source PNG, then run `-Close -Wait`. Confirm the
+log records a clean shutdown and the next replay can start immediately. Closing during Vulkan startup
+can leave a renderer message after the exit line. Confirm that shutdown still passes when the
+current replay log contains the exit line and all replay processes have stopped. Try an inactive replay
+directory and the installed runtime path to verify that neither can receive the command.
+
+For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
+`--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
+driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same
+landmark. Check that a different profile is ignored and that malformed input leaves any existing seed
+and local history intact.
+
+For offline pipeline preparation, repeat `--prewarm-vulkan-pipelines` with overlapping histories
+and add `--compile-vulkan-pipelines`. Verify the first occurrence sets priority, the compiler
+finishes without a game window or guest code, and its separate log counts skipped shaders.
+Compare a fresh Vulkan replay with no seed, a seed list only, and the same list with its compiled
+cache. Keep prepared shaders, checkpoints, timing windows and input landmarks the same. Check the
+cache bytes loaded in the compiled case and verify each capture shows the intended scene. Repeat
+with a different GPU profile or no prepared shaders to check that setup reports failure.
+
+For the Lumber Tumble setup profile, start with an isolated development install and empty
+graphics caches. Run the standard setup script with the profile, then repeat with a duplicate
+archive flag and verify reuse. If testing textures as well, let setup build the pack. Resume
+Minigame Bay and verify gameplay and results without copying a previous replay cache.
+Repeat the fresh-cache check with the Raceway profile and the turn-five checkpoint.
+Inspect the board, CPU movement, and item balloons on that replay.
+
+To expand a scene's archive preparation, run `tools/nxshader/nxs_archive_coverage.py` on the replay log.
+For a black backdrop that persists after archive preparation, add `--draw-skips` and
+use the same scene and endpoint landmarks. Check its bracketing counters and match
+the camera phase and matchup in both renderers before attributing the difference to
+the renderer. Pass `--lead-in 1` to start the window one second before the picker
+music cue. In Raceway, the draw that produces the backdrop runs just before the music
+starts. Rebuild the Raceway shader
+profile with an empty cache and no prior replay files, then verify the first picker
+shows the course behind the characters and still launches a minigame.
+Check that an archive filename and its full path select the same starting landmark and that a
+non-archive starting path excludes earlier misses. Compare before and after using the same starting
+path and `--until-romfs` landmark. Verify that an earlier occurrence of the end path cannot close the
+window and that an absent endpoint is rejected.
+Check that the recommended archives cover the reported missing keys, then compare the same gameplay landmark.
+Keep the shader seed fixed when testing cold textures and pipelines, warmed textures alone, and both warmed
+together. Record the source of each cache seed and the measurements with diagnostics off.
+
 ## Level 1: unit tests
+
+Run `deps/python/python.exe tools/nxshader/test_nxs_archive.py` to check standalone
+shader discovery in synthetic SCNE archives. It covers compressed and uncompressed
+BNSH, malformed sizes, existing tagged shaders, and the separate texture-reader path.
+It also checks batch planning for parallel shader preparation: each missing shader once, from the
+first archive that has it, in per-archive batches.
+
+When shader translation or batching changes, prepare the Windows preview archive list into two fresh
+scratch caches with `nxs_archive.py --jobs 1` and `--jobs 4`. The published `vk` folders must be
+byte-identical. Record the wall times from each run's final line.
+Run `deps/python/python.exe tools/nxshader/test_nxs_cache.py` for the cached integer-input analysis.
+
+After renderer or setup changes, run the six-route NVIDIA validation suite with shaders produced only by
+packaged setup: Wiggler, Galleria and Goomba to their minigame pickers, Raceway turn five, Lumber Tumble
+through results, and on-foot Party Plaza. Each must reach its landmarks with zero validation errors.
+Count live shader misses per route; only shaders the game builds at runtime should remain.
+For a cache-reset check, move the published `vk` folder aside and rerun with the intermediate cache in place.
 
 ```sh
 sh tests/run_audio.sh
@@ -149,6 +459,34 @@ Intel's Windows driver is where most freezes come from (driver exclusive mode, t
 
 ---
 
+## Vulkan board visual sweep
+
+Start with the same checksum-verified checkpoint and runtime in two isolated replay directories.
+Use `tools/dev/prepare-replay.ps1 -ShareBinaries -Renderer opengl` and repeat with
+`-Renderer vulkan`, then pass each staged directory to `tools/dev/run.ps1 -GameDir`.
+Check that renderer selection changes only the staged INI and that it works with older
+snapshots whose INIs have no renderer setting. Omitting the parameter uses the source setting.
+Match resolution, display and game settings. Keep diagnostic and experimental Vulkan switches
+off for this baseline. The preparation script gives each replay its own working save. Explicit
+Vulkan selection puts the replay directly under `_work` to find the checkout's live shader translator.
+Confirm the translator started before interpreting blank or missing graphics in a cold replay.
+
+Confirm the intended board archive, intro, HUD and a playable turn. Capture the same gameplay
+landmark, even if the rendering and animation take different amounts of time. Compare board
+surfaces, characters, water, shadows, crowd, UI and the board's main effect when visible. Mark
+anything outside the capture's scope as pending. Record exits, any skipped draws or validation
+errors, and the playability impact of each visible difference. Add evidence to the board matrix
+in the port notes. A separate run with Vulkan validation can exercise the same route.
+
+For first-turn shader defects, compare an empty cache with a fresh cache from normal setup.
+Use `--prewarm-vulkan-profile wiggler` or `--prewarm-vulkan-profile goomba-lagoon` for those
+two routes. Leave pipeline history and texture preparation out of the comparison. Verify
+Wiggler's early dirt paths and grass and Goomba's early water and board surfaces while the
+CPU moves. Later recovery alone does not establish that the first turn rendered correctly.
+
+For packaged hardware checks, record the GPU, driver, package revision and cache state. Verify
+first boot and a gameplay landmark before investigating how long either one takes.
+
 ## Background capture and replay cleanup
 
 Run a replay without `-ShotList`. Confirm that it produces no automatic screenshots with the default
@@ -246,6 +584,20 @@ copies should start at source rectangle edge `(0,0)` for a first sample at `(1,1
 first departure and check the paving from the low and high cameras. Record any changes to the fountain
 basin and jets separately. A capture at the overhead dialogue
 and one during departure are enough to review this path.
+
+## Full-party results and rewards persistence
+
+Start a new 10-turn party in an isolated replay. Finish a turn and its minigame,
+then close at the next turn and use the normal Offline Data Play prompt to verify
+the turn and standings were restored. Complete the same party through the last
+minigame and the awards. In the Star Graph, close the Bonus Stars overlay with B
+if it is open. Scroll down to Party Results and choose Finish. Check the Party
+Points, achievement and unlock screens before advancing.
+
+After restarting from the same isolated save, back out of the Balloon menu and
+choose Leave to return to Party Plaza. Data House has Achievements and Rewards.
+Check that a newly awarded achievement appears and that the rewards track advanced.
+Record rank-ups separately from individual rewards.
 
 ## When something breaks
 

@@ -33,10 +33,13 @@ function Get-ReplayArtifactFiles($Item, [bool]$IncludeAll) {
     }
 }
 
-$running = @(Get-Process Recomp -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })
+$running = @(Get-Process Recomp,Jamboree -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })
 # nvcache: an isolated NVIDIA driver shader cache (__GL_SHADER_DISK_CACHE_PATH) for cold-load tests
-$names = @('captures', 'shader_cache', 'nvcache')
-if ($Binaries) { $names += 'Recomp.exe', 'Recomp_code.dll' }
+$vkShaderCaches = @('Jamboree_nvn/cache', 'Recomp_nvn/cache')
+$vkCaches = $vkShaderCaches + 'astc_cache'
+$directories = @('captures', 'shader_cache', 'nvcache') + $vkCaches
+$binaryNames = @('Jamboree.exe', 'Jamboree_code.dll', 'Recomp.exe', 'Recomp_code.dll')
+$names = if ($Binaries) { $directories + $binaryNames } else { $directories }
 $artifacts = @(foreach ($path in $GameDir | Select-Object -Unique) {
     $run = Get-Item -LiteralPath $path
     if (-not $run.PSIsContainer -or -not $run.FullName.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) {
@@ -46,20 +49,31 @@ $artifacts = @(foreach ($path in $GameDir | Select-Object -Unique) {
         if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Replay path contains a link at $($dir.FullName)" }
         if ($dir.FullName -eq $work.FullName) { break }
     }
-    if (-not (Test-Path -LiteralPath (Join-Path $run.FullName 'Recomp.ini') -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $run.FullName 'Jamboree.ini') -PathType Leaf) -and
+        -not (Test-Path -LiteralPath (Join-Path $run.FullName 'Recomp.ini') -PathType Leaf)) {
         throw "Could not find a replay config in $($run.FullName)"
     }
-    if ((Join-Path $run.FullName 'Recomp.exe') -in $running) {
+    if ((Join-Path $run.FullName 'Jamboree.exe') -in $running -or (Join-Path $run.FullName 'Recomp.exe') -in $running) {
         throw "Replay $($run.FullName) is still running"
     }
     foreach ($leaf in $names) {
         $path = Join-Path $run.FullName $leaf
+        if ($leaf -in $vkShaderCaches) {
+            $parentPath = Split-Path -Parent $path
+            if ((Test-Path -LiteralPath $parentPath) -and
+                ((Get-Item -LiteralPath $parentPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Replay artifact contains a link at $parentPath"
+            }
+        }
         if (-not (Test-Path -LiteralPath $path)) { continue }
         $item = Get-Item -LiteralPath $path -Force
-        if ($item.PSIsContainer -ne ($leaf -in 'captures', 'shader_cache', 'nvcache')) {
+        if ($item.PSIsContainer -ne ($leaf -in $directories)) {
             throw "Unexpected artifact type at $path"
         }
-        $files = @(Get-ReplayArtifactFiles $item ($leaf -in 'Recomp.exe', 'Recomp_code.dll', 'nvcache'))
+        $files = @(Get-ReplayArtifactFiles $item ($leaf -in $binaryNames -or $leaf -in $vkCaches -or $leaf -eq 'nvcache'))
+        if ($leaf -in $vkCaches) {
+            $files = @($files | Where-Object Extension -ne '.log')
+        }
         [pscustomobject]@{ Path = $item.FullName; Files = $files; Bytes = ($files | Measure-Object -Property Length -Sum).Sum }
     }
 })

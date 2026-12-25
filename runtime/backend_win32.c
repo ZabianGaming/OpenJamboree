@@ -72,7 +72,10 @@ int backend_vk_window(void** display, void** surface, int* w, int* h){ *display=
 
 int video_has_gl(void){ return 1; }
 
-void win_fatal_box(const char* msg){ MessageBoxA(g_hwnd,msg,"SwitchRecomp",MB_OK|MB_ICONERROR); }
+void win_fatal_box(const char* msg){
+  const char* background=getenv("SWR_BACKGROUND");
+  if(!background || *background!='1') MessageBoxA(g_hwnd,msg,"SwitchRecomp",MB_OK|MB_ICONERROR);
+}
 
 /* asks for the user's dump folder (first start, nothing linked yet). 1 = picked */
 #include <shlobj.h>
@@ -239,7 +242,17 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
     if(act==ACT_RECORD){ g_rec_toggle=1; return 0; }
     if(act==ACT_FASTFWD){ if(swr_speed_cycle()) set_game_title(h,NULL); return 0; }
     if(act==ACT_SPEED1){ if(swr_speed_normal()) set_game_title(h,NULL); return 0; }
-    if(act==ACT_CAPTURE){ extern volatile int g_png_capture_req; g_png_capture_req=1; return 0; }
+    if(act==ACT_CAPTURE){
+      extern int g_gpu_nvn;
+      if(g_gpu_nvn){
+        extern void nvn_request_capture(const char*);
+        static unsigned seq; SYSTEMTIME t; char p[MAX_PATH];
+        GetLocalTime(&t); CreateDirectoryA("captures",NULL);
+        snprintf(p,sizeof p,"captures/F7_%04d%02d%02d_%02d%02d%02d_%u.png",
+                 t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,++seq);
+        nvn_request_capture(p);
+      } else { extern volatile int g_png_capture_req; g_png_capture_req=1; }
+      return 0; }
     if(act==ACT_TRACE){ extern void gpu_gl_dump_rts(void); extern void kernel_dump_threads(void); extern __thread FILE* g_log_redirect;
       CreateDirectoryA("captures",NULL); FILE* f=fopen("captures/threads.txt","w");   /* written next to the trace */
       if(f){ g_log_redirect=f; kernel_dump_threads(); g_log_redirect=NULL; fclose(f); }
@@ -349,7 +362,10 @@ void* backend_gl_proc(const char* n){
   if(!p || p==(void*)1 || p==(void*)2 || p==(void*)3 || p==(void*)-1){ static HMODULE gl; if(!gl) gl=LoadLibraryA("opengl32.dll"); p=(void*)GetProcAddress(gl,n); }
   return p; }
 
-void backend_gl_swap(void){ SwapBuffers(g_hdc); }
+void backend_gl_swap(void){
+  extern void host_present_trace(const char*);
+  if(SwapBuffers(g_hdc)) host_present_trace("opengl");
+}
 
 /* each compile thread takes the next shared context */
 int backend_gl_worker_current(void){ int k=__atomic_fetch_add(&g_wnext,1,__ATOMIC_ACQ_REL); return k<10 && g_wctx[k] && wglMakeCurrent(g_hdc,g_wctx[k]); }

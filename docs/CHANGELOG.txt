@@ -1,5 +1,89 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
+- First Vulkan Play also prepares the textures for every board and minigame, so boards open without a long texture pause.
+- Vulkan texture preparation skips a texture it cannot read instead of stopping.
+- Verified all 107 unlocked Free Play minigames on Vulkan, including the motion and cooking games.
+- Vulkan keeps texture copies inside their source texture (Chomp Wash validation errors).
+- Vulkan reads 0, as the console does, from integer textures sampled as floats in minigame texture arrays.
+- After a Vulkan shader-cache reset or an update, setup also rebuilds the shaders the game made in earlier sessions, so they are ready at boot.
+- Vulkan no longer passes out-of-range texture LOD biases to the driver (Big-Top Quiz validation errors).
+- First Vulkan Play also prepares every character and board object, and the remaining boards and minigames are prepared in the background while you play.
+- Vulkan validation logs no longer count a stale layer file from another program as a renderer error.
+- The branch playtest build now rebuilds the Vulkan layer, so renderer changes reach the test install.
+- Rebuilding Vulkan shaders after a cache reset reuses earlier analysis and finishes in about half the time.
+- First Vulkan Play prepares shaders about three times faster by translating up to four batches at once.
+- Windows Vulkan development setup can combine local pipeline histories and compile a GPU-specific cache before launching the game.
+- Replay timings report when long pauses happened and can check that gameplay samples end before results.
+- Added matching OpenGL and Vulkan replay timing for board entry and gameplay.
+- The Windows Vulkan preview prepares shaders for its tested routes automatically on first Play.
+- Replay control recognizes a normal shutdown when a Vulkan worker logs after the game's exit line.
+- Developers can wait for a background replay to close cleanly before starting the next one.
+- Vulkan shader coverage reports can include draws just before the scene cue.
+- Vulkan shader preparation now restores Raceway's minigame-picker backdrop on the first visit.
+- Vulkan developer captures can record render targets and the draw log for the same frame.
+- Verified a full 10-turn Raceway party on Vulkan with save and resume, final results and the Pro Rules unlock.
+- Verified that prepared Vulkan draws Raceway's coin-award scenery.
+- Vulkan shader coverage reports can include skipped-draw counters around a gameplay window.
+- Developers can send input to a running background replay, capture its current frame, or close it cleanly.
+- Vulkan shader coverage reports can start from an exact game file read, including a music cue during a board transition.
+- Added a developer tool to save a completed background replay as a reusable, checksum-verified checkpoint.
+- The replay staging tool can select OpenGL or Vulkan for a copied checkpoint. Explicit Vulkan replays are staged where live shader translation can find its tools.
+- Added optional local Vulkan shader setup profiles for Mega Wiggler and Goomba Lagoon.
+- Started the Vulkan board visual sweep and added a replay staging option that keeps live shader translation available.
+- Vulkan can optionally prepare upcoming draw pipelines on a bounded worker, with replay timing that separates worker time from recorder waits.
+- Vulkan can optionally resolve new whole graphics pipelines on the command recorder while replay prepares later commands.
+- Vulkan keeps descriptor reuse and pipeline diagnostics safe when pipeline preparation runs in the background.
+- Vulkan can prepare shader modules and descriptor set layouts in the background from shader keys registered by the game.
+- Vulkan reports uniform-buffer texture bindings safely in shader diagnostics.
+- Vulkan expands opaque textures directly from the optional in-memory ASTC pack, saving a copy during upload.
+- Developers can measure a later section of a Vulkan replay at a matching offset from a scene load.
+- Vulkan keeps a cached graphics pipeline and its matching layout together when gameplay and background preparation overlap.
+- The Windows Vulkan renderer can optionally read prepared shader files in the background before first use.
+- Vulkan slow-frame diagnostics now show which parts of drawing took the time during a loading hitch.
+- The Vulkan preview can prepare Rainbow Galleria's shaders before play and includes more Minigame Bay shaders in the Lumber Tumble profile.
+- The updater recognises newer Vulkan preview revisions and keeps standard and Vulkan preview installs on their own tracks.
+- The Vulkan preview launcher lets players switch between Vulkan and OpenGL in Graphics settings before starting the game.
+- The optional Windows Vulkan preview includes the shader and texture tools for preparing a local graphics cache.
+- Experimental Vulkan setup has shader preparation profiles for Lumber Tumble and Roll 'em Raceway.
+- Developers can compare shader cache coverage between the same gameplay landmarks across replays.
+- Developers can verify that a Vulkan replay reached the expected scenes and report its validation errors and warnings.
+- Vulkan supplies the game's default coordinates when a vertex shader leaves a whole fragment input unwritten.
+- Vulkan preserves integer texture values read by compatible fragment texel fetches.
+- Vulkan preserves the shader's integer values when writing to the first integer colour target.
+- Developers can prepare isolated replays from current Jamboree builds and shared checkpoints.
+- Vulkan restores shading to the fountain Toad, Boo and the planter in Rainbow Galleria.
+- Developers can match archived Switch 1 Vulkan shader keys to the corresponding OpenGL shader
+  keys for draw comparisons.
+- Vulkan developers can display a selected texture sample or three intermediate shader values as
+  the fragment colour in an isolated replay.
+- Vulkan developers can trace changes to one render-target pixel across the draws of a frame.
+- Vulkan now fills indexed texture and sampler arrays backed by the same uniform-buffer handle.
+- Vulkan frame traces now show skipped draws and the texture descriptors used by the renderer.
+- Experimental Vulkan setup can reuse a local pipeline history for a matching graphics configuration.
+- Experimental Vulkan setup can prepare Galleria textures from the player's local game archive.
+- Developers can find which local game archives contain shaders missing during a replay.
+- Experimental Vulkan setup can prepare shaders from selected archives in the player's own game files.
+- Developers can compare Vulkan replay frame timings over the same window after a level opens.
+- Developers can trace which threads wake the game during board loading and sample where the main thread spends the later pause.
+- Vulkan skips an unused texture transparency scan with the default texture settings.
+- The Vulkan roadmap now tracks verified milestones and defines what must pass before the default renderer changes.
+- Developers can trace the presenting game thread's CPU time and waits during long gaps between Vulkan frames.
+- Windows playtest builds and background runs now default to the current branch's own game folder.
+- Vulkan does less memory setup work when opening a board.
+- Developers can trace slow file reads and Vulkan work around board loads.
+- Vulkan can preload part of an existing ASTC texture pack into RAM for faster lookup during play.
+- Vulkan developers can report the busiest command type on slow frames.
+- Vulkan slow-frame logs report command replay time. Pipeline prewarm reports when the shader cache lacks entries.
+- Vulkan slow-frame logs report how much texture upload time was spent finishing outstanding ASTC work.
+- Developers: the experimental Vulkan renderer plays the opening movie and reaches the player-count menu. Switch 1
+  textures now use the correct byte order, clearing the stripes in the title logo and menu text.
+- Vulkan diagnostics: `NXRT_VK_SHOT_WINDOW=1` captures the scaled window image for the same frame as the source PNG.
+- Vulkan renders the animated title and Offline Data backdrops by resolving textures stored in shader uniform buffers.
+- Vulkan runs Raceway draws that use empty color attachment slots instead of skipping them as missing targets.
+- F7 saves a full-resolution PNG with the experimental Windows Vulkan renderer.
+- Developers can prewarm the Vulkan shader cache from a previous run's local captures to avoid translating those shaders in play.
+- The replay cleanup tool supports current Jamboree replays and clears their Vulkan shader and texture caches while keeping logs and saves.
+- Scheduled input and shutdown follow the game window when the Vulkan runtime relaunches to reserve guest memory.
 - Xbox controllers: the four-dot button icons inside minigames now point at the right Xbox button and follow a change
   of controller straight away: Thwomp the Difference (issue #63), Hot Cross Blocks, Peach's Day Off, Wario's Buzzer
   Beater, Luigi Rescue Operation, Jr.'s Jauntlet, Rocky Rope Race, and the popups that use the same icons elsewhere.

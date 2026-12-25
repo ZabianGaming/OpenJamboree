@@ -62,19 +62,38 @@ public static class Updater
         resp.EnsureSuccessStatusCode();
         var j = JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement;
         string tag = j.GetProperty("tag_name").GetString() ?? "", page = j.TryGetProperty("html_url", out var h) ? h.GetString() : null;
+        bool preview = Paths.IsVulkanPreview;
+        if (preview != (PreviewVersion(tag) != null)) return null;
+        string suffix = preview ? "-Windows-x64-VulkanPreview.zip" : "-Windows-x64.zip";
         if (j.TryGetProperty("assets", out var assets))
             foreach (var a in assets.EnumerateArray()) {
                 string name = a.GetProperty("name").GetString() ?? "";
-                if (!name.EndsWith("-Windows-x64.zip", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
                 string digest = a.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
                 return new Release(tag, page, name, a.GetProperty("browser_download_url").GetString(), a.GetProperty("size").GetInt64(),
                                    digest != null && digest.StartsWith("sha256:") ? digest[7..].ToLowerInvariant() : null);
             }
-        return new Release(tag, page, null, null, 0, null);
+        return preview ? null : new Release(tag, page, null, null, 0, null);
+    }
+
+    internal static (Version Base, int Revision)? PreviewVersion(string tag)
+    {
+        const string suffix = "-preview.";
+        tag = tag.TrimStart('v', 'V');
+        int split = tag.IndexOf(suffix, StringComparison.OrdinalIgnoreCase);
+        if (split < 0 || !Version.TryParse(tag[..split], out var version) ||
+            !int.TryParse(tag.AsSpan(split + suffix.Length), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int revision)) return null;
+        return (version, revision);
     }
 
     public static bool Newer(string tag, string cur)
     {
+        var candidate = PreviewVersion(tag);
+        var installed = PreviewVersion(cur);
+        if (candidate != null || installed != null)
+            return candidate is { } aPreview && installed is { } bPreview &&
+                (aPreview.Base > bPreview.Base || aPreview.Base == bPreview.Base && aPreview.Revision > bPreview.Revision);
         static Version V(string t) { t = t.TrimStart('v', 'V'); int dash = t.IndexOf('-'); if (dash > 0) t = t[..dash]; return Version.TryParse(t, out var v) ? v : null; }
         var a = V(tag); var b = V(cur);
         return a != null && b != null && a > b;

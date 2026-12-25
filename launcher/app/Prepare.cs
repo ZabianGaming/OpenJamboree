@@ -25,6 +25,22 @@ public static class Prepare
         return OperatingSystem.IsWindows() ? "python" : "python3";
     }
 
+    /// <summary>With Vulkan selected, starts preparing the remaining board and minigame shaders while the game runs:
+    /// hidden, not waited for, below-normal priority (nxs_archive.py), once at a time and resumable (prepare.py).</summary>
+    public static void StartBackgroundShaders(IEnumerable<string> launchOptions)
+    {
+        if (!Paths.UsesVulkan(launchOptions)) return;
+        var home = Home;
+        var script = Path.Combine(home, "launcher", "prepare.py");
+        if (!File.Exists(script)) return;
+        var psi = new ProcessStartInfo(Python(home)) { WorkingDirectory = home, UseShellExecute = false, CreateNoWindow = true };
+        psi.ArgumentList.Add("-u"); psi.ArgumentList.Add("-I"); psi.ArgumentList.Add(script);
+        psi.ArgumentList.Add("--data=" + Paths.Data); psi.ArgumentList.Add("--prepare-vulkan-background");
+        psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        psi.Environment["OPENJAMBOREE_SETUP"] = Environment.ProcessPath ?? "";
+        try { using var p = Process.Start(psi); if (p != null) p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+    }
+
     /// <summary>Runs the build. Every output line goes to onLine; returns the exit code. fromStartScreen: the start
     /// screen runs it (no time limit), not RecompLauncher's setup step, so prepare.py skips its old-launcher check.</summary>
     public static int Run(IEnumerable<string> args, Action<string> onLine, Action<Process> started = null, bool fromStartScreen = false)

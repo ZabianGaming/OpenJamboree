@@ -16,6 +16,16 @@ u32 nvmap_size(u32 h){ if(h>=NVH_N) return 0; return nvh[h].size; }
 
 static u32 nvmap_from_id(u32 id){ for(u32 i=1;i<nvh_next;i++) if(nvh[i].alive && nvh[i].id==id) return i; return 0; }
 
+/* the native renderer (runtime/nvn): an nvmap handle over memory it owns, so the video hardware can be pointed at an NVN
+   texture's pool (nvnTextureGetNvRmSurfaceNVX). The same range gives the same handle */
+u32 swr_nvmap_handle_for(u64 addr, u64 size){
+  if(!addr) return 0;
+  pm_lock(&g_nvlock);
+  for(u32 i=1;i<nvh_next;i++) if(nvh[i].alive && nvh[i].addr==addr && nvh[i].size==(u32)size){ pm_unlock(&g_nvlock); return i; }
+  u32 h=0; if(nvh_next<NVH_N) h=nvh_next++; else for(u32 i=1;i<NVH_N;i++) if(!nvh[i].alive){ h=i; break; }
+  if(h){ memset(&nvh[h],0,sizeof nvh[h]); nvh[h].size=(u32)size; nvh[h].id=h; nvh[h].alive=1; nvh[h].addr=addr; nvh[h].align=0x1000; }
+  pm_unlock(&g_nvlock); return h; }
+
 u64 nvmap_addr_by_id(u32 id){ u32 h=nvmap_from_id(id); if(!h) h=id<NVH_N? id : 0; return nvmap_addr(h); }
 
 /* ============================================================ GPU VA space (40 bit) */

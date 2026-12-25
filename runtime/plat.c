@@ -24,6 +24,8 @@ __thread void* tls_thread;
 int g_verbose = 1;
 static FILE* g_logf;
 static PMutex g_logm; static int g_logm_ok;
+static u64 g_log_start;
+static FILE* g_host_presents;
 
 __thread FILE* g_log_redirect;   /* redirect for the threads.txt dumps so they don't end up in the log, it's per
                                     thread so the other threads keep logging like normal */
@@ -31,9 +33,9 @@ void logf_(int lvl, const char* fmt, ...){
   if(!g_logm_ok){ pm_init(&g_logm); g_logm_ok=1; }
   char buf[2048]; va_list ap; va_start(ap,fmt); vsnprintf(buf,sizeof buf,fmt,ap); va_end(ap);
   { FILE* rf=g_log_redirect; if(rf){ fputs(buf,rf); return; } }
-  static u64 t0; u64 now=plat_ns(); if(!t0) t0=now;
-  char tb[24]; snprintf(tb,sizeof tb,"[%7.2f] ",(double)(now-t0)/1e9);
   pm_lock(&g_logm);
+  u64 now=plat_ns(); if(!g_log_start) g_log_start=now;
+  char tb[24]; snprintf(tb,sizeof tb,"[%7.2f] ",(double)(now-g_log_start)/1e9);
   if(!g_logf){ char p[1200]; snprintf(p,sizeof p,"%s%s.log",g_exedir,g_exename[0]?g_exename:"switchrecomp");
     /* the last run's log stays as <name>.prev.log: starting again after a crash must not erase what it said */
     if(g_exename[0]){ char q[1220]; snprintf(q,sizeof q,"%s%s.prev.log",g_exedir,g_exename); remove(q); rename(p,q); }
@@ -41,6 +43,23 @@ void logf_(int lvl, const char* fmt, ...){
   if(g_logf){ static int bol=1; if(bol) fputs(tb,g_logf); fputs(buf,g_logf); size_t L=strlen(buf); bol= L && buf[L-1]=='\n'; fflush(g_logf); }
   if(lvl<=1 || g_verbose>=2) fputs(buf,stderr);
   pm_unlock(&g_logm);
+}
+
+/* Use the log's clock so scene landmarks can be compared without matching guest frame counters. */
+void host_present_trace_init(void){
+  const char* enabled=getenv("SWR_TRACE_PRESENTS");
+  if(!enabled || strcmp(enabled,"1")) return;
+  char path[1200];
+  snprintf(path,sizeof path,"%shost-presents.csv",g_exedir);
+  g_host_presents=fopen(path,"w");
+  if(g_host_presents) fputs("ms,renderer\n",g_host_presents);
+  else WARN("present trace: could not open host-presents.csv\n");
+}
+
+/* Each window backend writes from its present thread. The standard exit flushes open streams. */
+void host_present_trace(const char* renderer){
+  if(!g_host_presents) return;
+  fprintf(g_host_presents,"%.3f,%s\n",(plat_ns()-g_log_start)/1e6,renderer);
 }
 
 void fatal(const char* fmt, ...){
@@ -391,6 +410,48 @@ int plat_addr_module(u64 a, char* name, int n, u64* off){ HMODULE hm=NULL;
   char full[MAX_PATH]; DWORD k=GetModuleFileNameA(hm,full,sizeof full); if(!k) return 0;
   const char* b=full; for(DWORD i=0;i<k;i++) if(full[i]=='\\' || full[i]=='/') b=full+i+1;
   snprintf(name,n,"%s",hm==GetModuleHandleA(NULL)? "runtime" : b); *off=a-(u64)(uintptr_t)hm; return 1; }
+
+typedef struct { HANDLE thread; u64 anchor; } LoadSampleTarget;
+static unsigned __stdcall sample_load_thread(void* arg){
+  LoadSampleTarget target=*(LoadSampleTarget*)arg;
+  free(arg);
+  u64 first=target.anchor+800000000ull, end=target.anchor+2300000000ull;
+  struct { u64 ns, pc; } samples[768];
+  unsigned count=0;
+  u64 now=plat_ns();
+  if(now<first) plat_sleep_ns((i64)(first-now));
+  for(now=plat_ns(); now<end && count<sizeof samples/sizeof samples[0]; now=plat_ns()){
+    u64 pc=0;
+    if(plat_thread_pc(target.thread,&pc)){
+      samples[count].ns=now-target.anchor; samples[count++].pc=pc;
+    }
+    plat_sleep_ns(2000000);
+  }
+  CloseHandle(target.thread);
+  char path[1200]; snprintf(path,sizeof path,"%sload-samples.tsv",g_exedir);
+  FILE* f=fopen(path,"w");
+  if(!f){ WARN("guest focus: could not write load-samples.tsv\n"); return 0; }
+  fputs("ms_after_read\tmodule\toffset\n",f);
+  for(unsigned i=0;i<count;i++){
+    char module[256]="unknown"; u64 off=0;
+    plat_addr_module(samples[i].pc,module,sizeof module,&off);
+    fprintf(f,"%.3f\t%s\t%llx\n",samples[i].ns/1e6,module,(unsigned long long)off);
+  }
+  fclose(f);
+  LOG("guest focus: wrote %u main-thread samples\n",count);
+  return 0;
+}
+
+void plat_sample_load(void* thread, u64 anchor){
+  HANDLE copy=NULL, proc=GetCurrentProcess();
+  if(!thread || !DuplicateHandle(proc,(HANDLE)thread,proc,&copy,0,FALSE,DUPLICATE_SAME_ACCESS)) return;
+  LoadSampleTarget* target=malloc(sizeof *target);
+  if(!target){ CloseHandle(copy); return; }
+  *target=(LoadSampleTarget){copy,anchor};
+  uintptr_t sampler=_beginthreadex(NULL,0,sample_load_thread,target,0,NULL);
+  if(sampler) CloseHandle((HANDLE)sampler);
+  else { CloseHandle(copy); free(target); }
+}
 /* text input for the on-screen keyboard (swkbd), drawn like the SwitchRecomp tool's dialogs (dark panel over the
    dimmed game, Hind font, cyan buttons). you type with the PC keyboard, any layout. Enter = OK, Esc = keep the
    default text. returns the length in UTF-16 units, -1 = keep the default */
@@ -650,6 +711,7 @@ void plat_install_crash_handler(void){
 #ifndef _WIN32
 #include <sys/utsname.h>
 void plat_prof_start(int boot){ (void)boot; }
+void plat_sample_load(void* thread, u64 anchor){ (void)thread; (void)anchor; }
 
 /* thread sampling on Linux (the stall report shows where a busy thread runs): the thread gets SIGPROF and its
    handler copies the interrupted pc out of the signal context */
