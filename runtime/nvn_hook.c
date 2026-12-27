@@ -204,7 +204,7 @@ int swr_nvn_native_mem(u32 h, u64* a, u64* n){ extern int ns2_native_image_mem(u
 void swr_nvn_fatal(const char* s){
 #ifdef _WIN32
   if(!strncmp(s,"--gfx vulkan:",sizeof("--gfx vulkan:")-1))
-    fatal("%s\n\nTo play with OpenGL, open Settings > Graphics > Renderer in the preview launcher, or set renderer=opengl in the game's .ini.",s);
+    fatal("%s\n\nTo play with OpenGL, switch Renderer to OpenGL in Settings > Graphics on the start screen, or set renderer=opengl in the game's .ini.",s);
 #endif
   fatal("%s",s);
 }

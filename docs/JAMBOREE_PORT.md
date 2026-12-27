@@ -1934,6 +1934,8 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   (`launcher/app/icon.ico`) and of the game: `recompiler/switchrecomp.py` compiles `runtime/icon/openjamboree.ico` into the
   Windows runtime as icon resource 1 with `windres`, which the win32 backend already loads for its window, so
   `Jamboree.exe` shows it in Explorer, on its window and on the taskbar.
+- Renderer switch on the start screen of the Vulkan preview (Settings > Graphics): OpenGL or Vulkan from the next start. Vulkan is the default, or
+  OpenGL when the game finds no usable Vulkan card at the first Play. Settings that only OpenGL uses are shown as such while Vulkan is selected.
 - `OpenJamboree.exe` start screen (`launcher/app`, laid out like mkw-recomp's launcher): Play, the controller,
   Settings (the main `.ini` options in three tabs), Game files (pick the `.nsp`/`.xci` or folder and `prod.keys`, then
   Set up or Build again with progress and details), Tools (back up saves, open the saves, game folder and log, desktop
@@ -2191,6 +2193,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-27 | Renderer switch (packaged preview files, background) | Mouse, keyboard and controller actions changed the saved renderer as expected. Play chose Vulkan for a new player, OpenGL with the Vulkan driver hidden, and kept a chosen OpenGL. | Passed; owner to try it |
 | 2026-12-27 | Packaged 1.0.7-preview.28 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play prepared everything and opened the game in 353 s. The pipeline cache was saved on the first loading screen and at exit. | Packaged setup passed |
 | 2026-12-27 | Two complete Raceway parties on Vulkan (RTX 4060 Ti, background) | Resumed at turn one and played all ten turns with automatic input to the results' Star Graph, about an hour each. 22 different minigames, no missing shaders, no crash. The game used 5.6 to 5.7 GB of memory at the end. The second run checked the final cache saving. | Phase 6 passed (bug 64) |
 | 2026-12-27 | Packaged 1.0.7-preview.27 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play prepared everything and opened the game in 358 s, and a repeat Play opened it. Three Raceway replays from that output had longest entry gaps of 318, 251 and 248 ms. The first replay after files change was slower twice, outside the renderer's part of the frame. | Packaged setup passed |
@@ -2366,6 +2369,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M20 | Several controllers (bug 36) | Pair two to four controllers and start the game. Is each one its own player (check the log's `input: gamepad ... player N` lines), in the order they connected? Start a party with as many players: does each controller move its own character and play its own minigame side? Unplug and replug player 2's controller: does it come back as player 2? With `multi_controller=0`, do all controllers play as player 1 again? With a Switch and an Xbox controller: on each player's turn, after their first press, do the four-dot prompts show their own controller's positions (bug 37)? | confirmed 2026-12-07: separate controllers work as separate players (owner); the mixed-layout prompts weren't reported on separately |
 | M21 | Widescreen (F1, Graphics) | Set Aspect ratio to 21:9 with a 21:9 window or fullscreen on an ultrawide screen (or 32:9). Do the board, characters and HUD look right, and does switching back to 16:9 (console) look normal straight away? Play a minigame or two at the wide shape: anything cut off, stretched or empty at the sides? | confirmed 2026-12-07: the owner played the widescreen branch build (with 1.0.6 local multiplayer merged in) and everything worked |
 | M22 | Minigame button icons with an Xbox pad (bug 42, issue #63) | With `pad_buttons=0` and an Xbox controller, play Thwomp the Difference, Hot Cross Blocks, Peach's Day Off and Wario's Buzzer Beater (Minigame Bay, Free Play). Does each lit dot sit on the Xbox button that picks that answer? In Lost and Pound, does the top button pick the top pad? In Two-Axis Taxi, do you steer in the direction of the button, as the controls list shows? Then press something on a Switch Pro Controller: do the dots move to the Switch positions? | pending (both layouts passed in background replays 2026-12-24) |
+| M23 | Renderer switch (Vulkan preview) | On the start screen open Settings > Graphics. Is the switch easy to read? Change it to OpenGL, press Play, then change it back. Does the game use the right renderer each time? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps

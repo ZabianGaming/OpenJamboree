@@ -38,7 +38,17 @@ public static class Paths
         if (!IsVulkanPreview) return false;
         const string prefix = "--renderer=";
         var renderer = launchOptions.LastOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal));
-        return (renderer == null ? OpenJamboree.Ini.Get("renderer", "opengl") : renderer[prefix.Length..]) == "vulkan";
+        return (renderer == null ? OpenJamboree.Ini.Get("renderer", DefaultRenderer) : renderer[prefix.Length..]) == "vulkan";
+    }
+
+    public const string DefaultRenderer = "vulkan";   // where this package has it. The game itself starts with OpenGL when its .ini names none
+
+    /// <summary>Before Play: a player who never chose gets Vulkan written to the .ini, or OpenGL when the game finds no usable
+    /// Vulkan card. A choice already there stays.</summary>
+    public static void ChooseRenderer()
+    {
+        if (!IsVulkanPreview || OpenJamboree.Ini.Get("renderer", "").Length > 0) return;
+        try { OpenJamboree.Ini.Set("Graphics", "renderer", VulkanDevice() != null ? DefaultRenderer : "opengl"); } catch { }
     }
 
     /// <summary>The graphics card and driver the game would use, asked from the game itself (about a third of a second),

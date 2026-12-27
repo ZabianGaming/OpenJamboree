@@ -239,7 +239,9 @@ Do not add more route profiles or per-board fixes for these bugs. The design rul
    to prioritize repeatable player-visible problems. Revisit Galleria compile overlap, the
    remaining non-blocking Raceway waits and other narrow optimization trials after ordinary
    gameplay and visual coverage are in place. Verify the release candidate and get owner sign-off
-   before changing the default renderer.
+   before changing the default renderer. (Owner decision, 2026-12-27: the preview package already starts with Vulkan. The standard
+   package has no Vulkan and keeps OpenGL.) Resolution scale, dynamic resolution, texture filtering, the shadow option, the FPS limit
+   and the FPS counter do nothing on Vulkan yet. Decide which of them a release needs.
 
 #### Milestone batches
 

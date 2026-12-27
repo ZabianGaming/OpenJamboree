@@ -174,6 +174,9 @@ leave the install intact. Repeat with a built game and hashes of the settings, g
 Run setup after the update and after Undo, check the runtime and release in the build marker, and repeat
 setup once more to confirm that the rebuilt install is current.
 
+After changing the start screen's renderer switch, use a preview install without a `renderer=` line. Play must write `renderer=vulkan`, or
+`renderer=opengl` with `VK_DRIVER_FILES` set to a missing file, and must keep a choice that is already there. A click anywhere on the row, left, right
+and Enter must work, and the other Graphics settings must not change while Vulkan is selected.
 For renderer recovery, select Vulkan in the preview's Graphics settings and run a background test with
 `NXRT_VK_DEVICE=99999`. The launch should exit with a message pointing to the renderer setting. Change to
 OpenGL in the launcher and repeat with the same device override, then clear it and switch back to Vulkan.

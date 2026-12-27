@@ -41,10 +41,11 @@ public static class Program
             catch (Exception e) { Say("The update failed: " + e.Message + " Nothing was changed."); return 1; }
         }
         if (args.Length > 0 && args[0] == "--play" && Paths.Built != null && !Paths.Stale) {   // straight into the game, no start screen
+            Paths.ChooseRenderer();
             if (Paths.NeedsVulkanShaders(args.Skip(1))) {
                 int result = Prepare.Run(new[] { "--data=" + Paths.Data, "--prepare-vulkan-preview" }, Say);
                 if (result != 0) {
-                    Say("Retry Play to finish preparing Vulkan shaders, or select OpenGL in Settings.");
+                    Say("Retry Play to finish preparing Vulkan shaders, or switch to OpenGL in Settings > Graphics.");
                     return result;
                 }
             }

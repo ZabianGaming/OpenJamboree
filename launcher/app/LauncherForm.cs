@@ -18,7 +18,7 @@ public sealed class LauncherForm : Form
 
     sealed class W { public RectangleF R; public string Id; public Action Ok; public Action<int> Change; public float Split; }
 
-    sealed record Opt(string Section, string Key, string Name, string Help, string Def, (string v, string label)[] Values);
+    sealed record Opt(string Section, string Key, string Name, string Help, string Def, (string v, string label)[] Values, bool Switch = false);
 
     Page page = Page.Main;
     readonly List<W> ws = new();
@@ -181,8 +181,8 @@ public sealed class LauncherForm : Form
         var w = Hit(e.Location);
         if (w == null) return;
         focus = w.Id; keyMode = false;
-        if (w.Change != null) w.Change(e.X / s < w.Split ? -1 : 1);
-        else w.Ok?.Invoke();
+        if (w.Ok != null) w.Ok();   // a switch has both: a click anywhere on its row flips it
+        else w.Change?.Invoke(e.X / s < w.Split ? -1 : 1);
         Invalidate();
     }
 
@@ -496,7 +496,7 @@ public sealed class LauncherForm : Form
         playAfter = false;
         if (preparingShaders && cancelled) { progText = "Stopped. Press Play to resume shader preparation."; progColor = Ui.Text2; }
         else if (preparingShaders && code != 0) {
-            progText = "Couldn’t prepare Vulkan shaders. Retry Play or select OpenGL in Settings.";
+            progText = "Couldn’t prepare Vulkan shaders. Retry Play or switch to OpenGL in Settings.";
             progColor = Ui.Bad;
             showLog = true;
         }
@@ -526,7 +526,10 @@ public sealed class LauncherForm : Form
                              ("7", "Korean"), ("6", "Chinese"), ("11", "Taiwanese") }),
             new Opt("Audio", "audio_slowdown", "Smooth audio slowdown", "When the PC can't keep up, slow the sound down smoothly instead of crackling.", "1", OnOff),
         },
-        new[] {
+        (Paths.IsVulkanPreview ? new[] {
+            new Opt("Graphics", "renderer", "Renderer", "What draws the game. Applies the next time it starts. The first Play with Vulkan prepares the graphics, which takes several minutes.",
+                    Paths.DefaultRenderer, new[] { ("opengl", "OpenGL"), ("vulkan", "Vulkan") }, Switch: true),
+        } : Array.Empty<Opt>()).Concat(new[] {
             new Opt("Graphics", "resolution", "Resolution scale", "Internal 3D resolution. Above 100% is sharper and needs a faster graphics card. Also F1 in game.", "1",
                     new[] { ("0.25", "25%"), ("0.5", "50%"), ("0.75", "75%"), ("1", "100%"), ("1.25", "125%"), ("1.5", "150%"), ("2", "200%"), ("2.5", "250%"), ("3", "300%"), ("4", "400%") }),
             new Opt("Graphics", "dynamic_resolution", "Dynamic resolution", "Lowers the resolution by itself when the graphics card can't keep up.", "0", OnOff),
@@ -536,10 +539,7 @@ public sealed class LauncherForm : Form
             new Opt("Performance", "fps_limit", "FPS limit", "The game runs at its normal speed at every limit. 30 shows every other image.", "60",
                     new[] { ("30", "30"), ("60", "60"), ("90", "90"), ("120", "120"), ("0", "Unlimited") }),
             new Opt("Graphics", "show_fps", "FPS counter", "Shows the frame rate in the top-left corner while playing.", "0", OnOff),
-        }.Concat(Paths.IsVulkanPreview ? new[] {
-            new Opt("Graphics", "renderer", "Renderer", "Vulkan prepares shaders before first play. Switch back to OpenGL here if needed.", "opengl",
-                    new[] { ("opengl", "OpenGL"), ("vulkan", "Vulkan (preview)") }),
-        } : Array.Empty<Opt>()).ToArray(),
+        }).ToArray(),
         new[] {
             new Opt("Controls", "mouse_right_stick", "Right stick", "Which keys move the right stick on the keyboard: IJKL, or the mouse.", "0", new[] { ("0", "IJKL keys"), ("1", "Mouse") }),
             new Opt("Controls", "mouse_sensitivity", "Mouse sensitivity", "How fast the mouse turns the right stick.", "1.00",
@@ -590,11 +590,18 @@ public sealed class LauncherForm : Form
             string id = "opt:" + o.Key;
             bool f = Foc(id);
             if (f) focused = o;
+            bool off = GlOnly(o);
             Ui.Fill(g, r, f ? Ui.CardHi : Ui.Card, 7);
             if (f) Ui.Stroke(g, r, Ui.Accent, 7, 1);
-            Ui.TextIn(g, o.Name, Ui.F(16), Ui.Text, new RectangleF(r.X + 16, r.Y, r.Width * 0.45f, r.Height));
+            Ui.TextIn(g, o.Name, Ui.F(16), off ? Ui.Text3 : Ui.Text, new RectangleF(r.X + 16, r.Y, r.Width * 0.45f, r.Height));
             int idx = IndexOf(o, Ini.Get(o.Key, o.Def));
             var vr = new RectangleF(r.X + r.Width * 0.45f, r.Y, r.Width * 0.55f - 14, r.Height);
+            if (o.Switch || off) {
+                if (off) { Ui.TextIn(g, "OpenGL only     ", Ui.F(16), Ui.Text3, vr, StringAlignment.Far); Add(id, r, null); }
+                else { Switch(g, o, idx, vr); var so = o; Add(id, r, () => SetOpt(so, idx == 0 ? 1 : -1), d => SetOpt(so, d)); }
+                y += 52;
+                continue;
+            }
             string val = (idx > 0 ? "‹   " : "     ") + o.Values[idx].label + (idx < o.Values.Length - 1 ? "   ›" : "     ");
             Ui.TextIn(g, val, Ui.F(16), f ? Ui.Text : Ui.Text2, vr, StringAlignment.Far);
             var oo = o;
@@ -606,10 +613,25 @@ public sealed class LauncherForm : Form
         }
         if (focused != null) {
             using var b = new SolidBrush(Ui.Text2);
-            g.DrawString(focused.Help, Ui.F(14), b, new RectangleF(x + 4, y + 8, cw - 8, 48));
+            g.DrawString(GlOnly(focused) ? "Vulkan does not use this setting yet. " + focused.Help : focused.Help, Ui.F(14), b, new RectangleF(x + 4, y + 8, cw - 8, 48));
         }
         Button(g, "openini", new RectangleF(x, H - 84, 200, 40), "Open the .ini file", false, () => Open(Paths.Ini), File.Exists(Paths.Ini), 14);
         if (!File.Exists(Paths.Ini)) Ui.Text_(g, "Settings are saved once the game is set up or a value is changed.", Ui.F(13.5f), Ui.Text3, x + 214, H - 72);
+    }
+
+    /// <summary>The renderer switch leaves the rest of the Graphics tab to OpenGL: runtime/nvn reads none of those settings.</summary>
+    static bool GlOnly(Opt o) => !o.Switch && Tabs[1].Contains(o) && Paths.UsesVulkan(Array.Empty<string>());
+
+    /// <summary>Two values as a switch, each named on its own side.</summary>
+    static void Switch(Graphics g, Opt o, int idx, RectangleF vr)
+    {
+        const float w = 46, h = 24, gap = 12;
+        float right = vr.Right - 14, my = vr.Y + vr.Height / 2, rw = Ui.Width(g, o.Values[1].label, Ui.F(16));
+        var track = new RectangleF(right - rw - gap - w, my - h / 2, w, h);
+        Ui.TextIn(g, o.Values[1].label, Ui.F(16), idx == 1 ? Ui.Text : Ui.Text3, new RectangleF(right - rw - 1, vr.Y, rw + 4, vr.Height), ellipsis: false);
+        Ui.TextIn(g, o.Values[0].label, Ui.F(16), idx == 0 ? Ui.Text : Ui.Text3, new RectangleF(vr.X, vr.Y, track.X - gap - vr.X, vr.Height), StringAlignment.Far);
+        Ui.Fill(g, track, Ui.Accent, h / 2);   // the same colour both ways: neither side is "off"
+        Ui.Dot(g, idx == 0 ? track.X + h / 2 : track.Right - h / 2, my, h / 2 - 3, Ui.Text);
     }
 
     void SetOpt(Opt o, int d)
@@ -689,6 +711,7 @@ public sealed class LauncherForm : Form
             Go(Page.Files); StartSetup(true); progText = "Updating the game for OpenJamboree " + Paths.Version + "…";
             return;
         }
+        Paths.ChooseRenderer();
         if (Paths.NeedsVulkanShaders(Array.Empty<string>())) {
             Go(Page.Files);
             StartSetup(false, shadersOnly: true);

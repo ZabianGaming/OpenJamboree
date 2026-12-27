@@ -330,8 +330,10 @@ powershell -File launcher/make_release.ps1 -Version 1.0.6-preview.1 -VulkanPrevi
 Unpack the `-VulkanPreview.zip` into its own directory. The preview needs a Vulkan-capable Windows driver,
 the .NET 10 Runtime (x64), and the Microsoft Visual C++ Redistributable (x64). It includes embedded Python,
 the shader translator, SPIRV-Tools and the texture helper. The standard package still runs OpenGL.
-Run normal game setup first. To enable Vulkan choose **Settings > Graphics > Renderer** in the preview launcher,
-or set `renderer=vulkan` in `recompdata/game/Jamboree.ini`. Use the same control to return to OpenGL if Vulkan fails.
+Run normal game setup first. The preview's start screen uses Vulkan unless the switch under **Settings > Graphics > Renderer** says OpenGL.
+Play writes the choice to the `.ini` the first time (`Paths.ChooseRenderer`), and picks OpenGL there if `--vulkan-device-key` finds no
+usable card. The game itself still starts with OpenGL when its `.ini` names no renderer. Without the start screen, set
+`renderer=vulkan` or `renderer=opengl` in `recompdata/game/Jamboree.ini`.
 Play prepares the whole game from the player's local files. It reports progress in Game files. Play after a cancellation retries
 and reuses completed shaders. A preview update or removal of `Jamboree_nvn/cache/vk` prompts another check.
 Existing valid shaders are reused where available. The readiness receipt lives with the published shaders.
