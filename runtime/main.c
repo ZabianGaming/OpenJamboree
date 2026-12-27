@@ -664,9 +664,9 @@ int swr_main(int argc, char** argv){
   split_path(argv[0]);
 #ifdef _WIN32
   if(argc==2){
-    extern int swr_prepare_vulkan(int what);
-    static const char* const steps[]={"--prepare-vulkan-pipeline-cache","--prepare-vulkan-parts","--vulkan-device-key"};
-    for(int i=0;i<3;i++) if(!strcmp(argv[1],steps[i])) return swr_prepare_vulkan(i);
+    extern int swr_prepare_vulkan(int device_key);
+    if(!strcmp(argv[1],"--prepare-vulkan-parts")) return swr_prepare_vulkan(0);
+    if(!strcmp(argv[1],"--vulkan-device-key")) return swr_prepare_vulkan(1);
   }
 #endif
   char ini[1400];

@@ -130,8 +130,8 @@ are reused without a receipt from the cancelled run. Check that OpenGL, includin
 launches without invoking the Vulkan preparation.
 
 For packaged scene coverage, use separate data folders with the same checkpoint, prepared texture option,
-and empty pipeline caches. Compare Galleria from the board archive open through the first turn. For the
-Lumber Tumble profile, check both the Minigame Bay opening and the minigame through Free Play results.
+and empty pipeline caches. Compare Galleria from the board archive open through the first turn. For
+Lumber Tumble, check both the Minigame Bay opening and the minigame through Free Play results.
 Compare shader misses between the same archive landmarks and inspect captures for the scene and gameplay state.
 
 To investigate a Galleria hitch, keep the prepared shaders, textures and save fixed. Run with empty Vulkan
@@ -207,14 +207,11 @@ For renderer recovery, select Vulkan in the preview's Graphics settings and run 
 OpenGL in the launcher and repeat with the same device override, then clear it and switch back to Vulkan.
 Check both renderer logs, exit codes and that the copied saves and other settings are preserved.
 
-For archive-based Vulkan preparation, use an isolated development install and pass `--prewarm-vulkan` to
-`launcher/prepare.py` with a supported archive name. Verify that it works when the executable is current,
-reuses published shaders on a second run, and repairs a deliberately truncated SPIR-V entry. A missing
-archive should fail the shader step while keeping the prepared game usable. Replay from the resulting
-shader cache and check the same first-turn image. Record the texture and pipeline cache conditions.
+For archive-based Vulkan preparation, run `nxs_archive.py` on one archive with a scratch cache. Verify that a second run reuses
+the shaders, and that a missing archive fails without damaging the cache.
 
-For archive-based texture preparation, pass `--prewarm-vulkan-textures bd~bd05.nx.bea` to setup
-on a closed, isolated Windows install. Check that a second run reuses all levels and preserves both pack
+For archive-based texture preparation, run `nxs_texture_cache.py --archive bd~bd05.nx.bea` on a
+closed, isolated Windows install. Check that a second run reuses all levels and preserves both pack
 files byte for byte. Compare the prepared pack with a prior gameplay-built pack by full key, decoded
 size and stored bytes. Check that out-of-range BNTX pointers and truncated helper inputs fail cleanly.
 Replay Galleria with the same shader seed and input route, hold pipelines cold, confirm pack hits at
@@ -302,35 +299,14 @@ can leave a renderer message after the exit line. Confirm that shutdown still pa
 current replay log contains the exit line and all replay processes have stopped. Try an inactive replay
 directory and the installed runtime path to verify that neither can receive the command.
 
-For setup-installed pipeline preparation, use a completed replay's `pipelines-v1-*.tsv` and
-`--prewarm-vulkan-pipelines` on an isolated install. Start Vulkan with a matching profile and an empty
-driver cache. Confirm the setup list is read, cached shaders are used and the scene reaches the same
-landmark. Check that a different profile is ignored and that malformed input leaves any existing seed
-and local history intact.
-
-For offline pipeline preparation, repeat `--prewarm-vulkan-pipelines` with overlapping histories
-and add `--compile-vulkan-pipelines`. Verify the first occurrence sets priority, the compiler
-finishes without a game window or guest code, and its separate log counts skipped shaders.
-Compare a fresh Vulkan replay with no seed, a seed list only, and the same list with its compiled
-cache. Keep prepared shaders, checkpoints, timing windows and input landmarks the same. Check the
-cache bytes loaded in the compiled case and verify each capture shows the intended scene. Repeat
-with a different GPU profile or no prepared shaders to check that setup reports failure.
-
-For the Lumber Tumble setup profile, start with an isolated development install and empty
-graphics caches. Run the standard setup script with the profile, then repeat with a duplicate
-archive flag and verify reuse. If testing textures as well, let setup build the pack. Resume
-Minigame Bay and verify gameplay and results without copying a previous replay cache.
-Repeat the fresh-cache check with the Raceway profile and the turn-five checkpoint.
-Inspect the board, CPU movement, and item balloons on that replay.
-
-To expand a scene's archive preparation, run `tools/nxshader/nxs_archive_coverage.py` on the replay log.
+To find where a replay's missing shaders come from, run `tools/nxshader/nxs_archive_coverage.py` on its log.
 For a black backdrop that persists after archive preparation, add `--draw-skips` and
 use the same scene and endpoint landmarks. Check its bracketing counters and match
 the camera phase and matchup in both renderers before attributing the difference to
 the renderer. Pass `--lead-in 1` to start the window one second before the picker
 music cue. In Raceway, the draw that produces the backdrop runs just before the music
-starts. Rebuild the Raceway shader
-profile with an empty cache and no prior replay files, then verify the first picker
+starts. Prepare the game again with an
+empty cache and no prior replay files, then verify the first picker
 shows the course behind the characters and still launches a minigame.
 Check that an archive filename and its full path select the same starting landmark and that a
 non-archive starting path excludes earlier misses. Compare before and after using the same starting
@@ -491,8 +467,7 @@ errors, and the playability impact of each visible difference. Add evidence to t
 in the port notes. A separate run with Vulkan validation can exercise the same route.
 
 For first-turn shader defects, compare an empty cache with a fresh cache from normal setup.
-Use `--prewarm-vulkan-profile wiggler` or `--prewarm-vulkan-profile goomba-lagoon` for those
-two routes. Leave pipeline history and texture preparation out of the comparison. Verify
+Wiggler and Goomba Lagoon show it best. Verify
 Wiggler's early dirt paths and grass and Goomba's early water and board surfaces while the
 CPU moves. Later recovery alone does not establish that the first turn rendered correctly.
 

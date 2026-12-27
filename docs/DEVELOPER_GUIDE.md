@@ -95,36 +95,8 @@ can find the checkout's shader tool. Use `-Renderer opengl` for the comparison. 
 snapshot already configured for Vulkan, `-AtWorkRoot` gives it the same placement. Pass the
 returned folder to `run.ps1 -GameDir` and `finish-replay.ps1 -GameDir`.
 
-An experimental setup option prepares Vulkan shaders from the player's extracted archives. It uses bundled
-Python 3.14, the shader translator, .NET 10 and SPIRV-Tools. Run it with an isolated development install's
-`--data` path while the game is closed.
-
-```powershell
-deps/python/python.exe launcher/prepare.py --game <game-folder> --data <development-install> --prewarm-vulkan bd~bd05.nx.bea --prewarm-vulkan bd~bd00.nx.bea
-```
-
-Repeat `--prewarm-vulkan` for each desired archive under `romfs/Archive`. On an existing prepared install you
-can omit `--game`. The setup flag also runs when the game executable is current. It writes a local shader cache
-under the selected install and reuses valid translations on repeat runs. It currently covers recognized Switch 1
-shader records in selected archives. Other shaders can still be translated while playing. The optional Windows
-Vulkan preview carries the same helpers under `deps/vulkan`.
-
-Choose a shader profile to prepare the shared, menu and route archives together. Raceway includes the shared
-board and Yoshi shaders used in the turn-five check. Galleria includes shaders for the board and its nearby
-characters and props. The Wiggler and Goomba profiles include the board archives and first-turn
-character and object shaders. The Lumber Tumble profile also prepares character shaders seen on
-entry to Minigame Bay.
-
-```powershell
-deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile lumber-tumble
-deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile raceway
-deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile wiggler
-deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile goomba-lagoon
-deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-profile galleria --prewarm-vulkan-textures bd~bd05.nx.bea
-```
-
-Add individual archives with `--prewarm-vulkan` if needed. Setup processes each
-archive once and prepares shaders from the local game.
+Vulkan setup uses bundled Python 3.14, the shader translator, .NET 10 and SPIRV-Tools. Run it while the game is closed. The
+Windows Vulkan preview carries the same helpers under `deps/vulkan`.
 
 Preview first Play prepares the whole game with `launcher/prepare.py --data <install> --prepare-vulkan-preview`. Each step is
 skipped when it is current, so a cancelled run continues:
@@ -142,9 +114,6 @@ two logical processors and each 2 GB of RAM, up to 12. To time it directly, run
 `deps/python/python.exe -I tools/nxshader/nxs_archive.py --romfs <romfs-folder> --cache <scratch-cache> --jobs N --archive <name>`
 with a fresh cache folder. The last line reports wall time and the summed time of each step. `--jobs 1` keeps
 the sequential path. When changing the batching, compare the shaders in the two packs; they must match.
-The shared profile includes
-the resident graphics archive, whose standalone BNSH assets can be untagged. Texture
-and pipeline preparation use their own flags.
 
 `tools/nxshader/nxs_pairs.py` lists every shader program in `exefs/main` and the archives, with the files that use it.
 It is made from the game, so keep it in `_work/` and never commit it:
@@ -178,13 +147,8 @@ With a program list beside the driver cache, pipelines are linked from parts. `N
 The log names each shader part compiled inside a draw and why it was not ready, and the periodic report counts them. During a
 prepared place's entry there should be none, apart from variants that depend on the bound textures or vertex formats.
 
-To prepare textures on Windows, use the same development install and the repeatable
-`--prewarm-vulkan-textures` flag. You can combine it with shader preparation.
-
-```powershell
-deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-textures bd~bd05.nx.bea
-```
-
+To prepare the textures of single archives, run
+`deps/python/python.exe -I tools/nxshader/nxs_texture_cache.py --romfs <romfs-folder> --cache <game>/astc_cache --archive bd~bd05.nx.bea`.
 The tool builds a helper with the Windows NVN toolchain and reads single-layer, block-linear 2D
 ASTC textures from selected Switch 1 archives. It uses the Vulkan runtime's conversion code and
 writes `astc_cache/index2.bin` and `pack2.bin` beside the game executable. Close the target game
@@ -247,37 +211,9 @@ The matcher checks the stage and the recorded instruction bytes. Use the returne
 search a frame trace. Confirm the draw's target and vertex shader when the same material appears
 in several passes. The script reads the local archive and shader cache in place.
 
-You can also prepare pipelines using a history from a completed local replay made with this renderer.
-
-```powershell
-deps/python/python.exe launcher/prepare.py --data <development-install> --prewarm-vulkan-pipelines <recorded-history.tsv>
-```
-
-Look beside the replay's driver cache for `pipelines-v1-*.tsv`. Setup installs matching histories
-as `pipelines-setup.tsv`. Repeat the option to combine routes in priority order. Duplicate rows
-keep their first position, and histories with different renderer profiles cannot be combined.
-At startup Vulkan checks the GPU and dynamic graphics settings recorded in the header, then builds pipelines
-whose shaders are ready. The setup step works without a driver cache. Local pipeline history continues to
-be recorded separately. Older unversioned `pipelines.tsv` still works in an existing install.
-Fragment entries can include a recorded integer texel-fetch variant. The prewarm reconstructs the
-variant from the original cached shader and leaves the shader cache itself untouched.
-When a vertex and fragment pair needs default values for a missing varying, pipeline creation
-derives the vertex variant from the two stages. Existing histories carry enough information
-to rebuild it, including histories recorded before the fix.
-
-To build a driver cache before launch, close the game and use an isolated Windows Vulkan preview install.
-
-```powershell
-deps/python/python.exe launcher/prepare.py --data <development-install> --prepare-vulkan-preview --prewarm-vulkan-pipelines <recorded-history.tsv> --compile-vulkan-pipelines
-```
-
-This first prepares or reuses the preview shader cache, then starts a windowless Vulkan setup process.
-It compiles recorded pipelines whose shaders are ready, and writes the cache for the local GPU and
-driver. Later launches can use the driver cache alongside the same background prewarm.
-Use `pipeline-setup.log` beside the game executable to check completed entries, missing shaders and
-build failures. A partial build is usable. An incompatible profile or zero completed entries fails
-the opt-in step. Omit the history option to reuse the installed seed. Keep histories and cache
-binaries local.
+Each run also records the pipelines it made in `pipelines-v1-*.tsv` beside the driver cache, and the next launch makes them
+again in the background. With setup's parts this only matters for the few shader variants that depend on bound state. A row
+names the shaders, their variants and the render state, and the header the GPU and its dynamic state.
 
 For a validation run, enable the Vulkan validation layer and give the completed replay to
 the log checker. Vulkan loader messages, such as a missing layer manifest left by another program, are logged
@@ -301,7 +237,7 @@ deps/python/python.exe -I tools/nxshader/nxs_archive_coverage.py <Jamboree.log> 
 
 The report checks archives opened by the end of the measurement window and suggests the archives covering
 the most remaining shader misses first. The default window is 20 seconds from the selected archive's first
-read. Pass the suggested archive names to `--prewarm-vulkan`. Unmatched keys and unreadable archives are
+read. Setup prepares every archive, so a miss means a shader outside the game's files or a failed translation. Unmatched keys and unreadable archives are
 reported separately for follow-up. Run another replay with the new cache to verify coverage on screen.
 
 Use an exact RomFS endpoint for full-route comparisons when replays reach the same
@@ -325,10 +261,6 @@ end. The report shows both sample timestamps. Positive counts can include draws 
 outside the requested window. Zero deltas mean the sampled counters stayed constant
 across the window. A missing pair of samples or regressing counters produces `null`.
 Distinct missing shader keys are reported separately for the exact RomFS window.
-
-The Raceway turn-five replay used `--prewarm-vulkan bd~bd00.nx.bea --prewarm-vulkan chara~pc07.nx.bea`
-with its existing shader seed. The repeat restored the item balloons and filled the entry shader gaps
-reported by the archive coverage check.
 
 To prewarm a Vulkan replay from a previous run's local shader dumps, run this from the repo root while the
 destination replay is closed:
@@ -421,19 +353,13 @@ the .NET 10 Runtime (x64), and the Microsoft Visual C++ Redistributable (x64). I
 the shader translator, SPIRV-Tools and the texture helper. The standard package still runs OpenGL.
 Run normal game setup first. To enable Vulkan choose **Settings > Graphics > Renderer** in the preview launcher,
 or set `renderer=vulkan` in `recompdata/game/Jamboree.ini`. Use the same control to return to OpenGL if Vulkan fails.
-Play prepares the shared shaders and the Raceway, Galleria, Wiggler, Goomba Lagoon and Lumber Tumble
-profiles from the player's local files. It reports progress in Game files. Play after a cancellation retries
+Play prepares the whole game from the player's local files. It reports progress in Game files. Play after a cancellation retries
 and reuses completed shaders. A preview update or removal of `Jamboree_nvn/cache/vk` prompts another check.
 Existing valid shaders are reused where available. The readiness receipt lives with the published shaders.
 The `--play` shortcut uses the same preparation, and an OpenGL launch skips it.
 
 To prepare shaders without starting the game, run
-`OpenJamboree.exe prepare --data recompdata --prepare-vulkan-preview`. For a Raceway test with both
-the route's shaders and optional textures:
-
-```powershell
-.\OpenJamboree.exe prepare --data recompdata --prewarm-vulkan-profile raceway --prewarm-vulkan-textures bd~bd04.nx.bea
-```
+`OpenJamboree.exe prepare --data recompdata --prepare-vulkan-preview`.
 
 Use a fresh directory if overriding `-Stage`. Number Vulkan packages as `x.y.z-preview.N` and install
 them in their own folder. A preview checks for a newer preview ZIP, and a standard install checks for a

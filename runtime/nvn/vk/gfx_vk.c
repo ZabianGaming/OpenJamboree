@@ -27,28 +27,6 @@ const char *nxrt_log_path(void);
 _Noreturn void nxrt_die(const char *fmt, ...);
 int vkpc_init(void); void vkpc_shutdown(void); void vkpc_stats(uint64_t *created, uint64_t *saves, uint64_t *bytes, uint64_t *loaded);
 int vkpc_save_now(void);
-int vkpl_prepare_setup(void);
-
-/* One-shot setup uses the same pipeline implementation, without a window, guest code or save files. */
-int vk_prepare_pipeline_cache(void) {
-    const char *validation = getenv("NXRT_VK_VALIDATION");
-    vk_dev_opts opts = {validation && atoi(validation), 1, getenv("NXRT_VK_DEVICE")};
-    if (vk_dev_open(&opts, NULL, 0)) return 1;
-    int result = 1;
-    if (!vkpc_init()) {
-        if (!vksh_init()) {
-            if (!vkpl_init() && !vkpl_prepare_setup()) {
-                if (!vkpc_save_now()) result = 0;
-                else VKRED("pipeline setup: could not save the compiled cache");
-            }
-            vkpl_shutdown();
-            vksh_shutdown();
-        }
-        vkpc_shutdown();
-    }
-    vk_dev_close();
-    return result;
-}
 
 int vkpc_open(int parts);
 void vk_device_key(char out[96]);

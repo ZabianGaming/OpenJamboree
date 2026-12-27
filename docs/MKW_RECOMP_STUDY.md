@@ -411,12 +411,12 @@ both orders, an empty application cache and no history. Record whether the drive
 
 ## 7. What this replaces
 
-Once phase 4 passes, remove these rather than keep them as a second path:
+Phase 4 passed, so these are gone rather than kept as a second path (2026-12-27): the route profiles
+(`--prewarm-vulkan-profile`, `--prewarm-vulkan`) and the hand-picked archive list, installing a recorded history as a setup seed
+(`--prewarm-vulkan-pipelines`, `--compile-vulkan-pipelines`), and the background board and minigame shader step.
 
-- the route profiles (`--prewarm-vulkan-profile`) and the hand-picked preview archive list;
-- installing a recorded history as a setup seed (`--prewarm-vulkan-pipelines`);
-- the shader file prefetch and the background shader object worker, if the pack and libraries make them idle;
-- the background board and minigame shader step (removed in phase 3).
+Still there and switched off: the shader file prefetch and the background shader object worker (`NXRT_VK_SHADER_PREFETCH`,
+`NXRT_VK_SHADER_PREPARE`). The pack and the loader leave them nothing to do. Remove them with phase 5.
 
 Keep the recorded history as he does: an extra list for what the game files cannot predict, loaded after the
 libraries. Nothing recorded so far needs it. Minigame coverage is thin, so keep it until a wider sweep agrees. Keep the live

@@ -724,7 +724,8 @@ void vkp_stats(vkp_stats_t *s) {
 }
 
 // ---------- M6 phase B: the pipeline manifest and the prewarm ----------
-// The replay lists pipelines beside the driver cache. The versioned history and setup seed carry the GPU and dynamic-state profile; legacy lists remain readable.
+// The replay lists pipelines beside the driver cache: with setup's parts, an extra for what the game's files cannot predict. The versioned history carries the GPU
+// and dynamic-state profile; legacy lists remain readable.
 // Each row names its shaders
 // by key with the variants that made them, then the rest of its key in hex (trailing zeros left out). At start two threads at below-normal priority make every
 // pipeline listed there and in a seed list (NXRT_VK_PIPELINE_SEED: the same format from any device, e.g. one the installer ships) whose shaders the cache has, in the
@@ -947,32 +948,10 @@ static unsigned __stdcall pw_main(void *a) {
     return 0;
 }
 
-int vkpl_prepare_setup(void) {
-    wchar_t path[MAX_PATH];
-    if (!vkpl_file_path(path, MAX_PATH, L"pipelines-setup.tsv"))
-        pw_read(path, "setup seed", 1);
-    if (!g_pw.n) {
-        VKRED("pipeline setup: no compatible entries in pipelines-setup.tsv");
-        return -1;
-    }
-    g_pw.t0 = now_ns();
-    atomic_store(&g_pw.threads, 1);
-    pw_main(NULL);
-    if (!g_st.prewarmed) {
-        VKRED("pipeline setup: no pipelines could be built from the prepared shaders");
-        return -1;
-    }
-    VKLOG("pipeline setup: built %llu of %d listed in %.2f s (%d missing shaders, %llu build failures)",
-          (unsigned long long)g_st.prewarmed, g_pw.n, (now_ns() - g_pw.t0) / 1e9,
-          (int)g_pw.skipped, (unsigned long long)g_st.failed);
-    return 0;
-}
-
 void vkpl_prewarm_start(void) {
     const char *e = getenv("NXRT_VK_PREWARM");
     if (e && *e && !atoi(e)) { VKLOG("pipeline prewarm off (NXRT_VK_PREWARM=0)"); return; }
     wchar_t p[MAX_PATH];
-    if (!vkpl_file_path(p, MAX_PATH, L"pipelines-setup.tsv")) pw_read(p, "setup seed", 1);
     if (!manifest_history_path(p, MAX_PATH)) pw_read(p, "pipelines made here before", 1);
     if (!vkpl_file_path(p, MAX_PATH, L"pipelines.tsv")) pw_read(p, "legacy pipeline list", 0);
     if ((e = getenv("NXRT_VK_PIPELINE_SEED")) && *e && MultiByteToWideChar(CP_UTF8, 0, e, -1, p, MAX_PATH))

@@ -20,23 +20,13 @@ class ShaderJobsTests(unittest.TestCase):
             script = Path(temp) / 'tools' / 'nxshader' / 'nxs_archive.py'
             script.parent.mkdir(parents=True)
             script.touch()
-            with patch.object(prepare, 'HERE', temp), patch.object(prepare, 'run') as run:
-                prepare.prepare_vulkan_shaders('root', 'games', None, (0, 1))
+            with (patch.object(prepare, 'HERE', temp), patch.object(prepare, 'shader_jobs', return_value=3),
+                  patch.object(prepare, 'run') as run):
+                prepare.prepare_vulkan_shaders('root', 'games', (0, 1))
         args = run.call_args.args[0]
         self.assertIn('--all', args)
-        self.assertNotIn('--archive', args)
-        self.assertEqual(Path(args[args.index('--executable') + 1]), Path('root/exefs/main'))
-
-    def test_passes_the_job_count_to_archive_preparation(self):
-        with tempfile.TemporaryDirectory() as temp:
-            script = Path(temp) / 'tools' / 'nxshader' / 'nxs_archive.py'
-            script.parent.mkdir(parents=True)
-            script.touch()
-            with patch.object(prepare, 'HERE', temp), patch.object(prepare, 'shader_jobs', return_value=3),                     patch.object(prepare, 'run') as run:
-                prepare.prepare_vulkan_shaders('root', 'games', ('a.nx.bea', 'b.nx.bea'), (0, 1))
-        args = run.call_args.args[0]
         self.assertEqual(args[args.index('--jobs') + 1], '3')
-        self.assertEqual([args[i + 1] for i, item in enumerate(args) if item == '--archive'], ['a.nx.bea', 'b.nx.bea'])
+        self.assertEqual(Path(args[args.index('--executable') + 1]), Path('root/exefs/main'))
 
 
 class VulkanPreviewSetupTests(unittest.TestCase):
@@ -65,10 +55,9 @@ class VulkanPreviewSetupTests(unittest.TestCase):
                     prepare.prepare_vulkan_preview(str(self.data), str(self.game), self.build)
                     return shaders
 
-    def build_shaders(self, root, games, archives, scale):
+    def build_shaders(self, root, games, scale):
         self.assertEqual(Path(root), self.source)
         self.assertEqual(Path(games), self.game)
-        self.assertIsNone(archives)   # the whole game
         self.vk.mkdir(parents=True, exist_ok=True)
         (self.vk / 'CHAIN').write_text('current-chain\n', encoding='utf-8')
 
@@ -95,13 +84,12 @@ class VulkanPreviewSetupTests(unittest.TestCase):
         self.assertFalse(self.receipt.exists())
         self.prepare(self.build_shaders).assert_called_once()
 
-    def test_archive_sets_from_the_player_romfs(self):
-        romfs = str(self.source / 'romfs')
-        self.assertEqual(prepare.romfs_archives(romfs, prepare.MODEL_ARCHIVE),
-                         ('chara~npc116.nx.bea', 'chara~pc01.nx.bea', 'object~obj19_goldblock.nx.bea'))
-        self.assertEqual(prepare.romfs_archives(romfs, prepare.PLACE_ARCHIVE),
-                         ('bd~bd02.nx.bea', 'bd~bd05.nx.bea', 'mgm~mgm02.nx.bea', 'mg~mg1004.nx.bea'))
-        self.assertEqual(prepare.romfs_archives(str(self.data / 'missing'), prepare.MODEL_ARCHIVE), ())
+    def test_texture_archives_from_the_player_romfs(self):
+        found = prepare.texture_archives(str(self.source))
+        self.assertEqual(found[len(prepare.SHARED_ARCHIVES):],
+                         ('bd~bd02.nx.bea', 'bd~bd05.nx.bea', 'chara~npc116.nx.bea', 'chara~pc01.nx.bea', 'mgm~mgm02.nx.bea',
+                          'mg~mg1004.nx.bea', 'object~obj19_goldblock.nx.bea'))
+        self.assertEqual(prepare.romfs_archives(str(self.data / 'missing'), prepare.TEXTURE_ARCHIVE), ())
 
     def test_reset_retranslates_shaders_the_game_made(self):
         script = self.data / 'tools' / 'nxshader' / 'nxs_live.py'
@@ -237,62 +225,6 @@ class VulkanPartsTests(unittest.TestCase):
     def test_without_a_device_nothing_is_recorded(self):
         self.assertEqual(self.prepare(device=None)[0], 0)
         self.assertFalse(self.receipt.exists())
-
-
-class VulkanPipelineSetupTests(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.game = Path(temp.name)
-        self.history = self.game / (prepare.GAME + '_nvn') / 'vk' / 'pipelines-setup.tsv'
-        self.profile = b'# OpenJamboree pipelines v1 10de-2805-006 256'
-        self.first = b'C\t0000000000000001'
-        self.second = b'C\t0000000000000002'
-        self.third = b'C\t0000000000000003'
-
-    def seed(self, name, *records, profile=None):
-        path = self.game / name
-        path.write_bytes(b'\r\n'.join([profile or self.profile, *records]) + b'\r\n')
-        return path
-
-    def test_merges_matching_histories_in_priority_order(self):
-        first = self.seed('first.tsv', self.second, self.first)
-        second = self.seed('second.tsv', self.first, self.third, self.second)
-        with contextlib.redirect_stdout(io.StringIO()):
-            prepare.install_pipeline_seed([first, second], self.game)
-        self.assertEqual(self.history.read_bytes().splitlines(),
-                         [self.profile, self.second, self.first, self.third])
-
-    def test_failed_merge_preserves_installed_history(self):
-        first = self.seed('first.tsv', self.first)
-        different = self.seed('different.tsv', self.second,
-                              profile=self.profile.replace(b'2805', b'2806'))
-        malformed = self.seed('malformed.tsv', b'C\tbad-shader')
-        with contextlib.redirect_stdout(io.StringIO()):
-            prepare.install_pipeline_seed([first], self.game)
-        for path, message in ((different, 'different renderer profiles'), (malformed, 'invalid pipeline')):
-            with self.subTest(path=path), self.assertRaisesRegex(ValueError, message):
-                prepare.install_pipeline_seed([first, path], self.game)
-            self.assertEqual(self.history.read_bytes().splitlines(), [self.profile, self.first])
-
-    def test_staging_does_not_compile_and_compile_reuses_installed_history(self):
-        source = self.seed('first.tsv', self.first)
-        with (contextlib.redirect_stdout(io.StringIO()),
-              patch.object(prepare, 'run') as run,
-              patch.object(prepare.subprocess, 'CREATE_NO_WINDOW', 0x08000000, create=True)):
-            prepare.finish_pipeline_setup(self.game, [source], False)
-            run.assert_not_called()
-            prepare.finish_pipeline_setup(self.game, None, True)
-        run.assert_called_once_with([str(self.game / (prepare.GAME + '.exe')),
-                                     '--prepare-vulkan-pipeline-cache'],
-                                    'Compiling Vulkan pipelines', creationflags=0x08000000)
-
-    def test_compile_requires_a_local_history(self):
-        with (contextlib.redirect_stdout(io.StringIO()) as output,
-              patch.object(prepare, 'run') as run, self.assertRaises(SystemExit)):
-            prepare.finish_pipeline_setup(self.game, None, True)
-        run.assert_not_called()
-        self.assertIn('Select a local history', output.getvalue())
 
 
 if __name__ == '__main__':
