@@ -278,6 +278,7 @@ Running it again takes 1 s. Cancelled after 45 s, it continued from the 3,400 sh
   676 / 565 ms, Galleria 1,106 / 1,085 ms. Raceway with the parts turned off: 2,820 ms. No run missed a shader. In the menus
   before Raceway the three longest gaps fell from 2.6 to 2.9 s to 0.3 to 0.6 s.
 - These gaps are longer than phase 2's because nothing is loaded before the draw yet. That is phase 4.
+- **Packaged preview.25:** first Play in 376 s, the next in 1 s, and only the pipeline step after a driver change.
 - **Not measured:** other graphics cards and slower computers, and memory during play with the 400 MB cache loaded.
 
 ### Estimates made before phase 2 (superseded by the results above)
