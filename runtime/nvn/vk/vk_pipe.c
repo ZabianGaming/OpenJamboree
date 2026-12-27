@@ -352,7 +352,7 @@ static void gfx_describe(const vkp_gkey *k, gfx_desc *d, int colour) {
 // keeps its own layout: the replay binds its sets with it. Any part that cannot be made sends the pipeline down the whole-pipeline path.
 // A linked pipeline is not optimized across its parts, so a low-priority thread builds the whole one and puts it in its place.
 static vk_hmap g_gpl_parts = {32}, g_gpl_ilay = {sizeof(VkDescriptorSetLayout) * 5};
-static struct { _Atomic uint64_t linked, failed, parts, part_ns, ahead, draw, draw_ns, waits, optimized; } g_gst;
+static struct { _Atomic uint64_t linked, failed, parts, part_ns, ahead, ready, draw, draw_ns, waits, optimized; } g_gst;
 static int g_gpl_on, g_gpl_nset;
 static __thread int t_ahead;   // this thread builds parts ahead of any draw: it does not wait for a part another thread is building
 static int g_building_mark;
@@ -416,7 +416,15 @@ static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCr
     VkGraphicsPipelineLibraryCreateInfoEXT li = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, (void *)ci->pNext, what[part]};
     ci->pNext = &li; ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
     VkPipeline p = VK_NULL_HANDLE;
-    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, ci, NULL, &p);
+    // First from the parts setup prepared, without compiling: that cache is only read. What it lacks goes to the cache play writes
+    VkResult r = VK_PIPELINE_COMPILE_REQUIRED;
+    if (g_vk.prepared) {
+        ci->flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
+        r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.prepared, 1, ci, NULL, &p);
+        ci->flags &= ~VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
+    }
+    int ready = r == VK_SUCCESS; if (ready) g_gst.ready++;
+    if (r == VK_PIPELINE_COMPILE_REQUIRED) r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, ci, NULL, &p);
     uint64_t ns = now_ns() - t0;
     if (r != VK_SUCCESS) { static _Atomic int n; if (n++ < 8) VKRED("pipeline part %d could not be made (%d): whole pipelines for it", part, r); p = VK_NULL_HANDLE; }
     AcquireSRWLockExclusive(&g_pl);
@@ -424,8 +432,8 @@ static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCr
     ReleaseSRWLockExclusive(&g_pl);
     WakeAllConditionVariable(&g_part_done);
     g_gst.parts++; g_gst.part_ns += ns;
-    if (t_prewarm) g_gst.ahead++; else if (part == PART_PRE || part == PART_FRAGMENT) note_draw_part(part, k, d, ns);
-    if (p) vkpc_note_created(1);
+    if (t_prewarm) g_gst.ahead++; else if (!ready && (part == PART_PRE || part == PART_FRAGMENT)) note_draw_part(part, k, d, ns);
+    if (p && !ready) vkpc_note_created(1);
     return p;
 }
 // No attachment format belongs to these two: Vulkan ignores them here, but a driver's cache key might not. The struct is a local one because the
@@ -547,10 +555,10 @@ static void optimize_stop(void) {
 }
 void vkp_gpl_report(void) {
     if (!g_gst.parts) return;
-    VKLOG("pipelines linked from parts so far: %llu (%llu made whole instead, %llu replaced by their optimized build); %llu parts made, %.0f ms, %llu of them ahead; "
+    VKLOG("pipelines linked from parts so far: %llu (%llu made whole instead, %llu replaced by their optimized build); %llu parts made, %.0f ms, %llu of them ahead, %llu prepared by setup; "
           "shader parts compiled in draws: %llu, %.0f ms; draws that waited for a part: %llu",
           (unsigned long long)g_gst.linked, (unsigned long long)g_gst.failed, (unsigned long long)g_gst.optimized, (unsigned long long)g_gst.parts,
-          g_gst.part_ns / 1e6, (unsigned long long)g_gst.ahead, (unsigned long long)g_gst.draw, g_gst.draw_ns / 1e6, (unsigned long long)g_gst.waits);
+          g_gst.part_ns / 1e6, (unsigned long long)g_gst.ahead, (unsigned long long)g_gst.ready, (unsigned long long)g_gst.draw, g_gst.draw_ns / 1e6, (unsigned long long)g_gst.waits);
 }
 static __thread struct { vkp_gkey k; VkPipeline p; VkPipelineLayout l; int ok; } t_last;   // M6 phase B: consecutive draws often share their pipeline
 static int pipe_stats_wanted(const vkp_gkey *k); static void pipe_stats_report(VkPipeline p, const vkp_gkey *k);   // NXRT_VK_PIPE_STATS, below
@@ -675,11 +683,17 @@ VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout) {
     VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, NULL, 0,
                                       {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs->mod, "main", NULL}, *layout, VK_NULL_HANDLE, -1};
     VkPipeline p = VK_NULL_HANDLE;
-    VkResult r = *layout ? vkCreateComputePipelines(g_vk.dev, g_vk.pcache, 1, &ci, NULL, &p) : VK_ERROR_INITIALIZATION_FAILED;
+    VkResult r = *layout ? VK_PIPELINE_COMPILE_REQUIRED : VK_ERROR_INITIALIZATION_FAILED; int ready = 0;
+    if (*layout && g_vk.prepared) {   // as gpl_part
+        ci.flags = VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
+        r = vkCreateComputePipelines(g_vk.dev, g_vk.prepared, 1, &ci, NULL, &p); ready = r == VK_SUCCESS;
+        ci.flags = 0;
+    }
+    if (r == VK_PIPELINE_COMPILE_REQUIRED) r = vkCreateComputePipelines(g_vk.dev, g_vk.pcache, 1, &ci, NULL, &p);
     note_time(t0);
     if (r != VK_SUCCESS) { g_st.failed++; VKRED("compute pipeline %s could not be created (%d): its dispatches are skipped", cs->key, r); put_first(&g_cs, &cs, VK_NULL_HANDLE); return VK_NULL_HANDLE; }
     VkPipeline q = put_first(&g_cs, &cs, p);
-    if (q == p) { if (t_prewarm) g_st.prewarmed++; else { g_st.compute++; manifest_note_cs(cs); } vkpc_note_created(1); }
+    if (q == p) { if (t_prewarm) g_st.prewarmed++; else { g_st.compute++; manifest_note_cs(cs); } if (!ready) vkpc_note_created(1); }
     return q;
 }
 
@@ -913,11 +927,6 @@ static unsigned __stdcall pw_main(void *a) {
 }
 
 int vkpl_prepare_setup(void) {
-    if (vkp_parts_on()) {
-        if (vkpairs_prepare()) return 0;
-        VKRED("pipeline setup: no usable pipeline-pairs.bin");
-        return -1;
-    }
     wchar_t path[MAX_PATH];
     if (!vkpl_file_path(path, MAX_PATH, L"pipelines-setup.tsv"))
         pw_read(path, "setup seed", 1);
@@ -971,10 +980,11 @@ int vkpl_init(void) {
         keys = end ? end + 1 : NULL;
     }
     const char *gpl = getenv("NXRT_VK_GPL");
-    g_gpl_on = gpl && atoi(gpl) > 0 && g_vk.has.gpl;
+    g_gpl_on = g_vk.has.gpl && (gpl && *gpl ? atoi(gpl) > 0 : vkpairs_load());
+    if (g_gpl_on) vkpairs_load();
     g_gpl_nset = g_vk.props.limits.maxBoundDescriptorSets < 5 ? (int)g_vk.props.limits.maxBoundDescriptorSets : 5;
     { const char *o = getenv("NXRT_VK_GPL_OPTIMIZE"); g_opt.off = o && *o && !atoi(o); }
-    if (g_gpl_on) VKLOG("pipelines are linked from parts (NXRT_VK_GPL)%s", g_opt.off ? ", never replaced (NXRT_VK_GPL_OPTIMIZE=0)" : "");
+    if (g_gpl_on) VKLOG("pipelines are linked from parts%s", g_opt.off ? ", never replaced (NXRT_VK_GPL_OPTIMIZE=0)" : "");
     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT e3 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
     VkPhysicalDeviceExtendedDynamicState2FeaturesEXT e2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &e3};
     VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT vid = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &e2};
@@ -1002,6 +1012,14 @@ int vkpl_init(void) {
           g_vkp_dyn.vertex_input, g_vkp_dyn.blend_enable, g_vkp_dyn.blend_eq, g_vkp_dyn.write_mask, g_vkp_dyn.logic_op_enable, g_vkp_dyn.logic_op, g_vkp_dyn.a2c,
           g_vkp_dyn.polygon_mode, g_vkp_dyn.depth_clamp, g_vkp_dyn.topo_unrestricted);
     return 0;
+}
+// Setup, between batches: every part, the layouts made of shaders' sets and the compute pipelines. Their keys are addresses of shaders about to go
+void vkp_parts_reset(void) {
+    for (uint32_t i = 0; i < g_gpl_parts.cap; i++) if (g_gpl_parts.vals[i] && g_gpl_parts.vals[i] != PIPE_FAILED) vkDestroyPipeline(g_vk.dev, (VkPipeline)g_gpl_parts.vals[i], NULL);
+    for (uint32_t i = 0; i < g_gpl_ilay.cap; i++) if (g_gpl_ilay.vals[i]) vkDestroyPipelineLayout(g_vk.dev, (VkPipelineLayout)g_gpl_ilay.vals[i], NULL);
+    for (uint32_t i = 0; i < g_cs.cap; i++) if (g_cs.vals[i] && g_cs.vals[i] != PIPE_FAILED) vkDestroyPipeline(g_vk.dev, (VkPipeline)g_cs.vals[i], NULL);
+    for (uint32_t i = 0; i < g_cs_layouts.cap; i++) if (g_cs_layouts.vals[i]) vkDestroyPipelineLayout(g_vk.dev, (VkPipelineLayout)g_cs_layouts.vals[i], NULL);
+    vk_hm_free(&g_gpl_parts); vk_hm_free(&g_gpl_ilay); vk_hm_free(&g_cs); vk_hm_free(&g_cs_layouts);
 }
 void vkpl_shutdown(void) {
     vkpairs_stop();

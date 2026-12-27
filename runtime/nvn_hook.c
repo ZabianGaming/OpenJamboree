@@ -23,16 +23,17 @@
 #endif
 
 #ifdef _WIN32
-int swr_prepare_vulkan_pipeline_cache(void){
+/* what: 0 the staged pipeline history, 1 the shader parts of every program, 2 only this device's key */
+int swr_prepare_vulkan(int what){
 #ifdef SWR_HAVE_NVN
-  extern int vk_prepare_pipeline_cache(void);
+  extern int vk_prepare_pipeline_cache(void), vk_prepare_parts(void), vk_print_device_key(void);
   char path[1400];
   snprintf(path,sizeof path,"NXRT_SHADER_CACHE=%s%s_nvn\\cache",g_exedir,g_exename);
   if(_putenv(path)) return 1;
   snprintf(path,sizeof path,"NXRT_VK_CACHE_DIR=%s%s_nvn\\vk",g_exedir,g_exename);
   if(_putenv(path)) return 1;
-  snprintf(g_exename,sizeof g_exename,"pipeline-setup");
-  return vk_prepare_pipeline_cache();
+  snprintf(g_exename,sizeof g_exename,what==2? "vulkan-device" : "pipeline-setup");
+  return what==1? vk_prepare_parts() : what==2? vk_print_device_key() : vk_prepare_pipeline_cache();
 #else
   WARN("Pipeline cache preparation requires the Windows Vulkan preview runtime.\n");
   return 1;

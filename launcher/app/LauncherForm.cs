@@ -696,7 +696,6 @@ public sealed class LauncherForm : Form
         }
         try {
             Process.Start(new ProcessStartInfo(Paths.GameExe) { WorkingDirectory = Paths.GameDir, UseShellExecute = false });
-            Prepare.StartBackgroundShaders(Array.Empty<string>());
             Close();
         } catch (Exception e) { progText = "The game couldn't start: " + e.Message; progColor = Ui.Bad; Go(Page.Files); }
     }

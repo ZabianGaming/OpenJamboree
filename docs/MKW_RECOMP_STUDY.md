@@ -1,7 +1,7 @@
 # How mkw-recomp is built, and what OpenJamboree takes from it
 
 Study of [adriadam10/mkw-recomp](https://github.com/adriadam10/mkw-recomp) (Mario Kart World, Switch 2, MIT) at commit
-`c092375` (2026-12-26), read against `feat/vulkan-nvn`. Written 2026-12-26 from both sources. Phases 1 and 2
+`c092375` (2026-12-26), read against `feat/vulkan-nvn`. Written 2026-12-26 from both sources. Phases 1 to 3
 of the plan are done; section 6 has the status of each phase.
 
 **Decision (owner, 2026-12-26):** follow his foundation closely. A longer one-time setup is acceptable when it makes
@@ -166,16 +166,16 @@ play. He has not removed all stutter. Our bar should be our own frame-gap measur
 
 | Area | mkw-recomp | OpenJamboree Vulkan today | Gap |
 | --- | --- | --- | --- |
-| Shaders ahead of time | all, in setup | characters and board objects on first Play, boards and minigames in the background | finish in setup |
-| Shader pairs | `pipeline-pairs.bin` | `nxs_pairs.py` writes our own `pipeline-pairs.bin` (phase 1). The renderer builds parts from it with `NXRT_VK_GPL=1` | run it in setup (phase 3) |
-| Unit compiled ahead | shader library | whole pipeline from a recorded history | **missing** |
-| First visit, new player | libraries ready | nothing ready, 3 to 6 s pauses (bug 64) | **the main problem** |
-| Pipeline libraries | default | `NXRT_VK_GPL=1`, off. Parts can be built ahead and are replaced by an optimized build (phase 2) | on by default once setup prepares them |
-| Setup compile threads | every core | one (`vkpl_prepare_setup` calls `pw_main` directly) | easy win |
+| Shaders ahead of time | all, in setup | all, in setup, the executable's included (phase 3) | done |
+| Shader pairs | `pipeline-pairs.bin` | the same, with the files that use each program | done |
+| Unit compiled ahead | shader library | shader library (phase 3) | done |
+| First visit, new player | libraries ready | libraries in the prepared cache, loaded at the first draw: 0.6 to 1.1 s pauses | load before the draw (phase 4) |
+| Pipeline libraries | default | default once setup left a program list | done |
+| Setup compile threads | every core | all but one | done |
 | Launch compile threads | every core, game waits | two, below normal priority, game runs | decide in phase 4 |
 | Missing pipeline | skip, or a bounded wait | compiled on the replay thread. With deferred recording the recorder waits instead | **stops the frame** |
-| Shader files at launch | one pack | loose files, optional prefetch. Bug 54 measured 1,521 ms of one frame reading them | add a pack |
-| Cache file | split and indexed, saved outside races | rewritten whole 2 s after the last new pipeline | change |
+| Shader files at launch | one pack | one pack, `vk/shaders.pack` (phase 3) | done |
+| Cache file | split and indexed, saved outside races | split: setup's parts are only read, play writes a small file of its own 2 s after the last new pipeline | save at quiet moments (phase 6) |
 | Recording thread | on | `NXRT_VK_DEFER=1`, off | measure |
 | Parallel recording | on with 4+ cores | none | only if needed |
 | Textures | converted at load | converted in setup for every board and minigame (bug 49) | **ours is ahead, keep it** |
@@ -254,6 +254,32 @@ both orders, textures and shaders ready, no history. The driver's own cache was 
 - Pictures matched at all three places, GPU time stayed in the same range, and validated replays of Raceway and Galleria logged
   no errors.
 
+### Phase 3 results (2026-12-27, same computer)
+
+A clean preparation of an installed game, from its own files, with 12 translation jobs:
+
+| Step | Time | Disk |
+| --- | ---: | ---: |
+| Translate all 25,386 shaders (textures converted beside it) | 327 s | 516 MB pack, 674 MB of intermediate results, 689 MB of textures |
+| Rest of the texture and packing steps, and the program list | about 20 s | 1 MB |
+| Build the parts of all 20,438 programs | 59 s | 402 MB |
+| **Whole step** | **409 s** | **2.3 GB** |
+
+Running it again takes 1 s. Cancelled after 45 s, it continued from the 3,400 shaders it had.
+
+- **One pack, compressed.** The translated modules take 1.7 GB, mostly loads and stores of variables, and shrink 3.3 times. Loading
+  every part again fell from 12 to 75 s to 3.5 s. Setup writes one small pack per batch, which also made translation faster:
+  12 jobs finish in half the time of 4.
+- **Memory.** Holding everything took 8.9 GB. The step works through 1,024 programs at a time and lets go of them, for about 2.1 GB
+  (measured while reloading).
+- **Limits tested by causing each one:** a crash is retried, first with the suspects alone, so only the program at fault is left out. A
+  hang ends the step after 300 s without progress. Low memory stops it early and keeps what is done. None of them stops Play.
+- **Play, from exactly what setup made.** Longest entry gap, two runs each, empty driver cache: Raceway 611 / 726 ms, Minigame Bay
+  676 / 565 ms, Galleria 1,106 / 1,085 ms. Raceway with the parts turned off: 2,820 ms. No run missed a shader. In the menus
+  before Raceway the three longest gaps fell from 2.6 to 2.9 s to 0.3 to 0.6 s.
+- These gaps are longer than phase 2's because nothing is loaded before the draw yet. That is phase 4.
+- **Not measured:** other graphics cards and slower computers, and memory during play with the 400 MB cache loaded.
+
 ### Estimates made before phase 2 (superseded by the results above)
 
 - **Compile time:** 707 whole pipelines took 10.84 s on one thread, about 15 ms each. If a library costs about the same,
@@ -282,8 +308,9 @@ both orders, textures and shaders ready, no history. The driver's own cache was 
 | --- | --- |
 | 1. Pair list | **passed** 2026-12-26: 100% of recorded pipelines against a floor of 97% |
 | 2. Predictable libraries | **passed** 2026-12-26: no shader part compiled during Raceway entry, longest gap 3.0–3.8 s → 0.33–0.34 s |
-| 3. Warm step in setup | next |
-| 4 to 7 | not started |
+| 3. Warm step in setup | **passed** 2026-12-27: a clean setup takes 6.8 minutes and survives cancelling, a driver crash and a hang |
+| 4. Load by place | next |
+| 5 to 7 | not started, except that phase 6's file split is done |
 
 Each phase ends with a check. Do not start the next one until it passes. Use matched replays, two runs per condition in
 both orders, an empty application cache and no history. Record whether the driver's own cache was isolated.
@@ -325,6 +352,9 @@ both orders, an empty application cache and no history. Record whether the drive
   than a fixed maximum of 4.
 - Pack SPIR-V and reflection into one file. Phase 2 measured loose files as the main cost of reloading, so do this first.
 - **Passes when** a clean install completes, reports its real time and disk use, and survives a cancel and resume.
+- **Done.** `launcher/prepare.py` runs it all before Play, and the background step is gone. The start screen asks the game for its
+  graphics card and driver at each Play, so a change prepares the parts again. The parts have their own cache file, which play only
+  reads: rewriting 400 MB whenever play made a pipeline would have stopped the driver. AMD and Intel are still untested.
 
 ### Phase 4: loading by place
 
@@ -359,7 +389,7 @@ Once phase 4 passes, remove these rather than keep them as a second path:
 - the route profiles (`--prewarm-vulkan-profile`) and the hand-picked preview archive list;
 - installing a recorded history as a setup seed (`--prewarm-vulkan-pipelines`);
 - the shader file prefetch and the background shader object worker, if the pack and libraries make them idle;
-- the background board and minigame shader step.
+- the background board and minigame shader step (removed in phase 3).
 
 Keep the recorded history as he does: an extra list for what the game files cannot predict, loaded after the
 libraries. Nothing recorded so far needs it. Minigame coverage is thin, so keep it until a wider sweep agrees. Keep the live

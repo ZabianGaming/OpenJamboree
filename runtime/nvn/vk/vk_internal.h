@@ -56,6 +56,7 @@ typedef struct {
     _Atomic uint64_t tl_assigned;     // highest value handed out (gfx_sub_commit's fence)
     _Atomic uint64_t tl_submitted;    // highest value submitted to the queue
     _Atomic uint64_t tl_done;         // highest value whose GPU work and CPU side effects are complete
+    VkPipelineCache prepared;         // the parts setup built (vk_pcache.c), only read; needs pipelineCreationCacheControl
     VkPipelineCache pcache;
     _Atomic uint64_t presents;        // presents handed to the GPU: retirement also waits 3 of them (the present thread samples images without the timeline)
     _Atomic int presenting;

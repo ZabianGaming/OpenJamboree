@@ -63,14 +63,15 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout); // VK_NULL
 // Cache lookup distinguishes a miss from a known failure (a hit with a null pipeline).
 int vkp_graphics_cached(const vkp_gkey *k, VkPipeline *pipeline, VkPipelineLayout *layout);
 int vkp_graphics_can_defer(void);
-// Pipelines linked from parts (NXRT_VK_GPL): whether they are on, and building a program's shader parts ahead of its first draw (vk_pairs.c)
+// Pipelines linked from parts (on when setup left a program list, NXRT_VK_GPL=0 or 1 decides otherwise): whether they are on, and building a program's shader parts ahead of its first draw (vk_pairs.c)
 int vkp_parts_on(void);
 void vkp_prepare_parts(const vks_shader *vs, const vks_shader *gs, const vks_shader *fs);
 void vkp_prepare_compute(const vks_shader *cs);
 void vkp_gpl_report(void);
 // The game's own program list (vk_pairs.c): read before any pipeline key is taken, then built ahead on worker threads
+int vkpairs_load(void);
 void vkpairs_start(void);
-unsigned vkpairs_prepare(void);
+int vkpairs_prepare(void);
 int vkpl_file_path(wchar_t *out, size_t n, const wchar_t *name);
 VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout);
 typedef struct { uint64_t graphics, compute, failed, layouts; uint64_t create_ns, max_ns; uint64_t prewarmed, prewarm_ns; } vkp_stats_t;   // prewarmed: made ahead (vkpl_prewarm_start)

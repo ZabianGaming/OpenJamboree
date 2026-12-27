@@ -124,21 +124,30 @@ deps/python/python.exe launcher/prepare.py --data <development-install> --prewar
 ```
 
 Add individual archives with `--prewarm-vulkan` if needed. Setup processes each
-archive once and prepares shaders from the local game. Preview first Play adds every character model
-(`chara~pc*`, `chara~npc*`) and board object found in the local RomFS. After the game opens, the launcher runs
-`launcher/prepare.py --prepare-vulkan-background`, which prepares the remaining board and minigame archives
-with half the jobs, logs to `recompdata/vulkan-background.log` and writes `background-setup.txt` beside the
-first-Play receipt. Setup runs up to four translation batches at once,
-using half the logical processors. To time it directly, run
+archive once and prepares shaders from the local game.
+
+Preview first Play prepares the whole game with `launcher/prepare.py --data <install> --prepare-vulkan-preview`. Each step is
+skipped when it is current, so a cancelled run continues:
+
+| Step | Tool | Result under `<data>/game` |
+| --- | --- | --- |
+| translate every shader, the executable's too | `nxs_archive.py --all --executable <exefs/main>` | `Jamboree_nvn/cache/vk/shaders.pack` |
+| convert textures, beside it | `nxs_texture_cache.py` | `astc_cache/` |
+| add shaders kept from earlier sessions | `nxs_live.py --prewarm`, `nxs_pack.py` | the same pack |
+| list the programs | `nxs_pairs.py write` | `Jamboree_nvn/vk/pipeline-pairs.bin` |
+| compile their parts for this device and driver | `Jamboree.exe --prepare-vulkan-parts` | `Jamboree_nvn/vk/parts-<gpu>.bin` |
+
+The receipts are `cache/vk/preview-setup.txt`, `astc_cache/setup.txt` and `vk/parts-setup.txt`. Translation runs one batch for each
+two logical processors and each 2 GB of RAM, up to 12. To time it directly, run
 `deps/python/python.exe -I tools/nxshader/nxs_archive.py --romfs <romfs-folder> --cache <scratch-cache> --jobs N --archive <name>`
 with a fresh cache folder. The last line reports wall time and the summed time of each step. `--jobs 1` keeps
-the sequential path. Compare the published `vk` folders when changing the batching; they must match byte for byte.
+the sequential path. When changing the batching, compare the shaders in the two packs; they must match.
 The shared profile includes
 the resident graphics archive, whose standalone BNSH assets can be untagged. Texture
 and pipeline preparation use their own flags.
 
 `tools/nxshader/nxs_pairs.py` lists every shader program in `exefs/main` and the archives, with the files that use it.
-Setup does not use the list yet. It is made from the game, so keep it in `_work/` and never commit it:
+It is made from the game, so keep it in `_work/` and never commit it:
 
 ```powershell
 deps/python/python.exe -I tools/nxshader/nxs_pairs.py write --game <folder with exefs and romfs> --cache <vk folder> --out _work/pipeline-pairs.bin
@@ -150,12 +159,16 @@ deps/python/python.exe -I tools/nxshader/nxs_pairs.py report _work/pipeline-pair
 needs for its partners, and `report` counts them. To translate the shaders in the game's executable too, add
 `--executable <exefs/main>` to the `nxs_archive.py` command above.
 
-To build pipeline parts ahead, copy the list to `<game>_nvn/vk/pipeline-pairs.bin` and set `NXRT_VK_GPL=1`:
+With a program list beside the driver cache, pipelines are linked from parts. `NXRT_VK_GPL=0` or `1` overrides that.
 
-- `Jamboree.exe --prepare-vulkan-pipeline-cache` builds every listed program into the pipeline cache without a window.
-- At launch nothing is built unless `NXRT_VK_PAIRS` names sources: `all`, or beginnings of names separated by commas, such as
-  `exefs/main,chara~,bd~bd04`. The same variable narrows the windowless build.
-- `NXRT_VK_PAIRS_THREADS` sets the worker count (default: half the logical processors).
+- `Jamboree.exe --prepare-vulkan-parts` builds every listed program without a window and prints `progress` lines. Exit codes: 0 done,
+  1 not possible on this device, 2 stopped for low memory, 3 the driver hung. `parts-skip.txt` lists programs that crashed or hung
+  this driver: one line is a suspect, retried alone, and two lines are left out.
+- To test the limits: `NXRT_VK_PARTS_FAULT=crash:<n>` or `hang:<n>` (record n of the list), `NXRT_VK_STALL_S`, `NXRT_VK_RAM_FLOOR_MB`.
+- `Jamboree.exe --vulkan-device-key` prints the device and driver that the parts belong to.
+- `NXRT_VK_PAIRS` names sources to load on worker threads at launch: `all`, or beginnings of names separated by commas, such as
+  `exefs/main,chara~,bd~bd04`. It also narrows the windowless build. Without it, a part is loaded at its first draw.
+- `NXRT_VK_PAIRS_THREADS` sets the worker count (default: half the logical processors at launch, all but one in setup).
 - `NXRT_VK_GPL_OPTIMIZE=0` keeps linked pipelines instead of replacing them with optimized builds.
 
 The log names each shader part compiled inside a draw and why it was not ready, and the periodic report counts them. During a
@@ -374,10 +387,10 @@ to include the change in the cumulative recorder and worker counters over the sa
 as the present gaps. The renderer reports these counters periodically, so the interval boundaries
 have that reporting granularity. Time resolving on the recorder includes waiting for the worker.
 
-`NXRT_VK_GPL=1` enables experimental graphics pipeline libraries on devices that support them.
+`NXRT_VK_GPL=1` uses graphics pipeline libraries without a program list, on devices that support them.
 The Vulkan log reports how many pipelines were linked, how many fell back to whole pipelines, and
 how much time it took to build the reusable parts. Those parts are saved in the local driver cache
-by the same incremental writer used for whole pipelines. Keep this option off for ordinary play.
+by the same incremental writer used for whole pipelines, unless setup already prepared them.
 
 `NXRT_VK_ASTC_PACK_RAM_MB=64` preloads up to 64 MiB from the existing ASTC pack during Vulkan startup.
 The limit defaults to zero and is capped at 1,024 MiB. Pack entries that fall outside the snapshot or arrive

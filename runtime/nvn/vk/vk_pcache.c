@@ -8,6 +8,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef _WIN32
+#define _fseeki64 fseeko
+#define _ftelli64 ftello
+#endif
+
 void vkpc_note_created(int n);
 int vkpc_save_now(void);
 
@@ -45,40 +50,58 @@ static unsigned __stdcall saver_main(void *arg) {
     return 0;
 }
 
-// Creates g_vk.pcache from the saved file (when it was made by this device and driver) and starts the saver
-int vkpc_init(void) {
+static void *cache_read(const wchar_t *path, size_t *size, uint64_t limit) {   // NULL when missing or from another device or driver
+    void *data = NULL; *size = 0;
+    FILE *f = _wfopen(path, L"rb"); if (!f) return NULL;
+    _fseeki64(f, 0, SEEK_END); int64_t n = _ftelli64(f); _fseeki64(f, 0, SEEK_SET);
+    if (n > (int64_t)sizeof(VkPipelineCacheHeaderVersionOne) && (uint64_t)n < limit && (data = malloc((size_t)n)) && fread(data, 1, (size_t)n, f) == (size_t)n) *size = (size_t)n;
+    fclose(f);
+    const VkPipelineCacheHeaderVersionOne *h = data;
+    if (*size && (h->headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE || h->vendorID != g_vk.props.vendorID || h->deviceID != g_vk.props.deviceID ||
+                  memcmp(h->pipelineCacheUUID, g_vk.props.pipelineCacheUUID, VK_UUID_SIZE))) {
+        VKLOG("%ls is from another device or driver: not used", path); *size = 0;
+    }
+    if (!*size) { free(data); data = NULL; }
+    return data;
+}
+static VkResult cache_make(const wchar_t *path, VkPipelineCache *out, size_t *size) {
+    void *data = path[0] ? cache_read(path, size, 4ull << 30) : (*size = 0, NULL);
+    VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, NULL, 0, *size, data};
+    VkResult r = vkCreatePipelineCache(g_vk.dev, &ci, NULL, out);
+    if (r != VK_SUCCESS && *size) { ci.initialDataSize = 0; ci.pInitialData = NULL; *size = 0; r = vkCreatePipelineCache(g_vk.dev, &ci, NULL, out); }
+    free(data);
+    return r;
+}
+// Two files. parts-<device>.bin has the parts setup built for every program (hundreds of MB): play loads it into g_vk.prepared and never writes it.
+// pipelines-<device>.bin has what play itself made: small, in g_vk.pcache, saved as it grows. Writing both together stopped the driver for as long
+// as copying all of it takes (mkw-recomp's vk_pipe_cache.c has the same split). parts: setup's own run, which fills and saves the parts file
+int vkpc_open(int parts) {
     InitializeSRWLock(&g_pc.lk);
     const char *q = getenv("NXRT_VK_PCACHE_QUIET_MS"); g_pc.quiet_ms = q ? atoi(q) : 2000;
-    wchar_t dir[MAX_PATH];
-    void *data = NULL; size_t size = 0;
+    wchar_t dir[MAX_PATH], prepared[MAX_PATH] = L"";
+    size_t size = 0;
     if (!cache_dir(dir, MAX_PATH)) {
-        _snwprintf(g_pc.path, MAX_PATH, L"%ls\\pipelines-%04x-%04x.bin", dir, g_vk.props.vendorID, g_vk.props.deviceID);
+        _snwprintf(prepared, MAX_PATH, L"%ls\\parts-%04x-%04x.bin", dir, g_vk.props.vendorID, g_vk.props.deviceID);
+        if (parts) wcscpy(g_pc.path, prepared); else _snwprintf(g_pc.path, MAX_PATH, L"%ls\\pipelines-%04x-%04x.bin", dir, g_vk.props.vendorID, g_vk.props.deviceID);
         _snwprintf(g_pc.tmp, MAX_PATH, L"%ls.tmp", g_pc.path);
-        FILE *f = _wfopen(g_pc.path, L"rb");
-        if (f) {
-            fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
-            if (n > (long)sizeof(VkPipelineCacheHeaderVersionOne) && (data = malloc((size_t)n)) && fread(data, 1, (size_t)n, f) == (size_t)n) size = (size_t)n;
-            fclose(f);
-            const VkPipelineCacheHeaderVersionOne *h = data;
-            if (size && (h->headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE || h->vendorID != g_vk.props.vendorID || h->deviceID != g_vk.props.deviceID ||
-                         memcmp(h->pipelineCacheUUID, g_vk.props.pipelineCacheUUID, VK_UUID_SIZE))) {
-                VKLOG("pipeline cache file is from another device or driver: started empty"); size = 0;
-            }
-        }
     }
-    VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, NULL, 0, size, size ? data : NULL};
-    VkResult r = vkCreatePipelineCache(g_vk.dev, &ci, NULL, &g_vk.pcache);
-    if (r != VK_SUCCESS && size) { ci.initialDataSize = 0; ci.pInitialData = NULL; size = 0; r = vkCreatePipelineCache(g_vk.dev, &ci, NULL, &g_vk.pcache); }
-    free(data);
+    VkResult r = cache_make(g_pc.path, &g_vk.pcache, &size);
     if (r != VK_SUCCESS) { VKRED("cannot create the pipeline cache (%d)", r); return -1; }
     g_pc.loaded = size;
     VKLOG("pipeline cache %ls: %zu bytes loaded; saved incrementally (%d ms after the last new pipeline)", g_pc.path[0] ? g_pc.path : L"(no folder)", size, g_pc.quiet_ms);
-    if (!g_pc.path[0]) return 0;
+    if (!g_pc.path[0] || parts) return 0;   // setup saves on its own (vkpairs_prepare)
+    if (g_vk.f13.pipelineCreationCacheControl && GetFileAttributesW(prepared) != INVALID_FILE_ATTRIBUTES) {
+        uint64_t t0 = now_ns();
+        if (cache_make(prepared, &g_vk.prepared, &size) != VK_SUCCESS) g_vk.prepared = VK_NULL_HANDLE;
+        else if (!size) { vkDestroyPipelineCache(g_vk.dev, g_vk.prepared, NULL); g_vk.prepared = VK_NULL_HANDLE; }
+        else VKLOG("pipeline parts prepared by setup: %zu MB loaded in %.0f ms", size >> 20, (now_ns() - t0) / 1e6);
+    }
     g_pc.wake = CreateEventW(NULL, FALSE, FALSE, NULL);
     atomic_store(&g_pc.stop, 0);
     g_pc.thread = (HANDLE)_beginthreadex(NULL, 0, saver_main, NULL, 0, NULL);
     return 0;
 }
+int vkpc_init(void) { return vkpc_open(0); }
 
 void vkpc_note_created(int n) { atomic_fetch_add(&g_pc.created, (uint64_t)n); atomic_store(&g_pc.last_created_ns, now_ns()); }
 
@@ -106,7 +129,8 @@ void vkpc_shutdown(void) {
     if (g_pc.thread) { atomic_store(&g_pc.stop, 1); SetEvent(g_pc.wake); WaitForSingleObject(g_pc.thread, 5000); CloseHandle(g_pc.thread); g_pc.thread = NULL; CloseHandle(g_pc.wake); }
     if (atomic_load(&g_pc.created) != atomic_load(&g_pc.saved_at_count)) vkpc_save_now();
     if (g_vk.pcache) vkDestroyPipelineCache(g_vk.dev, g_vk.pcache, NULL);
-    g_vk.pcache = VK_NULL_HANDLE;
+    if (g_vk.prepared) vkDestroyPipelineCache(g_vk.dev, g_vk.prepared, NULL);
+    g_vk.pcache = g_vk.prepared = VK_NULL_HANDLE;
 }
 
 void vkpc_stats(uint64_t *created, uint64_t *saves, uint64_t *bytes, uint64_t *loaded) {

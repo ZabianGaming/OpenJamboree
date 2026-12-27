@@ -1,6 +1,10 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
-- Vulkan can build the game's shader parts before play (developer option), which cut first-visit pauses of 3 to 5 seconds to 0.2 to 0.6 seconds in tests. Setup does not use it yet.
+- First Vulkan Play now prepares the whole game before it opens, about 7 minutes on the test PC. First visits to boards and minigames pause for about a second or less in tests, down from 3 to 5 seconds, and menus open more smoothly.
+- Nothing is prepared in the background during Vulkan play anymore.
+- Vulkan setup continues where it was after a cancel, and skips a shader program that crashes or hangs the graphics driver.
+- After a graphics driver update or a new card, Vulkan prepares its pipelines again at the next Play (about a minute).
+- Vulkan shaders are kept in one compressed file instead of about 50,000 small ones.
 - Vulkan no longer exceeds the clip and cull distance limit with geometry shaders.
 - Added a developer tool that lists every shader program in the game files, the first step toward removing first-visit pauses on Vulkan.
 - Added a study of how mkw-recomp prepares its shaders and the plan for removing first-visit pauses on Vulkan.

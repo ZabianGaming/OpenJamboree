@@ -1,6 +1,7 @@
 // The run-time side of nxshader (nxs_rt.h).
 #include "nxs_rt.h"
 #include "dm.h"
+size_t tinfl_decompress_mem_to_mem(void *out, size_t out_size, const void *in, size_t in_size, int flags);   // nxs_inflate.c
 #ifdef _WIN32
 #include <process.h>
 #endif
@@ -35,6 +36,7 @@ static char *slurp(const char *path, size_t *n, int nul, size_t limit) {
     return b;
 }
 
+static void pack_open(void);
 static BOOL CALLBACK init_once(PINIT_ONCE o, PVOID a, PVOID *c) {
     (void)o; (void)a; (void)c;
     const char *e = getenv("NXRT_SHADER_CACHE");
@@ -59,6 +61,7 @@ static BOOL CALLBACK init_once(PINIT_ONCE o, PVOID a, PVOID *c) {
     if (*g_cache && getenv("SWR_NXS_LIVE")) mkdirs(g_cache);   // SWR: the live translator (nvn_hook.c) fills it while the game runs
     g_on = *g_cache && isdir(g_cache);
     if (g_on) LOG("[nxs] shader cache %s; dumps to %s; on-demand translation %s", g_cache, g_dump, *g_tool ? g_tool : "off (NXRT_SHADER_TOOL)");
+    if (g_on) pack_open();
     return TRUE;
 }
 static void init(void) { InitOnceExecuteOnce(&g_once, init_once, NULL, NULL); }
@@ -102,6 +105,55 @@ static int read_files(const char *key, nxs_shader *shader, size_t limit) {
     snprintf(shader->key, sizeof shader->key, "%s", key);
     return 1;
 }
+// vk/shaders.pack (nxs_cache.py's Pack, written by setup): every prepared shader in one file. Tens of thousands of small files took over a
+// minute to open. After mkw-recomp's shaders.pack. It serves while its chain is CHAIN's; shaders translated since are loose files beside it
+typedef struct { char magic[8]; uint32_t version, count; char chain[64]; } pack_header;
+typedef struct { uint64_t key, at; uint32_t size, spv, json, zero; } pack_entry;   // size: one zlib stream of the SPIR-V, the JSON and a NUL
+_Static_assert(sizeof(pack_header) == 80 && sizeof(pack_entry) == 32, "shaders.pack layout");
+static struct { const uint8_t *data; const pack_entry *entry; uint32_t count; } g_pack;
+static const uint8_t *map_file(const char *path, size_t *size) {   // for the life of the process
+#ifdef _WIN32
+    wchar_t w[1100]; wpath(path, w, 1100);
+    HANDLE f = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return NULL;
+    LARGE_INTEGER n; HANDLE m = GetFileSizeEx(f, &n) && n.QuadPart ? CreateFileMappingW(f, NULL, PAGE_READONLY, 0, 0, NULL) : NULL;
+    const uint8_t *p = m ? MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0) : NULL;
+    if (m) CloseHandle(m);
+    CloseHandle(f);
+    *size = p ? (size_t)n.QuadPart : 0;
+    return p;
+#else
+    return (const uint8_t *)slurp(path, size, 0, SIZE_MAX);
+#endif
+}
+static void pack_open(void) {
+    char p[1100], chain[64]; snprintf(p, sizeof p, "%s\\vk\\shaders.pack", g_cache);
+    if (!isfile(p) || !chain_of(chain, sizeof chain)) return;
+    size_t n = 0; const uint8_t *d = map_file(p, &n); const pack_header *h = (const void *)d;
+    int ok = d && n >= sizeof *h && !memcmp(h->magic, "OJ_SHPAK", 8) && h->version == 1 && sizeof *h + (uint64_t)h->count * sizeof(pack_entry) <= n;
+    if (ok && (h->chain[63] || strcmp(h->chain, chain))) { LOG("[nxs] shader pack is from other shader tools: not used"); return; }
+    const pack_entry *e = (const void *)(d + sizeof *h);
+    for (uint32_t i = 0; ok && i < h->count; i++)
+        ok = e[i].spv >= 20 && !(e[i].spv & 3) && e[i].spv < 1u << 28 && e[i].json < 1u << 28 && e[i].at < n && e[i].size <= n - e[i].at && (!i || e[i - 1].key < e[i].key);
+    if (!ok) { LOG("[nxs] shader pack %s is damaged: not used", p); return; }
+    g_pack.data = d; g_pack.entry = e; g_pack.count = h->count;
+    LOG("[nxs] shader pack: %u shaders, %zu MB", h->count, n >> 20);
+}
+static int pack_read(const char *key, nxs_shader *shader) {
+    if (!g_pack.count) return 0;
+    uint64_t k = strtoull(key, NULL, 16); uint32_t lo = 0, hi = g_pack.count;
+    while (lo < hi) { uint32_t m = lo + (hi - lo) / 2; if (g_pack.entry[m].key < k) lo = m + 1; else hi = m; }
+    const pack_entry *e = &g_pack.entry[lo];
+    if (lo == g_pack.count || e->key != k) return 0;
+    size_t n = (size_t)e->spv + e->json + 1; uint8_t *d = malloc(n);
+    if (!d || tinfl_decompress_mem_to_mem(d, n, g_pack.data + e->at, e->size, 1 /* a zlib header */) != n || d[n - 1]) {
+        static _Atomic int logged; if (!logged++) LOG("[RED] the shader pack is damaged (shader %s)", key);
+        free(d); return 0;
+    }
+    *shader = (nxs_shader){{0}, d, e->spv, (const char *)d + e->spv, e->json, 0};   // one block, unlike a loose pair (nxs_reset)
+    snprintf(shader->key, sizeof shader->key, "%s", key);
+    return 1;
+}
 static int timed_read_files(const char *key, nxs_shader *shader, size_t limit) {
     uint64_t start = g_time_reads ? now_ns() : 0;
     int found = read_files(key, shader, limit);
@@ -115,7 +167,8 @@ static void store_shader(ent *e, const nxs_shader *shader) {  // g_lk held
 }
 static int load(ent *e) {  // g_lk held
     nxs_shader shader;
-    int result = timed_read_files(e->key, &shader, SIZE_MAX);
+    int result = pack_read(e->key, &shader);
+    if (!result) result = timed_read_files(e->key, &shader, SIZE_MAX);
     if (result > 0) store_shader(e, &shader);
     if (result < 0) g_n.stale++;
     return result > 0;
@@ -342,12 +395,27 @@ const nxs_shader *nxs_get(const char *key) { return get(key, NULL); }
 const nxs_shader *nxs_peek(const char *key) {
     init();
     if (!g_on || !key || strlen(key) != 16) return NULL;
+    AcquireSRWLockShared(&g_lk);
+    ent *e = find(key, 0); const nxs_shader *r = e && e->state == E_FOUND ? &e->sh : NULL;
+    ReleaseSRWLockShared(&g_lk);
+    if (r) return r;
+    nxs_shader packed; int have = pack_read(key, &packed);   // unpacked without the lock: many threads build pipelines ahead
     AcquireSRWLockExclusive(&g_lk);
-    ent *e = find(key, 1); const nxs_shader *r = NULL;
+    e = find(key, 1);
     use_prefetched(e);
+    if (have && e->state != E_FOUND) store_shader(e, &packed); else if (have) free((void *)packed.spv);
     if (e->state == E_FOUND || (e->state == E_UNKNOWN && load(e))) r = &e->sh;
     ReleaseSRWLockExclusive(&g_lk);
     return r;
+}
+void nxs_reset(void) {   // forgets every shader read; nothing may still point to one (setup, between batches)
+    AcquireSRWLockExclusive(&g_lk);
+    for (int i = 0; i < NB; i++) for (ent *e = g_tab[i], *n = (g_tab[i] = NULL, e); e; e = n) {
+        n = e->next;
+        if (e->sh.spv && e->sh.json != (const char *)e->sh.spv + e->sh.spv_size) free((void *)e->sh.json);
+        free((void *)e->sh.spv); free(e);
+    }
+    ReleaseSRWLockExclusive(&g_lk);
 }
 int nxs_resolve(const prog_t *p, unsigned i, const nxs_shader **out) {
     uint8_t k[8]; char key[17];

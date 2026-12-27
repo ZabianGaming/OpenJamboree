@@ -1,5 +1,6 @@
 // Where the start screen finds everything. The release folder (the project folder in a source checkout) holds
 // OpenJamboree.exe; everything made for the player goes in recompdata/ beside it (the Recomp Launcher's {data}).
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -40,6 +41,23 @@ public static class Paths
         return (renderer == null ? OpenJamboree.Ini.Get("renderer", "opengl") : renderer[prefix.Length..]) == "vulkan";
     }
 
+    /// <summary>The graphics card and driver the game would use, asked from the game itself (about a third of a second),
+    /// or null when it cannot say.</summary>
+    static string VulkanDevice()
+    {
+        try {
+            var psi = new ProcessStartInfo(GameExe, "--vulkan-device-key") {
+                WorkingDirectory = GameDir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+            };
+            using var p = Process.Start(psi);
+            var output = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(15000) || !output.Wait(1000)) { try { p.Kill(true); } catch { } return null; }
+            const string prefix = "vulkan-device ";
+            var line = output.Result.Split('\n').FirstOrDefault(l => l.StartsWith(prefix, StringComparison.Ordinal));
+            return line?[prefix.Length..].Trim();
+        } catch { return null; }
+    }
+
     public static bool NeedsVulkanShaders(IEnumerable<string> launchOptions)
     {
         if (!UsesVulkan(launchOptions)) return false;
@@ -47,8 +65,14 @@ public static class Paths
         try {
             var receipt = File.ReadAllLines(Path.Combine(vk, "preview-setup.txt"));
             var chain = File.ReadAllText(Path.Combine(vk, "CHAIN")).Trim();
-            // line 3 names the prepared archive set; prepare.py checks it when setup runs
-            return receipt.Length < 2 || receipt[0] != Version || chain.Length == 0 || receipt[1] != chain;
+            // line 3 says how much was prepared; prepare.py checks it when setup runs
+            if (receipt.Length < 2 || receipt[0] != Version || chain.Length == 0 || receipt[1] != chain) return true;
+            // the parts the graphics driver compiled: another card or driver needs its own (line 5 is how it went, not checked:
+            // a failure is not repeated at every Play)
+            var parts = File.ReadAllLines(Path.Combine(GameDir, Game + "_nvn", "vk", "parts-setup.txt"));
+            if (parts.Length < 2 || parts[0] != Version) return true;
+            var device = VulkanDevice();
+            return device != null && parts[1] != device;
         } catch (IOException) { return true; }
           catch (UnauthorizedAccessException) { return true; }
     }

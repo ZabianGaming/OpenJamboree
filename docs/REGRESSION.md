@@ -179,9 +179,13 @@ job, full-queue fallback, a failed compile and queue wrap. Also run a worker-ena
 replay, a second board, and startup with worker requested but deferred pipeline creation disabled.
 
 After changing pipeline parts, the pair list reader or shader variants, build a route's parts with
-`--prepare-vulkan-pipeline-cache` under validation, then replay its entry with that cache and `NXRT_VK_PAIRS` set. The entry
+`--prepare-vulkan-parts` under validation, then replay its entry with that cache and `NXRT_VK_PAIRS` set. The entry
 must log no `shader part compiled in a draw` line at Raceway or Minigame Bay, and no validation error. Compare captures with
 the default path. A cut, renamed or older `pipeline-pairs.bin` must be ignored with one log line.
+After changing setup's Vulkan steps, run `launcher/prepare.py --data <scratch> --prepare-vulkan-preview` on a scratch install with an
+empty driver cache. Cancel it once and let it continue, then run it again: the third run must only take a few seconds. Replay a
+board from its output with no `NXRT_VK_*` switches. The log must show `pipeline parts prepared by setup`, no
+`is not in the shader cache` line, and only a few parts compiled in draws. Repeat the crash and hang tests in the developer guide.
 For experimental graphics pipeline libraries, compare `NXRT_VK_GPL=1` with the normal Vulkan path
 using the same checkpoint, shader prefetch setting, and empty pipeline caches. Try both publication
 orders when a linked pipeline and a whole pipeline compete for the same key. The winner's layout must
@@ -344,12 +348,12 @@ It also checks batch planning for parallel shader preparation: each missing shad
 first archive that has it, in per-archive batches.
 
 When shader translation or batching changes, prepare the Windows preview archive list into two fresh
-scratch caches with `nxs_archive.py --jobs 1` and `--jobs 4`. The published `vk` folders must be
-byte-identical. Record the wall times from each run's final line.
+scratch caches with `nxs_archive.py --jobs 1` and `--jobs 4`. The shaders in their packs must be
+identical. Record the wall times from each run's final line.
 Run `deps/python/python.exe tools/nxshader/test_nxs_pairs.py` for the pipeline pair list: programs from archives and the
 executable, the file format, damaged files, and the causes in its report. After changing the shader readers, also write
 the list from a real dump and run `nxs_pairs.py report` over recorded histories. It must stay at 97% or more.
-Run `deps/python/python.exe tools/nxshader/test_nxs_cache.py` for the cached integer-input analysis.
+Run `deps/python/python.exe tools/nxshader/test_nxs_cache.py` for the cached integer-input analysis and the shader pack.
 
 After renderer or setup changes, run the six-route NVIDIA validation suite with shaders produced only by
 packaged setup: Wiggler, Galleria and Goomba to their minigame pickers, Raceway turn five, Lumber Tumble

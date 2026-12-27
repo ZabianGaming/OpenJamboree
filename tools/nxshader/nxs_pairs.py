@@ -26,6 +26,7 @@ import argparse
 import collections
 from compression import zstd
 from concurrent.futures import ProcessPoolExecutor
+import functools
 import mmap
 import os
 from pathlib import Path
@@ -34,6 +35,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nxs_archive import archive_assets, executable_data, shader_programs, shader_stage
+from nxs_cache import open_pack
 
 MAGIC, VERSION = b'OJ_PAIRS', 2
 FLAG_COMPUTE = 1
@@ -240,11 +242,17 @@ def varying_locations(words, storage):
     return used, full
 
 
+@functools.cache
+def shader_pack(cache):   # once per worker process
+    return open_pack(cache)
+
+
 def read_interface(job):
     """A translated shader's interface: None when it is not translated, () when the renderer leaves it alone"""
-    path, storage = job
+    cache, key, storage = job
+    pack = shader_pack(cache)
     try:
-        data = path.read_bytes()
+        data = pack.get(key)[0] if pack and key in pack else (Path(cache) / f'{key}.spv').read_bytes()
     except FileNotFoundError:
         return None
     return varying_locations(struct.unpack(f'<{len(data) // 4}I', data[:len(data) // 4 * 4]), storage) or ()
@@ -259,7 +267,7 @@ def interfaces(places, cache, jobs):
     """{(key, storage): interface} for every vertex shader's outputs (3) and fragment shader's inputs (1)"""
     wanted = sorted({side for vertex, fragment in drawn_pairs(places) for side in ((vertex, 3), (fragment, 1))})
     with ProcessPoolExecutor(jobs) as pool:
-        return dict(zip(wanted, pool.map(read_interface, [(cache / f'{key}.spv', storage) for key, storage in wanted],
+        return dict(zip(wanted, pool.map(read_interface, [(str(cache), key, storage) for key, storage in wanted],
                                          chunksize=256)))
 
 

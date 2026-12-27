@@ -57,6 +57,8 @@ on nxnative (https://github.com/seedds/nxnative, MIT, (c) seedds) and pokopia-na
 (AGPL v3, part of this work). Their licences are in runtime/nvn/third_party. runtime/nvn/vk/third_party holds
 astc-encoder (Apache-2.0), bc7enc_rdo (MIT or Unlicense), stb_dxt by Sean Barrett (public domain or MIT) and RenderDoc's
 renderdoc_app.h ((c) Baldur Karlsson, MIT), each with its licence text.
+The shader pack is read with the inflate part of miniz 3.0.2 (https://github.com/richgel999/miniz, MIT, (c) 2013-2014 RAD Game Tools
+and Valve Software, (c) 2010-2014 Rich Geldreich and Tenacious Software LLC), with its licence in runtime/nvn/gfx/third_party/miniz.
 The pipeline pair list (tools/nxshader/nxs_pairs.py) follows the design of mkw-recomp's tools/shaders/pipeline_pairs.py
 (https://github.com/adriadam10/mkw-recomp, MIT, (c) 2026 Adrià); the code here was written for this game's files.
 The parts built from it (runtime/nvn/vk/vk_pairs.c and the library section of vk_pipe.c) follow the design of the same project's

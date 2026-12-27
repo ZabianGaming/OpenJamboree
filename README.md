@@ -191,9 +191,9 @@ Goomba Lagoon and Lumber Tumble. These profiles include the shared shaders used 
 An opt-in Windows Vulkan preview package includes the shader and texture helpers. It requires a Vulkan-capable
 driver, the .NET 10 Runtime (x64), and the Microsoft Visual C++ Redistributable (x64).
 In the preview launcher, select **Settings > Graphics > Renderer** and choose Vulkan. The first Play
-prepares shaders from your own game files. This took about two and a half to three minutes on the test
-desktop and can take longer on smaller PCs. While you play, the remaining boards and minigames are prepared
-in the background at low priority. Cancel if needed and press Play again to resume. To return to OpenGL, choose it in the same setting.
+prepares the game's graphics from your own files before it opens. This took about 7 minutes and 2.3 GB on the
+test desktop and can take longer on smaller PCs. Cancel if needed and press Play again to resume. After a graphics
+driver update, the next Play repeats the last step. To return to OpenGL, choose it in the same setting.
 See the [experimental Vulkan setup instructions](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development).
 
 **From source.**

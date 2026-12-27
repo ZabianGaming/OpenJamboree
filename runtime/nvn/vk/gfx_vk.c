@@ -50,6 +50,37 @@ int vk_prepare_pipeline_cache(void) {
     return result;
 }
 
+int vkpc_open(int parts);
+void vk_device_key(char out[96]);
+// Setup's warm step: every program's shader parts, for this device and driver. The exit code is vkpairs_prepare's
+int vk_prepare_parts(void) {
+    const char *validation = getenv("NXRT_VK_VALIDATION");
+    vk_dev_opts opts = {validation && atoi(validation), 1, getenv("NXRT_VK_DEVICE")};
+    if (vk_dev_open(&opts, NULL, 0)) return 1;
+    int result = 1;
+    if (!vkpc_open(1)) {
+        if (!vksh_init()) {
+            if (!vkpl_init()) {
+                result = vkpairs_prepare();
+                if (vkpc_save_now()) { VKRED("pipeline parts: could not save the prepared parts"); result = 1; }
+            }
+            vkpl_shutdown();
+            vksh_shutdown();
+        }
+        vkpc_shutdown();
+    }
+    vk_dev_close();
+    return result;
+}
+int vk_print_device_key(void) {   // for setup's receipt: another device or driver needs its own parts
+    vk_dev_opts opts = {0, 1, getenv("NXRT_VK_DEVICE")};
+    if (vk_dev_open(&opts, NULL, 0)) return 1;
+    char key[96]; vk_device_key(key);
+    printf("vulkan-device %s\n", key); fflush(stdout);
+    vk_dev_close();
+    return 0;
+}
+
 static INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
 static int g_window, g_sync_all, g_cpu_effects;
 static int g_origin_ll = 1;

@@ -663,9 +663,10 @@ static void log_header(void){
 int swr_main(int argc, char** argv){
   split_path(argv[0]);
 #ifdef _WIN32
-  if(argc==2 && !strcmp(argv[1],"--prepare-vulkan-pipeline-cache")){
-    extern int swr_prepare_vulkan_pipeline_cache(void);
-    return swr_prepare_vulkan_pipeline_cache();
+  if(argc==2){
+    extern int swr_prepare_vulkan(int what);
+    static const char* const steps[]={"--prepare-vulkan-pipeline-cache","--prepare-vulkan-parts","--vulkan-device-key"};
+    for(int i=0;i<3;i++) if(!strcmp(argv[1],steps[i])) return swr_prepare_vulkan(i);
   }
 #endif
   char ini[1400];

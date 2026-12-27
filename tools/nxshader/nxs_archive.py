@@ -183,6 +183,7 @@ def say(message):
 
 
 BATCH = 48
+MAX_JOBS = 16
 
 
 def plan_batches(archives, published):
@@ -246,7 +247,7 @@ def start_worker(xlate, dotnet, cache_root, work):
     corpus = ArchiveCorpus()
     folder = tempfile.mkdtemp(prefix='w', dir=work)
     WORKER['corpus'] = corpus
-    WORKER['builder'] = N.Builder(corpus, C.Cache(cache_root), F.Translator(xlate, dotnet), folder, validate=False)
+    WORKER['builder'] = N.Builder(corpus, C.Cache(cache_root, bundle=True), F.Translator(xlate, dotnet), folder, validate=False)
 
 
 def run_batch(records):
@@ -255,6 +256,7 @@ def run_batch(records):
     WORKER['corpus'].records = records
     builder.times.clear()
     _, failed = translate_batch(builder, sorted(records), lines.append)
+    builder.cache.write_bundle(builder.chain)
     return failed, lines, dict(builder.times)
 
 
@@ -272,14 +274,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--romfs', type=Path, required=True)
     parser.add_argument('--cache', type=Path, required=True)
-    parser.add_argument('--archive', action='append', required=True, help='file name inside RomFS/Archive')
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument('--archive', action='append', help='file name inside RomFS/Archive')
+    which.add_argument('--all', action='store_true', help='every archive that holds shaders')
     parser.add_argument('--executable', type=Path, help="the game's exefs/main, to prepare the shaders its own code draws with")
     parser.add_argument('--dotnet', default='dotnet')
-    parser.add_argument('--jobs', type=int, default=1, help='translation batches run at once (1-4, default 1)')
+    parser.add_argument('--jobs', type=int, default=1, help=f'translation batches run at once (1-{MAX_JOBS}, default 1)')
     args = parser.parse_args()
-    paths = archive_paths(parser, args.romfs, args.archive)
-    if not 1 <= args.jobs <= 4:
-        parser.error('--jobs takes a value from 1 to 4')
+    paths = (sorted((args.romfs / 'Archive').glob('*.bea')) if args.all else archive_paths(parser, args.romfs, args.archive))
+    if not paths:
+        parser.error('no archives found in RomFS/Archive')
+    if not 1 <= args.jobs <= MAX_JOBS:
+        parser.error(f'--jobs takes a value from 1 to {MAX_JOBS}')
 
     N.below_normal()
     corpus = ArchiveCorpus()
@@ -287,15 +293,17 @@ def main():
         if not N.vk_tool('spirv-opt'):
             raise FileNotFoundError('SPIRV-Tools (spirv-opt) is required')
         translator = F.Translator(HERE / 'xlate_bin', args.dotnet)
-        cache = C.Cache(args.cache)
+        cache = C.Cache(args.cache, bundle=True)
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix='nxs_archive_') as work:
             builder = N.Builder(corpus, cache, translator, work, validate=False)
             cache.set_chain(builder.chain)
             sources = [(path.name, read_archive(path)) for path in paths]
+            if args.all:
+                sources = [(name, found) for name, found in sources if found]
             if args.executable:
                 sources.append(('exefs/main', read_executable(args.executable)))
-            records, batches = plan_batches(sources, lambda key: cache.lookup(key, builder.chain) is not None)
+            records, batches = plan_batches(sources, lambda key: cache.published(key, builder.chain))
             read_time = time.monotonic() - started
             corpus.records = records
             total, done, failures = len(records), 0, 0
@@ -311,6 +319,7 @@ def main():
             if args.jobs == 1 or len(batches) < 2:
                 for batch in batches:
                     _, failed = translate_batch(builder, batch, say)
+                    cache.write_bundle(builder.chain)
                     finished(failed, len(batch))
                 stages.update(builder.times)
             else:
@@ -330,6 +339,7 @@ def main():
                     except BaseException:
                         pool.shutdown(cancel_futures=True)
                         raise
+            cache.pack()   # one file for the game to read, whatever this run or an earlier one left beside it
             summary = ', '.join(f'{stage} {seconds:.2f} s' for stage, seconds in stages.items())
             print(f'Shader preparation took {time.monotonic() - started:.2f} s with {args.jobs} job(s): '
                   f'archive reads {read_time:.2f} s; summed batch stages: {summary}', flush=True)

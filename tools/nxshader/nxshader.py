@@ -98,6 +98,7 @@ class Builder:
     def make(self, keys):
         """keys → {key: result}; translates the cache misses in one translator run (and the integer-input retranslations in a second)"""
         jobs, todo, out = {}, [], {}
+        self.cache.recent.clear()
         t = time.perf_counter()
         for k in keys:
             try:
@@ -152,7 +153,7 @@ class Builder:
         m.fetch1d_vars = R.fetch1d_vars(m, j['stage'], res)   # for the fetch1d_tbuf edit
         passes = [p for p in S.DEFAULT_PASSES if p.applies(m, j['stage'])] + ([S.MeshStage(j['mesh_stage'])] if j.get('mesh_stage') else [])
         d2 = C.sha('final', d1, *[p.ident() for p in passes], 'reflect', C.REFLECT_VERSION, 'validate', self.validate)
-        hit = self.cache.final_get(d2)
+        hit = self.cache.final_get(d2, k)
         if hit: fspv, meta = hit
         else:
             applied = [p.ident() for p in passes if p.run(m, j['stage'])]

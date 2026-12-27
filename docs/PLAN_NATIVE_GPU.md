@@ -2,7 +2,7 @@
 
 Branch `feat/vulkan-nvn`, draft PR #52. Port notes: bug 36 in `docs/JAMBOREE_PORT.md`. The code comments in
 `runtime/nvn_hook.c`, `runtime/nvn/` and `tools/build_nvn.py` refer to this file (upstream's version of it didn't
-ship; this one replaces it). Last updated 2026-12-26.
+ship; this one replaces it). Last updated 2026-12-27.
 
 ## 1. Goal
 
@@ -121,8 +121,8 @@ Evidence within open milestones is recorded separately from the weighted score.
 | Open milestone | Verified so far | Still required |
 | --- | --- | --- |
 | Seven-board visual sweep | The board matrix records Galleria and Raceway evidence plus paired Mega Wiggler and Goomba Lagoon routes | Cover the remaining boards and confirm first-visit scenery and board-specific effects |
-| First-run setup | Milestone verified on RTX 4060 Ti. First Play prepares the route profiles, every character and board object, and reaches the game in about 2.5 to 3 minutes. Board and minigame shaders follow in the background during play. A cache reset reaches the game in about 32 s | Repeat on the release hardware and address Galleria's first large hitch. Setup now also rebuilds shaders the game made in earlier sessions after a cache reset or update |
-| First-visit pipeline preparation | Optional local setup compiles recorded pipelines before play. At Raceway, supplying the history cut the longest entry pause from 4.13 seconds to about a second, and the setup texture pack brings it to about 0.3 seconds | Prepare pipelines for first visits without a local history, confirm which routes benefit from the compiled cache, cover missing shaders and verify on other GPUs |
+| First-run setup | First Play prepares every shader of the game, the textures and the graphics driver's pipelines before the game opens, in 6.8 minutes on the RTX 4060 Ti desktop. Nothing is left for the background. Cancelling, a driver crash, a hang and low memory were tested | Repeat on the release hardware. Time a slower PC |
+| First-visit pipeline preparation | Setup has the driver compile the shader parts of all 20,438 programs. Without any history, the longest first-visit pause is 0.6 to 0.7 s at Raceway and Minigame Bay and 1.1 s at Galleria, from 2.8 to 5.3 s | Load a place's parts as it opens, for under 0.4 s (phase 4), and verify on other GPUs |
 | NVIDIA validation | Milestone verified. Six representative routes logged zero errors on the current build | Rerun the suite after renderer changes and on other vendors |
 
 #### Core renderer and playtest setup
@@ -209,10 +209,10 @@ Do not add more route profiles or per-board fixes for these bugs. The design rul
 | --- | --- | --- |
 | 1. Pair list | predicts at least 97% of recorded pipelines | **passed**: 2,445 of 2,445 |
 | 2. Predictable libraries | a prepared Raceway entry compiles no shader part inside a draw | **passed**: 3.0–3.8 s pause down to 0.33–0.34 s |
-| 3. Warm step in setup | a clean install completes, reports time and disk use, survives cancel and resume | next |
-| 4. Load by place | first visits under 0.4 s at Raceway, Galleria and Minigame Bay | |
+| 3. Warm step in setup | a clean install completes, reports time and disk use, survives cancel and resume | **passed**: 6.8 minutes, 2.3 GB |
+| 4. Load by place | first visits under 0.4 s at Raceway, Galleria and Minigame Bay | next: 0.6 to 1.1 s now |
 | 5. Missing pipelines | a removed library causes no pause over 50 ms | |
-| 6. Cache file | no save overlaps a frame over 25 ms | |
+| 6. Cache file | no save overlaps a frame over 25 ms | file split done in phase 3 |
 | 7. Frame time | only if slow hardware needs it | |
 
 1. **Make every board playable and visually sound.** Sweep all seven boards with paired Vulkan
@@ -316,6 +316,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-24 | ~70% (70/100) | Traced the Raceway texture pause to ASTC conversion during entry. First-Play setup now prepares the texture pack for all boards and minigames beside the shader batches, adding about 4 s and 0.66 GB. Paired diagnostics-off replays cut entry texture work from about 1 s to 0.13 s at Raceway and Galleria, and the longest Raceway gap with a pipeline history from 1.09 s to 0.27–0.36 s. Bay entry did not regress. | Pipeline creation on first visits without a history (bug 64), owner playtest, the seven-board sweep and offline modes. |
 | 2026-12-26 | ~70% (70/100) | Adopted mkw-recomp's shader preparation design as the rule for the Vulkan renderer and passed its first phase. The new pair list reads every shader program from the archives and the game executable and predicts all 2,445 recorded pipelines. No points yet: play is unchanged until setup and the renderer use the list. | Phase 2: libraries that setup can predict, tested with prebuilt parts at Raceway. |
 | 2026-12-26 | ~70% (70/100) | Passed the second phase. Shader parts built ahead from the game's own program list cut the longest first-visit pause from 3.0–3.8 s to 0.33–0.34 s at Raceway, 4.6 s to 0.21–0.33 s at Minigame Bay and 5.3 s to 0.61–0.63 s at Galleria, with no recorded history. Building all 25,351 parts took 48 s and 385 MB. Still opt-in, so no points yet. | Phase 3: run it in setup, and pack the loose shader files that make reloading slow. |
+| 2026-12-27 | ~70% (70/100) | Passed the third phase. Setup now translates every shader, packs them into one file and has the driver compile all pipeline parts, in 6.8 minutes. With no history the longest first-visit pause is 0.6 to 1.1 s, and no run missed a shader. The milestones it improves were already counted, so the score stays. | Phase 4: load a place's parts when its archive opens. |
 
 ## 7. Setting up (Windows)
 

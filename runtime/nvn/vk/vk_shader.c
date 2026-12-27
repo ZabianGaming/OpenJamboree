@@ -17,6 +17,7 @@ static _Atomic uint64_t g_loaded, g_failed;
 static int g_time_materialize;
 static _Atomic uint64_t g_materialize_ns;
 static struct { VkBuffer buf; vk_alloc mem; VkDeviceSize used, size; } g_c1;   // the c1 bank (host-visible, written once per shader)
+static SRWLOCK g_c1_lk = SRWLOCK_INIT;   // its own: shaders are also made without g_shl (vksh_by_key)
 static struct c1_full { VkBuffer buf; vk_alloc mem; struct c1_full *next; } *g_c1_full;   // banks filled up, still read by their shaders
 static vks_shader g_failed_mark;
 
@@ -1116,14 +1117,15 @@ const vks_shader *vksh_fs_variant(const vks_shader *fs, int flags) {
 static int c1_store(vks_shader *s, const uint8_t *data, uint32_t len) {
     VkDeviceSize need = ((VkDeviceSize)len + 255) & ~(VkDeviceSize)255, align = g_vk.props.limits.minUniformBufferOffsetAlignment;
     if (align < 256) align = 256;
+    AcquireSRWLockExclusive(&g_c1_lk);
     if (!g_c1.buf || g_c1.used + need > g_c1.size) {
         // a new bank; the old one stays (shaders keep their slices for the run)
         VkDeviceSize sz = 4u << 20; if (need > sz) sz = need;
         VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, sz, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
         VkBuffer b; vk_alloc m;
-        if (vkCreateBuffer(g_vk.dev, &bci, NULL, &b) != VK_SUCCESS) return -1;
+        if (vkCreateBuffer(g_vk.dev, &bci, NULL, &b) != VK_SUCCESS) { ReleaseSRWLockExclusive(&g_c1_lk); return -1; }
         VkMemoryRequirements mr; vkGetBufferMemoryRequirements(g_vk.dev, b, &mr);
-        if (vk_alloc_mem(&mr, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0, &m)) { vkDestroyBuffer(g_vk.dev, b, NULL); return -1; }
+        if (vk_alloc_mem(&mr, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0, &m)) { vkDestroyBuffer(g_vk.dev, b, NULL); ReleaseSRWLockExclusive(&g_c1_lk); return -1; }
         vkBindBufferMemory(g_vk.dev, b, m.mem, m.off);
         memset(m.map, 0, (size_t)sz);
         vk_name((uint64_t)b, VK_OBJECT_TYPE_BUFFER, "c1 bank");
@@ -1135,6 +1137,7 @@ static int c1_store(vks_shader *s, const uint8_t *data, uint32_t len) {
     memcpy((uint8_t *)g_c1.mem.map + off, data, len);
     g_c1.used = off + need;
     s->c1buf = g_c1.buf; s->c1off = off; s->c1_len = len;
+    ReleaseSRWLockExclusive(&g_c1_lk);
     return 0;
 }
 
@@ -1493,7 +1496,14 @@ const vks_shader *vksh_get(const prog_t *p, unsigned i) {
 const vks_shader *vksh_by_key(const char *key) {
     const nxs_shader *n = nxs_peek(key);
     if (!n) return NULL;
-    AcquireSRWLockExclusive(&g_shl); vks_shader *s = get_l(n); ReleaseSRWLockExclusive(&g_shl);
+    // Made without the lock, so threads that build pipelines ahead work side by side and a draw does not wait for them. The first one made stays
+    AcquireSRWLockShared(&g_shl); vks_shader *s = vk_hm_get(&g_sh, key); ReleaseSRWLockShared(&g_shl);
+    const char *why = NULL; vks_shader *mine = s ? NULL : vksh_make(n->key, n->spv, n->spv_size, n->json, n->json_size, &why);
+    AcquireSRWLockExclusive(&g_shl);
+    if (mine && !vk_hm_get(&g_sh, key)) { vk_hm_put(&g_sh, key, mine); g_loaded++; mine = NULL; }
+    s = get_l(n);
+    ReleaseSRWLockExclusive(&g_shl);
+    if (mine) vksh_free(mine);
     return s;
 }
 
@@ -1503,12 +1513,16 @@ int vksh_init(void) {
     VkDescriptorSetLayoutCreateInfo dci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, 0, NULL};
     return vkCreateDescriptorSetLayout(g_vk.dev, &dci, NULL, &g_empty) == VK_SUCCESS ? 0 : -1;
 }
-void vksh_shutdown(void) {
+void vksh_reset(void) {   // every shader; the outputs told by the pair list stay (setup, between batches)
     for (uint32_t i = 0; i < g_sh.cap; i++) if (g_sh.vals[i]) vksh_free(g_sh.vals[i]);
-    vk_hm_free(&g_sh); vk_hm_free(&g_outputs);
+    vk_hm_free(&g_sh);
     for (struct c1_full *f = g_c1_full, *n; f; f = n) { n = f->next; vkDestroyBuffer(g_vk.dev, f->buf, NULL); vk_free_mem(&f->mem); free(f); }
     if (g_c1.buf) { vkDestroyBuffer(g_vk.dev, g_c1.buf, NULL); vk_free_mem(&g_c1.mem); }
     g_c1_full = NULL; memset(&g_c1, 0, sizeof g_c1);
+}
+void vksh_shutdown(void) {
+    vksh_reset();
+    vk_hm_free(&g_outputs);
     if (g_empty) vkDestroyDescriptorSetLayout(g_vk.dev, g_empty, NULL);
     g_empty = VK_NULL_HANDLE;
 }

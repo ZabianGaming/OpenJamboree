@@ -2,6 +2,8 @@
 // The game's own list of shader programs (pipeline-pairs.bin beside the driver cache, written by tools/nxshader/nxs_pairs.py): with NXRT_VK_GPL=1
 // the shader parts of its programs are built on worker threads before the game draws them. The design follows mkw-recomp's
 // runtime/gfx/vk/pipe/vk_pipe_pairs.c (MIT, docs/MKW_RECOMP_STUDY.md). The code is this project's own.
+// Setup builds the parts of every program into parts-<gpu>.bin without a window (vkpairs_prepare, Jamboree.exe --prepare-vulkan-parts), with
+// mkw-recomp's safety limits: a stall timeout, a list of programs that crashed or hung this driver, and a floor for free RAM.
 // NXRT_VK_PAIRS picks the programs to build at start: "all", or comma-separated beginnings of source names ("exefs/main,chara~,bd~bd04").
 // NXRT_VK_PAIRS_THREADS sets the workers (default: half the logical processors).
 #include "vk_pipe.h"
@@ -10,8 +12,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 void vkpairs_stop(void);
+int vkpc_save_now(void);
+void vkp_parts_reset(void);
+void vksh_reset(void);
+void nxs_reset(void);
 
 #define PAIRS_VERSION 2
 #define PAIR_COMPUTE 1u
@@ -22,8 +31,9 @@ _Static_assert(sizeof(pairs_header) == 24 && sizeof(pair_rec) == 40, "pipeline-p
 
 static struct {
     void *file; const pair_rec *rec;
-    uint32_t *job, jobs;
-    _Atomic uint32_t next, missing; _Atomic int stop, left;
+    uint32_t *job, jobs, limit;   // limit: the end of the batch being built
+    _Atomic uint32_t next, missing, done; _Atomic int stop, left;
+    _Atomic uint64_t *mark;       // setup: the program each worker is building, in a mapped file that outlives a crash
     HANDLE th[PAIRS_MAX_WORKERS]; int nth;
     uint64_t t0;
 } g_pairs;
@@ -36,12 +46,74 @@ static const vks_shader *by_key(uint64_t k, VkShaderStageFlagBits stage, int *mi
     if (!s || vksh_stage_bit(s) != stage) { *missing = 1; return NULL; }
     return s;
 }
+// Programs this driver crashed or hung on. parts-inflight.bin has what each worker was building when a run ended early; setup adds those to
+// parts-skip.txt. One line makes a program a suspect: the next run builds the suspects first and one at a time, and clears the innocent ones. Two lines
+// keep it out.
+// Both files begin with the device and driver they are about
+static uint64_t program_id(const pair_rec *r) {
+    uint64_t h = 1469598103934665603ull; const uint64_t k[3] = {r->vs, r->gs, r->fs};
+    for (int i = 0; i < 3; i++) h = (h ^ k[i]) * 0x9E3779B97F4A7C15ull, h ^= h >> 29;
+    return h ? h : 1;
+}
+void vk_device_key(char out[96]) {   // what the prepared parts depend on
+    int n = snprintf(out, 96, "%04x-%04x-%08x-", g_vk.props.vendorID, g_vk.props.deviceID, g_vk.props.driverVersion);
+    for (int i = 0; i < VK_UUID_SIZE; i++) n += snprintf(out + n, 96 - (size_t)n, "%02x", g_vk.props.pipelineCacheUUID[i]);
+}
+static struct { uint64_t id; int n; } *g_skip; static int g_nskip;
+static void skip_add(uint64_t id) {
+    for (int i = 0; i < g_nskip; i++) if (g_skip[i].id == id) { g_skip[i].n++; return; }
+    void *p = realloc(g_skip, (size_t)(g_nskip + 1) * sizeof *g_skip); if (!p) return;
+    g_skip = p; g_skip[g_nskip].id = id; g_skip[g_nskip++].n = 1;
+}
+static int strikes(uint64_t id) { for (int i = 0; i < g_nskip; i++) if (g_skip[i].id == id) return g_skip[i].n; return 0; }
+static void skip_read(void) {
+    wchar_t path[MAX_PATH]; char line[128], key[96]; vk_device_key(key);
+    FILE *f = vkpl_file_path(path, MAX_PATH, L"parts-skip.txt") ? NULL : _wfopen(path, L"rb"); if (!f) return;
+    if (fgets(line, sizeof line, f) && !strncmp(line, key, strlen(key))) while (fgets(line, sizeof line, f)) { uint64_t id = strtoull(line, NULL, 16); if (id) skip_add(id); }
+    fclose(f);
+}
+static void skip_write(void) {
+    wchar_t path[MAX_PATH]; char key[96]; vk_device_key(key);
+    FILE *f = vkpl_file_path(path, MAX_PATH, L"parts-skip.txt") ? NULL : _wfopen(path, L"wb"); if (!f) return;
+    fprintf(f, "%s\n", key);
+    for (int i = 0; i < g_nskip; i++) for (int j = 0; j < g_skip[i].n && j < 2; j++) fprintf(f, "%016llx\n", (unsigned long long)g_skip[i].id);
+    fclose(f);
+}
+#ifdef _WIN32   // setup runs on Windows only
+typedef struct { char key[96]; _Atomic uint64_t slot[PAIRS_MAX_WORKERS]; } inflight;
+static inflight *inflight_open(void) {   // the marks a crashed or killed run left count as one strike each
+    wchar_t path[MAX_PATH]; if (vkpl_file_path(path, MAX_PATH, L"parts-inflight.bin")) return NULL;
+    HANDLE f = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return NULL;
+    HANDLE m = CreateFileMappingW(f, NULL, PAGE_READWRITE, 0, sizeof(inflight), NULL);
+    inflight *v = m ? MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(inflight)) : NULL;
+    if (m) CloseHandle(m);
+    CloseHandle(f);
+    if (!v) return NULL;
+    char key[96] = ""; vk_device_key(key); int found = 0;
+    if (!strncmp(v->key, key, sizeof key)) for (int i = 0; i < PAIRS_MAX_WORKERS; i++) { uint64_t id = v->slot[i]; if (id) { skip_add(id); found++; } }
+    memset(v, 0, sizeof *v); memcpy(v->key, key, sizeof key);
+    if (found) { skip_write(); VKLOG("pipeline parts: the last run ended while it was building %d programs", found); }
+    return v;
+}
+static void test_fault(uint32_t job) {   // NXRT_VK_PARTS_FAULT=crash:<program> or hang:<program>, to test the limits
+    static int kind = -1; static uint32_t at;
+    if (kind < 0) { const char *e = getenv("NXRT_VK_PARTS_FAULT"); kind = !e ? 0 : !strncmp(e, "crash:", 6) ? 1 : !strncmp(e, "hang:", 5) ? 2 : 0; if (kind) at = (uint32_t)strtoul(strchr(e, ':') + 1, NULL, 10); }
+    if (!kind || job != at) return;
+    if (kind == 1) TerminateProcess(GetCurrentProcess(), 0xC0000005);
+    Sleep(INFINITE);
+}
+#else
+static void test_fault(uint32_t job) { (void)job; }
+#endif
 static unsigned __stdcall pairs_main(void *a) {
-    (void)a;
+    int slot = (int)(intptr_t)a;
     SetThreadDescription(GetCurrentThread(), L"vk pipeline parts");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-    for (uint32_t i; !atomic_load(&g_pairs.stop) && (i = atomic_fetch_add(&g_pairs.next, 1)) < g_pairs.jobs;) {
-        const pair_rec *r = &g_pairs.rec[g_pairs.job[i]]; int missing = 0;
+    for (uint32_t i; !atomic_load(&g_pairs.stop) && (i = atomic_fetch_add(&g_pairs.next, 1)) < g_pairs.limit;) {
+        const pair_rec *r = &g_pairs.rec[g_pairs.job[i]]; int missing = 0; uint64_t id = program_id(r);
+        if (g_nskip && strikes(id) >= 2) { atomic_fetch_add(&g_pairs.missing, 1); atomic_fetch_add(&g_pairs.done, 1); continue; }
+        if (g_pairs.mark) { atomic_store(&g_pairs.mark[slot], id); test_fault(g_pairs.job[i]); }
         if (r->flags & PAIR_COMPUTE) {
             const vks_shader *cs = by_key(r->vs, VK_SHADER_STAGE_COMPUTE_BIT, &missing);
             if (cs) vkp_prepare_compute(cs);
@@ -51,9 +123,11 @@ static unsigned __stdcall pairs_main(void *a) {
             if (!missing) vkp_prepare_parts(vs, gs, fs);
         }
         if (missing) atomic_fetch_add(&g_pairs.missing, 1);
+        if (g_pairs.mark) atomic_store(&g_pairs.mark[slot], 0);
+        atomic_fetch_add(&g_pairs.done, 1);
     }
-    if (atomic_fetch_sub(&g_pairs.left, 1) == 1 && !atomic_load(&g_pairs.stop)) {
-        VKLOG("pipeline pairs: %u programs prepared in %.2f s, %u skipped (shaders not translated)", g_pairs.jobs - atomic_load(&g_pairs.missing),
+    if (atomic_fetch_sub(&g_pairs.left, 1) == 1 && !atomic_load(&g_pairs.stop) && !g_pairs.mark) {
+        VKLOG("pipeline pairs: %u programs prepared in %.2f s, %u skipped (not translated, or on this driver's skip list)", g_pairs.jobs - atomic_load(&g_pairs.missing),
               (now_ns() - g_pairs.t0) / 1e9, atomic_load(&g_pairs.missing));
         vkp_gpl_report();
     }
@@ -91,42 +165,114 @@ static int wanted(const char *name, const char *list) {
     }
     return 0;
 }
-static void start(const char *fallback) {
+// Reads the list and tells the shaders their outputs. Before any pipeline key is taken. 1 when there is a list to use
+int vkpairs_load(void) {
     wchar_t path[MAX_PATH];
-    if (!vkp_parts_on() || vkpl_file_path(path, MAX_PATH, L"pipeline-pairs.bin") || !(g_pairs.file = pairs_read(path))) return;
+    if (g_pairs.file || vkpl_file_path(path, MAX_PATH, L"pipeline-pairs.bin") || !(g_pairs.file = pairs_read(path))) return g_pairs.file != NULL;
     const pairs_header *h = g_pairs.file; const pair_rec *rec = g_pairs.rec = (const void *)(h + 1);
-    const uint16_t *ref = (const void *)(rec + h->records); const char *name = (const char *)(ref + h->references);
-    // Outputs first, for every program: a shader built now may be drawn with a partner from another place later
+    // Outputs for every program: a shader built now may be drawn with a partner from another place later
     uint32_t added = 0;
     for (uint32_t i = 0; i < h->records; i++) if (rec[i].outputs && !(rec[i].flags & PAIR_COMPUTE)) {
         char key[17]; key_text(rec[i].vs, key); vksh_set_outputs(key, rec[i].outputs); added++;
     }
-    const char *list = getenv("NXRT_VK_PAIRS"); if (!list || !*list) list = fallback;
-    uint8_t *use = list ? calloc(h->sources, 1) : NULL; uint32_t sources = 0;
+    VKLOG("pipeline pairs: %u programs listed, %u with extra vertex outputs", h->records, added);
+    return 1;
+}
+static uint32_t choose(const char *list) {   // the jobs: every program of the sources that list names
+    const pairs_header *h = g_pairs.file; const pair_rec *rec = g_pairs.rec;
+    const uint16_t *ref = (const void *)(rec + h->records); const char *name = (const char *)(ref + h->references);
+    uint8_t *use = calloc(h->sources, 1); uint32_t sources = 0;
     for (uint32_t i = 0; use && i < h->sources; i++, name += strlen(name) + 1) sources += use[i] = (uint8_t)wanted(name, list);
     g_pairs.job = sources ? malloc(h->records * sizeof *g_pairs.job) : NULL;
     for (uint32_t i = 0; g_pairs.job && i < h->records; i++)
         for (uint32_t j = 0; j < rec[i].count; j++) if (use[ref[rec[i].first + j]]) { g_pairs.job[g_pairs.jobs++] = i; break; }
     free(use);
-    VKLOG("pipeline pairs: %u programs listed, %u with extra vertex outputs; preparing %u from %u sources", h->records, added, g_pairs.jobs, sources);
-    if (!g_pairs.jobs) return;
-    SYSTEM_INFO si; GetSystemInfo(&si);
-    const char *t = getenv("NXRT_VK_PAIRS_THREADS"); int n = t && atoi(t) > 0 ? atoi(t) : (int)si.dwNumberOfProcessors / 2;
-    if (n < 1) n = 1;
-    if (n > PAIRS_MAX_WORKERS) n = PAIRS_MAX_WORKERS;
-    g_pairs.t0 = now_ns(); atomic_store(&g_pairs.left, n); g_pairs.nth = n;
-    for (int i = 0; i < n; i++) if (!(g_pairs.th[i] = (HANDLE)_beginthreadex(NULL, 0, pairs_main, NULL, 0, NULL))) atomic_fetch_sub(&g_pairs.left, 1);
+    VKLOG("pipeline pairs: preparing %u programs from %u sources", g_pairs.jobs, sources);
+    return g_pairs.jobs;
 }
-void vkpairs_start(void) { start(NULL); }
-// Setup without a window: every listed program (or NXRT_VK_PAIRS'), into the pipeline cache. Returns how many were prepared
-unsigned vkpairs_prepare(void) {
-    start("all");
-    for (int i = 0; i < g_pairs.nth; i++) if (g_pairs.th[i]) WaitForSingleObject(g_pairs.th[i], INFINITE);
-    return g_pairs.jobs - atomic_load(&g_pairs.missing);
+static int workers(void) {
+#ifdef _WIN32
+    SYSTEM_INFO si; GetSystemInfo(&si); int cpus = (int)si.dwNumberOfProcessors;
+#else
+    int cpus = (int)sysconf(_SC_NPROCESSORS_ONLN);
+#endif
+    const char *t = getenv("NXRT_VK_PAIRS_THREADS"); int n = t && atoi(t) > 0 ? atoi(t) : g_pairs.mark ? cpus - 1 : cpus / 2;
+    return n < 1 ? 1 : n > PAIRS_MAX_WORKERS ? PAIRS_MAX_WORKERS : n;
 }
+static void launch(uint32_t limit, int n) {
+    g_pairs.limit = limit; atomic_store(&g_pairs.left, n); g_pairs.nth = n;
+    for (int i = 0; i < n; i++) if (!(g_pairs.th[i] = (HANDLE)_beginthreadex(NULL, 0, pairs_main, (void *)(intptr_t)i, 0, NULL))) atomic_fetch_sub(&g_pairs.left, 1);
+}
+static void join(void) {
+    for (int i = 0; i < g_pairs.nth; i++) if (g_pairs.th[i]) { WaitForSingleObject(g_pairs.th[i], INFINITE); CloseHandle(g_pairs.th[i]); g_pairs.th[i] = NULL; }
+    g_pairs.nth = 0;
+}
+void vkpairs_start(void) {
+    const char *list = getenv("NXRT_VK_PAIRS");
+    if (!vkp_parts_on() || !list || !*list || !vkpairs_load()) return;
+    skip_read();
+    if (!choose(list)) return;
+    g_pairs.t0 = now_ns();
+    launch(g_pairs.jobs, workers());
+}
+
+#ifdef _WIN32
+static uint64_t env_or(const char *name, uint64_t otherwise) { const char *e = getenv(name); return e && *e ? strtoull(e, NULL, 10) : otherwise; }
+// Setup, without a window: the parts of every listed program into this device's parts file. Progress on stdout. Works in batches and lets go of
+// everything between them, because the whole set takes 9 GB. Saves as it goes, so a cancelled run continues where it was.
+// 0 done, 2 stopped for low RAM, 3 stopped because the driver hung, 1 nothing could be done
+int vkpairs_prepare(void) {
+    enum { BATCH = 1024 };
+    if (!vkp_parts_on() || !vkpairs_load()) { VKRED("pipeline parts: no usable pipeline-pairs.bin, or no pipeline libraries on this device"); return 1; }
+    skip_read();
+    inflight *marks = inflight_open();
+    static _Atomic uint64_t none[PAIRS_MAX_WORKERS];
+    g_pairs.mark = marks ? marks->slot : none;
+    const char *list = getenv("NXRT_VK_PAIRS");
+    if (!choose(list && *list ? list : "all")) return 1;
+    MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
+    uint64_t total = ms.ullTotalPhys >> 20, floor_mb = env_or("NXRT_VK_RAM_FLOOR_MB", total / 16 > 1024 ? total / 16 : 1024), stall_ns = env_or("NXRT_VK_STALL_S", 300) * 1000000000ull;
+    uint64_t t0 = now_ns(), saved = t0, moved = t0; uint32_t last = 0; int shown = -1, low = 0;
+    g_pairs.t0 = t0;
+    uint32_t suspects = 0;   // to the front of the list
+    for (uint32_t i = 0; g_nskip && i < g_pairs.jobs; i++) if (strikes(program_id(&g_pairs.rec[g_pairs.job[i]])) == 1) {
+        uint32_t j = g_pairs.job[i]; g_pairs.job[i] = g_pairs.job[suspects]; g_pairs.job[suspects++] = j;
+    }
+    for (uint32_t at = 0, end; at < g_pairs.jobs && !low; at = end) {
+        end = at < suspects ? suspects : at + BATCH < g_pairs.jobs ? at + BATCH : g_pairs.jobs;
+        atomic_store(&g_pairs.next, at);
+        launch(end, at < suspects ? 1 : workers());
+        while (atomic_load(&g_pairs.left)) {
+            Sleep(20);
+            uint32_t done = atomic_load(&g_pairs.done); uint64_t now = now_ns();
+            if (done != last) { last = done; moved = now; }
+            int pct = (int)(done * 200ull / g_pairs.jobs);
+            if (pct != shown) { shown = pct; printf("progress %.3f Preparing graphics for this PC (%u of %u)\n", done / (double)g_pairs.jobs, done, g_pairs.jobs); fflush(stdout); }
+            if (now - moved > stall_ns) {   // threads inside the driver cannot be stopped: keep what is done and leave
+                int n = 0;
+                for (int i = 0; i < PAIRS_MAX_WORKERS; i++) { uint64_t id = atomic_load(&g_pairs.mark[i]); if (id) { skip_add(id); skip_add(id); atomic_store(&g_pairs.mark[i], 0); n++; } }
+                skip_write(); vkpc_save_now();
+                printf("pipeline parts: the graphics driver stopped answering on %d programs; they will be skipped\n", n); fflush(stdout);
+                TerminateProcess(GetCurrentProcess(), 3);
+            }
+            if (now - saved > 20000000000ull) { saved = now; vkpc_save_now(); }
+            if (!low && GlobalMemoryStatusEx(&ms) && (ms.ullAvailPhys >> 20) < floor_mb) { low = 1; atomic_store(&g_pairs.next, g_pairs.jobs); }
+        }
+        join();
+        vkp_parts_reset(); vksh_reset(); nxs_reset();
+        if (at < suspects && !low) { for (int i = 0; i < g_nskip; i++) if (g_skip[i].n == 1) g_skip[i].n = 0; skip_write(); }
+    }
+    if (marks) memset((void *)marks->slot, 0, sizeof marks->slot);
+    uint32_t done = atomic_load(&g_pairs.done), skip = atomic_load(&g_pairs.missing);
+    printf("pipeline parts: %u of %u programs prepared in %.1f s, %u skipped%s\n", done - skip, g_pairs.jobs, (now_ns() - t0) / 1e9, skip, low ? "; stopped because memory ran low" : ""); fflush(stdout);
+    return low ? 2 : done > skip ? 0 : 1;
+}
+#else
+int vkpairs_prepare(void) { return 1; }
+#endif
 void vkpairs_stop(void) {
     atomic_store(&g_pairs.stop, 1);
-    for (int i = 0; i < g_pairs.nth; i++) if (g_pairs.th[i]) { WaitForSingleObject(g_pairs.th[i], INFINITE); CloseHandle(g_pairs.th[i]); }
-    free(g_pairs.file); free(g_pairs.job);
+    join();
+    free(g_pairs.file); free(g_pairs.job); free(g_skip); g_skip = NULL; g_nskip = 0;
     memset(&g_pairs, 0, sizeof g_pairs);
 }
