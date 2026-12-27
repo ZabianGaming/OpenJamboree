@@ -62,7 +62,9 @@ VkPipelineLayout vkp_layout_cs(const vks_shader *cs);
 VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout); // VK_NULL_HANDLE when it cannot be made (logged once per key)
 // Cache lookup distinguishes a miss from a known failure (a hit with a null pipeline).
 int vkp_graphics_cached(const vkp_gkey *k, VkPipeline *pipeline, VkPipelineLayout *layout);
-int vkp_graphics_can_defer(void);
+// For a draw: 1 when the pipeline is known (null when it cannot be made). 0 when something must be compiled first: workers are on it. Never compiles a shader here
+int vkp_graphics_draw(const vkp_gkey *k, VkPipeline *pipeline, VkPipelineLayout *layout);
+int vkp_graphics_wait(const vkp_gkey *k, VkPipeline *pipeline, VkPipelineLayout *layout, uint32_t ms);   // after a 0: waits at most ms. 1 as above
 // Pipelines linked from parts (on when setup left a program list, NXRT_VK_GPL=0 or 1 decides otherwise): whether they are on, and building a program's shader parts ahead of its first draw (vk_pairs.c)
 int vkp_parts_on(void);
 void vkp_prepare_parts(const vks_shader *vs, const vks_shader *gs, const vks_shader *fs);

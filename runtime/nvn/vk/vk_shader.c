@@ -1380,124 +1380,6 @@ static void let_go(vks_shader *s, int holder) {
 void vksh_drop(const vks_shader *s) { let_go((vks_shader *)s, 1); }
 void vksh_rest(const vks_shader *s) { if (s) let_go((vks_shader *)s, 0); }
 
-enum { PREPARE_PENDING = 512, PREPARE_REQUESTS = 8192, PREPARE_SHADERS = 1536 };
-static struct {
-    HANDLE thread;
-    _Atomic int running;
-    SRWLOCK lock;
-    CONDITION_VARIABLE ready;
-    uint8_t keys[PREPARE_PENDING][8];
-    vk_hmap pending;
-    unsigned head, length, admitted;
-    _Atomic unsigned made, adopted, stale, dropped;
-} g_prepare = {.lock = SRWLOCK_INIT, .ready = CONDITION_VARIABLE_INIT, .pending = {8}};
-
-void vksh_prepare_key(const uint8_t *key) {
-    if (!atomic_load(&g_prepare.running)) return;
-    AcquireSRWLockExclusive(&g_prepare.lock);
-    if (atomic_load(&g_prepare.running) && !vk_hm_get(&g_prepare.pending, key)) {
-        if (g_prepare.length < PREPARE_PENDING && g_prepare.admitted < PREPARE_REQUESTS &&
-            atomic_load(&g_prepare.made) < PREPARE_SHADERS) {
-            unsigned tail = (g_prepare.head + g_prepare.length) % PREPARE_PENDING;
-            memcpy(g_prepare.keys[tail], key, 8);
-            vk_hm_put(&g_prepare.pending, key, (void *)1);
-            g_prepare.length++;
-            g_prepare.admitted++;
-            WakeConditionVariable(&g_prepare.ready);
-        } else {
-            atomic_fetch_add(&g_prepare.dropped, 1);
-        }
-    }
-    ReleaseSRWLockExclusive(&g_prepare.lock);
-}
-
-static void prepare_shader(const uint8_t raw[8]) {
-    if (atomic_load(&g_prepare.made) >= PREPARE_SHADERS) return;
-    static const char hex[] = "0123456789abcdef";
-    char key[17] = {0};
-    for (unsigned i = 0; i < 8; i++) {
-        key[i * 2] = hex[raw[i] >> 4];
-        key[i * 2 + 1] = hex[raw[i] & 15];
-    }
-    nxs_shader n;
-    if (!nxs_copy_prefetched(key, &n)) return;
-    // Use the same lock as replay and pipeline prewarm for shader edits and the c1 bank.
-    // If replay is already building a shader, it can keep the lock.
-    if (TryAcquireSRWLockExclusive(&g_shl)) {
-        if (!vk_hm_get(&g_sh, key)) {
-            const char *why;
-            vks_shader *s = vksh_make(key, n.spv, n.spv_size, n.json, n.json_size, &why);
-            if (s) {
-                s->prepared_generation = n.generation;
-                vk_hm_put(&g_sh, key, s);
-                atomic_fetch_add(&g_prepare.made, 1);
-            }
-        }
-        ReleaseSRWLockExclusive(&g_shl);
-    }
-    free((void *)n.spv);
-    free((void *)n.json);
-}
-
-static unsigned __stdcall shader_prepare_main(void *arg) {
-    (void)arg;
-    SetThreadDescription(GetCurrentThread(), L"vk shader preparation");
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-    AcquireSRWLockExclusive(&g_prepare.lock);
-    while (atomic_load(&g_prepare.running)) {
-        if (!g_prepare.length) {
-            SleepConditionVariableSRW(&g_prepare.ready, &g_prepare.lock, INFINITE, 0);
-            continue;
-        }
-        uint8_t key[8];
-        memcpy(key, g_prepare.keys[g_prepare.head], sizeof key);
-        g_prepare.head = (g_prepare.head + 1) % PREPARE_PENDING;
-        g_prepare.length--;
-        ReleaseSRWLockExclusive(&g_prepare.lock);
-        prepare_shader(key);
-        AcquireSRWLockExclusive(&g_prepare.lock);
-        vk_hm_del(&g_prepare.pending, key);
-    }
-    ReleaseSRWLockExclusive(&g_prepare.lock);
-    return 0;
-}
-
-void vksh_prepare_start(void) {
-    if (g_prepare.thread || !nxs_rt_enabled()) return;
-    atomic_store(&g_prepare.running, 1);
-    g_prepare.thread = (HANDLE)_beginthreadex(NULL, 0, shader_prepare_main, NULL, 0, NULL);
-    if (g_prepare.thread)
-        VKLOG("shader preparation from registered keys enabled (NXRT_VK_SHADER_PREPARE)");
-    else
-        atomic_store(&g_prepare.running, 0);
-}
-
-void vksh_prepare_stop(void) {
-    if (!g_prepare.thread) return;
-    AcquireSRWLockExclusive(&g_prepare.lock);
-    atomic_store(&g_prepare.running, 0);
-    WakeConditionVariable(&g_prepare.ready);
-    ReleaseSRWLockExclusive(&g_prepare.lock);
-    WaitForSingleObject(g_prepare.thread, INFINITE);
-    CloseHandle(g_prepare.thread);
-    g_prepare.thread = NULL;
-    vk_hm_free(&g_prepare.pending);
-    g_prepare.head = g_prepare.length = g_prepare.admitted = 0;
-}
-
-void vksh_prepare_report(void) {
-    if (!atomic_load(&g_prepare.running)) return;
-    static unsigned last_made, last_adopted, last_stale, last_dropped;
-    unsigned made = atomic_load(&g_prepare.made), adopted = atomic_load(&g_prepare.adopted);
-    unsigned stale = atomic_load(&g_prepare.stale), dropped = atomic_load(&g_prepare.dropped);
-    if (made == last_made && adopted == last_adopted && stale == last_stale && dropped == last_dropped) return;
-    VKLOG("shader preparation: %u made, %u used, %u stale, %u requests dropped", made, adopted, stale, dropped);
-    last_made = made;
-    last_adopted = adopted;
-    last_stale = stale;
-    last_dropped = dropped;
-}
-
 static void note_loaded(vks_shader *s) {
     g_loaded++;
     static const char *const names[] = {
@@ -1527,19 +1409,6 @@ static void note_loaded(vks_shader *s) {
 static vks_shader *get_l(const nxs_shader *n) {   // g_shl held
     vks_shader *s = vk_hm_get(&g_sh, n->key);
     if (s == &g_failed_mark) return NULL;
-    if (s && s->prepared_generation) {
-        // nxs_resolve/peek already checked CHAIN. A replacement reads as a different generation.
-        if (s->prepared_generation == n->generation) {
-            s->prepared_generation = 0;
-            atomic_fetch_add(&g_prepare.adopted, 1);
-            note_loaded(s);
-        } else {
-            vk_hm_del(&g_sh, n->key);
-            vksh_free(s);
-            s = NULL;
-            atomic_fetch_add(&g_prepare.stale, 1);
-        }
-    }
     if (!s) {
         const char *why = NULL;
         uint64_t start = g_time_materialize ? now_ns() : 0;
@@ -1565,7 +1434,7 @@ const vks_shader *vksh_get(const prog_t *p, unsigned i) {
         for (int j = 0; j < 8; j++) { key[2 * j] = "0123456789abcdef"[k[j] >> 4]; key[2 * j + 1] = "0123456789abcdef"[k[j] & 15]; }
         key[16] = 0;
         const vks_shader *s = known(key);
-        if (s && s != (void *)&g_failed_mark && !s->prepared_generation) return s;
+        if (s && s != (void *)&g_failed_mark) return s;
     }
     if (nxs_resolve(p, i, &n) != 1 || !n) return NULL;
     memcpy(key, n->key, sizeof key);

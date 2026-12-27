@@ -26,6 +26,8 @@ static int g_failed_mark;
 static SRWLOCK g_pl = SRWLOCK_INIT;
 typedef struct { VkPipeline pipeline; VkPipelineLayout layout; } gfx_pipeline;   // pipeline changes once, when a linked one is replaced by its optimized build
 static __thread int t_prewarm;   // this thread is a prewarm thread: its pipelines count apart and are not listed again
+static __thread int t_worker;    // this thread builds what a draw found missing (missing_main, below)
+static __thread int t_draw, t_need;   // a draw is asking: nothing may be compiled here. t_need: something would have to be
 static void manifest_note_gfx(const vkp_gkey *k);
 static void manifest_note_cs(const vks_shader *cs);
 
@@ -216,6 +218,7 @@ VkPipelineLayout vkp_layout_cs(const vks_shader *cs) {
 static void note_time(uint64_t t0) {
     uint64_t d = now_ns() - t0;
     if (t_prewarm) { g_st.prewarm_ns += d; return; }   // made ahead of its use: no stall where it is drawn
+    if (t_worker) return;   // a draw that waits for it counts its wait
     atomic_fetch_add(&g_st.create_ns, d);
     uint64_t prior = atomic_load(&g_st.max_ns);
     while (d > prior && !atomic_compare_exchange_weak(&g_st.max_ns, &prior, d)) {}
@@ -359,7 +362,7 @@ static void gfx_describe(const vkp_gkey *k, gfx_desc *d, int colour) {
 // keeps its own layout: the replay binds its sets with it. Any part that cannot be made sends the pipeline down the whole-pipeline path.
 // A linked pipeline is not optimized across its parts, so a low-priority thread builds the whole one and puts it in its place.
 static vk_hmap g_gpl_parts = {32}, g_gpl_ilay = {sizeof(VkDescriptorSetLayout) * 5};
-static struct { _Atomic uint64_t linked, failed, parts, part_ns, ahead, ready, draw, draw_ns, waits, optimized; } g_gst;
+static struct { _Atomic uint64_t linked, failed, parts, part_ns, ahead, ready, missing, missing_ns, waits, optimized; } g_gst;
 static int g_gpl_on, g_gpl_nset;
 static __thread int t_ahead;   // this thread builds parts ahead of any draw: it does not wait for a part another thread is building
 static int g_building_mark;
@@ -394,26 +397,50 @@ static void dig(uint8_t out[32], uint32_t tag, const void *a, size_t na) {   // 
     for (size_t i = 0; i < na; i++) { h1 = (h1 ^ p[i]) * 1099511628211ull; h2 = (h2 ^ p[i]) * 0x100000001B3ull + 0x632BE59BD9B4E019ull; }
     memset(out, 0, 32); memcpy(out, &tag, 4); memcpy(out + 8, &h1, 8); memcpy(out + 16, &h2, 8); memcpy(out + 24, &na, 8);
 }
-static void note_draw_part(int part, const vkp_gkey *k, const gfx_desc *d, uint64_t ns) {   // what was not built ahead
-    g_gst.draw++; g_gst.draw_ns += ns;
+static void note_missing_part(int part, const vkp_gkey *k, const gfx_desc *d, uint64_t ns) {   // what was not built ahead
+    g_gst.missing++; g_gst.missing_ns += ns;
     static _Atomic int n; if (n++ >= 400) return;
     const vks_shader *s = part == PART_PRE ? d->vs : k->sh[1];
-    VKLOG("shader part compiled in a draw: %s %s, %.1f ms (vertex input %#x, fragment flags %u, fetch types %llx, added outputs %#x, depth mode %u, samples %u)",
+    VKLOG("shader part not prepared, compiled when it was drawn: %s %s, %.1f ms (vertex input %#x, fragment flags %u, fetch types %llx, added outputs %#x, depth mode %u, samples %u)",
           part == PART_PRE ? "vertex" : "fragment", s ? s->key : "-", ns / 1e6, s ? s->vin_mask : 0, s ? s->fs_flags : 0, s ? (unsigned long long)s->fetch_types : 0ull,
           d->vs && d->vs->base ? d->vs->varying_locs & ~d->vs->base->varying_locs : 0, k->depth_m1, k->samples);
 }
-// One part, made once for its key (a 32-byte digest of everything it depends on). A draw waits for a part another thread is building
+// NXRT_VK_MISSING_TEST=<shader key>,...  every:<n>  delay:<ms>  (tests): the shader parts of these shaders, or of one shader in n, count as not
+// prepared and are built only when a draw asks, without a cache, each taking <ms> longer
+static struct { int on, every, delay, n; char key[32][17]; } g_mt;
+static void missing_test_read(void) {
+    const char *e = getenv("NXRT_VK_MISSING_TEST");
+    for (; e && *e; e += strcspn(e, ","), e += *e == ',') {
+        if (!strncmp(e, "every:", 6)) g_mt.every = atoi(e + 6);
+        else if (!strncmp(e, "delay:", 6)) g_mt.delay = atoi(e + 6);
+        else if (strcspn(e, ",") == 16 && g_mt.n < 32) { memcpy(g_mt.key[g_mt.n], e, 16); g_mt.key[g_mt.n++][16] = 0; }
+    }
+    g_mt.on = g_mt.every > 0 || g_mt.n;
+    if (g_mt.on) VKLOG("missing pipeline test: %d shaders named, one in %d of the rest, %d ms added to each build", g_mt.n, g_mt.every, g_mt.delay);
+}
+static int missing_test(int part, const vks_shader *const *sh, uint32_t n) {
+    if (!g_mt.on || (part != PART_PRE && part != PART_FRAGMENT) || !n) return 0;
+    for (int i = 0; i < g_mt.n; i++) if (!strcmp(g_mt.key[i], sh[0]->key)) return 1;
+    return g_mt.every > 0 && vk_hm_hash(sh[0]->key, 16) % (unsigned)g_mt.every == 0;
+}
+enum { READ_WAIT_MS = 4 };   // a draw's wait for a part another thread has begun: enough to read a prepared one, not to compile
+// One part, made once for its key (a 32-byte digest of everything it depends on). A draw takes what is made or can be read from a cache, else says so
+// in t_need; other threads compile it, and wait for one another
 static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCreateInfo *ci, const vks_shader *const *sh, const vkp_gkey *k, const gfx_desc *d) {
     static const VkGraphicsPipelineLibraryFlagsEXT what[] = {0,
         VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT,
         VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT};
     AcquireSRWLockShared(&g_pl); void *hit = vk_hm_get(&g_gpl_parts, key); ReleaseSRWLockShared(&g_pl);
+    int shader = part == PART_PRE || part == PART_FRAGMENT, removed = !hit && missing_test(part, sh, ci->stageCount);
+    if (removed && (t_ahead || t_draw)) { t_need = 1; return VK_NULL_HANDLE; }
     if (!hit || hit == PIPE_BUILDING) {
         AcquireSRWLockExclusive(&g_pl);
         hit = vk_hm_get(&g_gpl_parts, key);
         if (hit == PIPE_BUILDING && t_ahead) { ReleaseSRWLockExclusive(&g_pl); return VK_NULL_HANDLE; }
         if (hit == PIPE_BUILDING) g_gst.waits++;
-        while (hit == PIPE_BUILDING) { SleepConditionVariableSRW(&g_part_done, &g_pl, INFINITE, 0); hit = vk_hm_get(&g_gpl_parts, key); }
+        uint64_t until = t_draw ? now_ns() + READ_WAIT_MS * 1000000ull : 0;
+        while (hit == PIPE_BUILDING && (!t_draw || now_ns() < until)) { SleepConditionVariableSRW(&g_part_done, &g_pl, t_draw ? 1 : INFINITE, 0); hit = vk_hm_get(&g_gpl_parts, key); }
+        if (hit == PIPE_BUILDING) { ReleaseSRWLockExclusive(&g_pl); t_need = 1; return VK_NULL_HANDLE; }
         if (!hit) vk_hm_put(&g_gpl_parts, key, PIPE_BUILDING);
         ReleaseSRWLockExclusive(&g_pl);
     }
@@ -425,13 +452,21 @@ static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCr
     VkPipeline p = VK_NULL_HANDLE;
     // First from the parts setup prepared, without compiling: that cache is only read. What it lacks goes to the cache play writes
     VkResult r = code_hold((VkPipelineShaderStageCreateInfo *)ci->pStages, sh, ci->stageCount) ? VK_PIPELINE_COMPILE_REQUIRED : VK_ERROR_INITIALIZATION_FAILED;
-    if (g_vk.prepared && r == VK_PIPELINE_COMPILE_REQUIRED) {
+    if (!removed && r == VK_PIPELINE_COMPILE_REQUIRED) {
         ci->flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
-        r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.prepared, 1, ci, NULL, &p);
+        if (g_vk.prepared) r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.prepared, 1, ci, NULL, &p);
+        if (r == VK_PIPELINE_COMPILE_REQUIRED && t_draw && shader && g_vk.f13.pipelineCreationCacheControl) r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, ci, NULL, &p);
         ci->flags &= ~VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
     }
     int ready = r == VK_SUCCESS; if (ready) g_gst.ready++;
-    if (r == VK_PIPELINE_COMPILE_REQUIRED) r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, ci, NULL, &p);
+    if (r == VK_PIPELINE_COMPILE_REQUIRED && t_draw && shader) {   // to be compiled: not by this thread
+        code_drop(sh, ci->stageCount);
+        AcquireSRWLockExclusive(&g_pl); vk_hm_del(&g_gpl_parts, key); ReleaseSRWLockExclusive(&g_pl);
+        WakeAllConditionVariable(&g_part_done);
+        t_need = 1; return VK_NULL_HANDLE;
+    }
+    if (removed && g_mt.delay) Sleep((DWORD)g_mt.delay);
+    if (r == VK_PIPELINE_COMPILE_REQUIRED) r = vkCreateGraphicsPipelines(g_vk.dev, removed ? VK_NULL_HANDLE : g_vk.pcache, 1, ci, NULL, &p);
     code_drop(sh, ci->stageCount);
     uint64_t ns = now_ns() - t0;
     if (r != VK_SUCCESS) { static _Atomic int n; if (n++ < 8) VKRED("pipeline part %d could not be made (%d): whole pipelines for it", part, r); p = VK_NULL_HANDLE; }
@@ -440,7 +475,7 @@ static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCr
     ReleaseSRWLockExclusive(&g_pl);
     WakeAllConditionVariable(&g_part_done);
     g_gst.parts++; g_gst.part_ns += ns;
-    if (t_prewarm) g_gst.ahead++; else if (!ready && (part == PART_PRE || part == PART_FRAGMENT)) note_draw_part(part, k, d, ns);
+    if (t_prewarm) g_gst.ahead++; else if (!ready && shader) note_missing_part(part, k, d, ns);
     if (p && !ready) vkpc_note_created(1);
     return p;
 }
@@ -575,9 +610,9 @@ static void optimize_stop(void) {
 void vkp_gpl_report(void) {
     if (!g_gst.parts) return;
     VKLOG("pipelines linked from parts so far: %llu (%llu made whole instead, %llu replaced by their optimized build); %llu parts made, %.0f ms, %llu of them ahead, %llu prepared by setup; "
-          "shader parts compiled in draws: %llu, %.0f ms; draws that waited for a part: %llu",
+          "shader parts not prepared: %llu, %.0f ms to compile; waits for a part in the making: %llu",
           (unsigned long long)g_gst.linked, (unsigned long long)g_gst.failed, (unsigned long long)g_gst.optimized, (unsigned long long)g_gst.parts,
-          g_gst.part_ns / 1e6, (unsigned long long)g_gst.ahead, (unsigned long long)g_gst.ready, (unsigned long long)g_gst.draw, g_gst.draw_ns / 1e6, (unsigned long long)g_gst.waits);
+          g_gst.part_ns / 1e6, (unsigned long long)g_gst.ahead, (unsigned long long)g_gst.ready, (unsigned long long)g_gst.missing, g_gst.missing_ns / 1e6, (unsigned long long)g_gst.waits);
 }
 static __thread struct { vkp_gkey k; VkPipeline p; VkPipelineLayout l; int ok; } t_last;   // M6 phase B: consecutive draws often share their pipeline
 static int pipe_stats_wanted(const vkp_gkey *k); static void pipe_stats_report(VkPipeline p, const vkp_gkey *k);   // NXRT_VK_PIPE_STATS, below
@@ -604,7 +639,6 @@ int vkp_graphics_cached(const vkp_gkey *k, VkPipeline *pipeline, VkPipelineLayou
     t_last.ok = 1;
     return 1;
 }
-int vkp_graphics_can_defer(void) { return !g_gpl_on && !g_pipe_stats_count; }
 VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
     VkPipeline cached;
     if (vkp_graphics_cached(k, &cached, layout)) return cached;
@@ -629,11 +663,18 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
             t_last.ok = 0;
             return q;
         }
+        if (t_need) { note_time(t0); return VK_NULL_HANDLE; }
         g_gst.failed++;
     }
     d.ci.layout = *layout = vkp_layout(k->sh);
-    VkResult r = code_hold(d.st, d.sh, d.ns) && *layout ? vkCreateGraphicsPipelines(g_vk.dev, cap ? VK_NULL_HANDLE : g_vk.pcache, 1, &d.ci, NULL, &p) : VK_ERROR_INITIALIZATION_FAILED;
+    int cached_only = t_draw && !cap;   // a draw takes it only from the cache
+    VkResult r = !code_hold(d.st, d.sh, d.ns) || !*layout ? VK_ERROR_INITIALIZATION_FAILED : cached_only && !g_vk.f13.pipelineCreationCacheControl ? VK_PIPELINE_COMPILE_REQUIRED : VK_SUCCESS;
+    if (r == VK_SUCCESS) {
+        if (cached_only) d.ci.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
+        r = vkCreateGraphicsPipelines(g_vk.dev, cap ? VK_NULL_HANDLE : g_vk.pcache, 1, &d.ci, NULL, &p);
+    }
     code_drop(d.sh, d.ns);
+    if (r == VK_PIPELINE_COMPILE_REQUIRED) { note_time(t0); t_need = 1; return VK_NULL_HANDLE; }
     if (cap && r == VK_SUCCESS) pipe_stats_report(p, k);
     note_time(t0);
     if (r != VK_SUCCESS) {
@@ -645,6 +686,82 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
     VkPipeline q = put_graphics(k, p, layout);
     if (q == p) { if (t_prewarm) g_st.prewarmed++; else { g_st.graphics++; manifest_note_gfx(k); } vkpc_note_created(1); }
     return q;
+}
+
+// ---------- A draw whose pipeline is not ready (docs/MKW_RECOMP_STUDY.md section 2.5) ----------
+// After mkw-recomp's vk_pipe_keys.c pipe_graphics: the drawing thread never compiles. What it lacks goes to workers at normal priority, the two shader
+// parts side by side, and the one that finishes last makes the pipeline. The replay decides whether the draw is skipped or waits (vk_replay.c)
+enum { MISSING_WORKERS = 6, GIVE_UP_MS = 5000 };
+typedef struct missing_job { vkp_gkey k; _Atomic int left; int gave_up; } missing_job;   // in g_missing until its pipeline is in g_gfx
+typedef struct missing_step { missing_job *job; int part; struct missing_step *next; } missing_step;   // part 0: the whole pipeline
+static vk_hmap g_missing = {sizeof(vkp_gkey)};   // with the queue: under g_pl
+static struct { missing_step *first, **last; CONDITION_VARIABLE wake; HANDLE th[MISSING_WORKERS]; int nth, idle, queued, stop; } g_mq = {.last = &g_mq.first, .wake = CONDITION_VARIABLE_INIT};
+static unsigned __stdcall missing_main(void *a) {
+    (void)a;
+    SetThreadDescription(GetCurrentThread(), L"vk missing pipelines");
+    t_worker = 1;
+    AcquireSRWLockExclusive(&g_pl);
+    for (;;) {
+        g_mq.idle++;
+        while (!g_mq.stop && !g_mq.first) SleepConditionVariableSRW(&g_mq.wake, &g_pl, INFINITE, 0);
+        g_mq.idle--;
+        if (g_mq.stop) break;
+        missing_step *s = g_mq.first; if (!(g_mq.first = s->next)) g_mq.last = &g_mq.first;
+        g_mq.queued--;
+        ReleaseSRWLockExclusive(&g_pl);
+        missing_job *j = s->job; VkPipelineLayout l, pre, frag;
+        if (s->part && gpl_layouts(&j->k, NULL, &pre, &frag)) {
+            gfx_desc d; gfx_describe(&j->k, &d, 1);
+            if (s->part == PART_PRE) gpl_pre(&j->k, &d, pre); else gpl_fragment(&j->k, &d, frag);
+        }
+        free(s);
+        int last = atomic_fetch_sub(&j->left, 1) == 1;
+        if (last) vkp_graphics(&j->k, &l);
+        AcquireSRWLockExclusive(&g_pl);
+        if (last) { vk_hm_del(&g_missing, &j->k); free(j); WakeAllConditionVariable(&g_part_done); }
+    }
+    ReleaseSRWLockExclusive(&g_pl);
+    return 0;
+}
+static void missing_add(const vkp_gkey *k) {
+    missing_job *j = calloc(1, sizeof *j); int n = g_gpl_on ? 2 : 1; missing_step *s[2] = {calloc(1, sizeof **s), n > 1 ? calloc(1, sizeof **s) : NULL};
+    if (!j || !s[0] || (n > 1 && !s[1])) { free(j); free(s[0]); free(s[1]); return; }   // asked for again at its next draw
+    j->k = *k; atomic_store(&j->left, n);
+    AcquireSRWLockExclusive(&g_pl);
+    vk_hm_put(&g_missing, k, j);
+    for (int i = 0; i < n; i++) { s[i]->job = j; s[i]->part = !g_gpl_on ? 0 : i ? PART_FRAGMENT : PART_PRE; *g_mq.last = s[i]; g_mq.last = &s[i]->next; g_mq.queued++; }
+    for (int i = g_mq.idle; i < g_mq.queued && g_mq.nth < MISSING_WORKERS; i++) if ((g_mq.th[g_mq.nth] = (HANDLE)_beginthreadex(NULL, 0, missing_main, NULL, 0, NULL))) g_mq.nth++;
+    ReleaseSRWLockExclusive(&g_pl);
+    WakeAllConditionVariable(&g_mq.wake);
+}
+static void missing_stop(void) {
+    AcquireSRWLockExclusive(&g_pl); g_mq.stop = 1; ReleaseSRWLockExclusive(&g_pl);
+    WakeAllConditionVariable(&g_mq.wake);
+    for (int i = 0; i < g_mq.nth; i++) { WaitForSingleObject(g_mq.th[i], INFINITE); CloseHandle(g_mq.th[i]); }
+    for (missing_step *s = g_mq.first, *n; s; s = n) { n = s->next; free(s); }
+    for (uint32_t i = 0; i < g_missing.cap; i++) free(g_missing.vals[i]);
+    vk_hm_free(&g_missing); g_mq.first = NULL; g_mq.last = &g_mq.first; g_mq.nth = g_mq.idle = g_mq.queued = g_mq.stop = 0;
+}
+int vkp_graphics_draw(const vkp_gkey *k, VkPipeline *p, VkPipelineLayout *layout) {
+    if (vkp_graphics_cached(k, p, layout)) return 1;
+    AcquireSRWLockShared(&g_pl); int building = vk_hm_get(&g_missing, k) != NULL; ReleaseSRWLockShared(&g_pl);
+    if (building) return 0;
+    t_draw = 1; t_need = 0;
+    *p = vkp_graphics(k, layout);
+    t_draw = 0;
+    if (!t_need) return 1;
+    missing_add(k);
+    return 0;
+}
+int vkp_graphics_wait(const vkp_gkey *k, VkPipeline *p, VkPipelineLayout *layout, uint32_t ms) {
+    uint64_t t0 = now_ns(), until = t0 + ms * 1000000ull, now; int gave_up = 0; missing_job *j;
+    AcquireSRWLockExclusive(&g_pl);
+    while ((j = vk_hm_get(&g_missing, k)) && !j->gave_up && (now = now_ns()) < until) SleepConditionVariableSRW(&g_part_done, &g_pl, (DWORD)((until - now) / 1000000 + 1), 0);
+    if (j && !j->gave_up && ms >= GIVE_UP_MS) gave_up = j->gave_up = 1;   // one full wait for a pipeline, not one a frame
+    ReleaseSRWLockExclusive(&g_pl);
+    note_time(t0);
+    if (gave_up) VKRED("a draw gave up on its pipeline after %u ms (vertex %s, fragment %s): it is skipped until the driver has built it", ms, k->sh[0] ? k->sh[0]->key : "-", k->sh[1] ? k->sh[1]->key : "-");
+    return !j && vkp_graphics_cached(k, p, layout);
 }
 
 // NXRT_VK_PIPE_STATS=KEY[,KEY...] (test, the GPU freeze): graphics pipelines using one of these shaders are compiled outside the pipeline cache with the driver's
@@ -967,6 +1084,7 @@ static void prewarm_stop(void) {
 }
 
 int vkpl_init(void) {
+    missing_test_read();
     const char *keys = getenv("NXRT_VK_PIPE_STATS");
     g_pipe_stats_count = 0;
     while (keys && *keys && g_pipe_stats_count < 8) {
@@ -1024,6 +1142,7 @@ void vkp_parts_reset(void) {
 }
 void vkpl_shutdown(void) {
     vkpairs_stop();
+    missing_stop();
     prewarm_stop();
     optimize_stop();
     t_last.ok = 0;

@@ -21,8 +21,7 @@ Last updated 2026-12-27. Keep this table current with every change (see `AGENTS.
 | Vulkan first-visit scenery | The optional Wiggler and Goomba Lagoon profiles restored early turn-one terrain and water. The shared shader preparation drew the minigame picker backdrop in Raceway, Goomba Lagoon and Mega Wiggler's Tree Party. Raceway preparation also drew the coin award scenery (bug 40). |
 | Vulkan first-visit pacing | On RTX 4060 Ti, a local pipeline list cut the longest Raceway entry pause from 4.13 seconds to 1.03 seconds. The texture pack that first-Play setup now prepares removed most of the remaining texture work, bringing that pause to 0.27–0.36 seconds. First visits without a pipeline history still pause for pipeline creation. See bugs 49, 54 and 64. |
 | Vulkan performance comparison | The shared trace now covers Raceway, Minigame Bay, Lumber Tumble and Party Plaza on RTX 4060 Ti. Fresh pipeline caches still produced several-second pauses on entry to Raceway and Minigame Bay. Both renderers drew the Party Plaza fountains and paving at the same on-foot prompt. See bugs 49, 51 and 64. |
-| Vulkan whole-pipeline creation | The optional draw pipeline worker shortened the longest Galleria entry gap in both launch orders on RTX 4060 Ti. The repeat gained 43 ms, and the recorder still waited 422 ms for compiler jobs across the entry window. See bugs 54 and 60. |
-| Vulkan shader preparation | Windows can optionally prepare shader modules and descriptor set layouts from registered keys before first use. See bug 54. |
+| Vulkan missing pipelines | A draw whose pipeline is not ready no longer stops the game: it is left out for a few frames while workers build it. Draws that would stay wrong wait instead (bug 64). |
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | On by default once setup has prepared the game. Setup compiles every program's shader parts, a draw joins them, and an optimized build replaces the result later (bug 64). `NXRT_VK_GPL=0` goes back to whole pipelines. |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
@@ -1754,6 +1753,11 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   Unused pipeline layouts and slow Windows memory queries are gone from the first frame, and prepared textures are read ahead.
   The longest entry gaps are 264 / 253 ms at Raceway, 169 / 173 ms at Minigame Bay and 281 / 275 ms at Galleria. The worst menu gap
   before Raceway fell from 564 ms to under 100 ms. Still to check: AMD and Intel, slower PCs, and more minigames.
+- Phase 5 (2026-12-27): the drawing thread no longer compiles graphics shaders. A draw that lacks its pipeline is left out while workers
+  build it. It waits when its target is not drawn every frame or the game may read its result, and for up to 33 ms per
+  frame when it is full-screen. With one shader in ten made missing on purpose, missing parts held a frame for at most 32 ms outside
+  the first frame of a scene. That first frame still waits: one missing shader added 80 ms at Raceway. The vertex variant that paused
+  the menus for about 47 ms in every run now leaves its object out for 3 or 4 frames instead.
 
 ### Bug 65: a stale Vulkan layer manifest from another program counted as a validation error (fixed)
 
@@ -2002,14 +2006,10 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 ## 4. Diagnostic switches added
 
-- `NXRT_VK_DEFER=1` records Vulkan commands on a worker. With `NXRT_VK_DEFER_PIPELINES=1`, the worker
-  can also create whole graphics pipelines from exact draw keys. With both options on,
-  `NXRT_VK_DEFER_PIPELINE_WORKER=1` gives those keys to a bounded compiler thread. It is opt-in.
-  Deferred pipeline creation starts disabled and uses the usual pipeline path with libraries,
-  executable statistics or per-draw GPU checkpoints.
+- `NXRT_VK_DEFER=1` records Vulkan commands on a worker.
 
-- `NXRT_VK_SHADER_PREPARE=1` enables the Windows shader object worker and file prefetch. Its log
-  reports objects made, used, discarded after a cache change, and requests dropped at the limit.
+- `NXRT_VK_MISSING=wait` makes every Vulkan draw wait for its pipeline instead of being left out while it is built.
+  `NXRT_VK_MISSING_TEST=<keys>,every:<n>,delay:<ms>` treats prepared shader parts as missing (see the developer guide).
 
 - `NXRT_VK_PIXELTRACE=present,width,height,x,y[,mark]` reads a selected pixel after each eligible Vulkan draw
   in the following frame, with a limit of 1,024 samples. Combine it with a pass dump to resolve raw
@@ -2189,6 +2189,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-27 | Vulkan missing pipelines (RTX 4060 Ti, background) | Raceway, Minigame Bay and Galleria entries, prepared and with one shader in ten made missing. Opening, island map, Bay, Galleria and Raceway captures matched. Longest prepared entry gaps 326 / 248 ms, 164 ms and 288 ms. In play, missing parts held a frame for at most 32 ms. Two validated runs logged no errors. The recorder option and whole pipelines also reached Raceway. | Phase 5 passed (bug 64) |
 | 2026-12-27 | Packaged 1.0.7-preview.26 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play prepared everything and opened the game in 376 s, 2.5 GB on disk. The next Play started at once. A Raceway replay from that output had a longest entry gap of 250 ms. | Packaged setup with place loading passed |
 | 2026-12-27 | Vulkan place loading (RTX 4060 Ti, background, diagnostics off) | Raceway, Minigame Bay and Galleria entries, two runs each from a complete setup with an empty driver cache. Longest gaps 0.26 / 0.25 s, 0.17 / 0.17 s and 0.28 / 0.28 s. No missed shaders. Captures looked right. A validated run at each place logged no errors. Two other runs booted slowly and missed the scripted intro skip; their repeats completed. | Phase 4 passed (bug 64) |
 | 2026-12-27 | Packaged 1.0.7-preview.25 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play through `OpenJamboree.exe` prepared everything and opened the game in 376 s. The next Play took 1 s. With the recorded driver changed, only the pipeline step ran, 7 s with the driver's own cache still warm. The boot and opening movie linked 56 pipelines and compiled no part. The game used 3.7 GB of memory. | Packaged setup passed |
@@ -2368,8 +2369,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
   ordinary play. Then repeat on the Legion Go and other
   release hardware, including cancellation and OpenGL recovery (bug 63).
 - Prepare pipelines for first visits without a local history (bug 64): those entries still pause for several seconds
-  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 to 4
-  passed on the test desktop. Phase 5 covers draws whose parts are missing.
+  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 to 5
+  passed on the test desktop. Phase 6 keeps pipeline cache saves out of play.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.

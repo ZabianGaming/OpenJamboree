@@ -144,8 +144,17 @@ With a program list beside the driver cache, pipelines are linked from parts. `N
 - `NXRT_VK_TEX_PREFETCH=0` turns off reading prepared textures ahead of their first use.
 - `NXRT_VK_GPL_OPTIMIZE=0` keeps linked pipelines instead of replacing them with optimized builds.
 
-The log names each shader part compiled inside a draw and why it was not ready, and the periodic report counts them. During a
-prepared place's entry there should be none, apart from variants that depend on the bound textures or vertex formats.
+The log names each shader part that was `not prepared`, and the periodic report counts them. During a prepared place's entry there
+should be none, apart from variants that depend on the bound textures or vertex formats.
+
+The drawing thread never compiles a graphics shader. A draw whose pipeline is not ready is left out until workers have built it, except:
+- it waits as long as needed when it goes into a target that is not drawn every frame, writes memory, or is counted by a query;
+- it waits for up to 33 ms per frame, shared, when it covers half its target or more.
+
+The log line `a draw's pipeline was not ready` says which case applied, and `draws whose pipeline was not ready so far` counts them.
+- `NXRT_VK_MISSING=wait` makes every such draw wait, to compare pictures and timing.
+- `NXRT_VK_MISSING_TEST` treats prepared shader parts as missing. Give shader keys, `every:<n>` for one shader in n, and
+  `delay:<ms>` to slow each build down, separated by commas: `NXRT_VK_MISSING_TEST=every:10,delay:300`.
 
 To prepare the textures of single archives, run
 `deps/python/python.exe -I tools/nxshader/nxs_texture_cache.py --romfs <romfs-folder> --cache <game>/astc_cache --archive bd~bd05.nx.bea`.
@@ -291,37 +300,6 @@ Memory sync includes work across command replay, and texture binding is part of 
 timings to locate stalls within one replay, then turn the switch off for pacing comparisons.
 The report also shows time spent reading shader-cache files and time spent creating Vulkan shader objects.
 These totals can include background work.
-
-On Windows, `NXRT_VK_SHADER_PREFETCH=1` lets the renderer read prepared shader pairs on a background thread.
-It examines up to 3,072 entries and retains up to 160 MiB of prefetched file data. When a draw first uses
-a prefetched pair, the runtime checks that its translation chain is still current. Use a fresh prepared
-cache and empty pipeline caches to compare the first visit with and without the option.
-
-On Windows, `NXRT_VK_SHADER_PREPARE=1` also lets a below-normal-priority worker make shader modules and
-their descriptor set layouts from prepared files already in RAM. It uses keys finalized during
-program registration and enables shader file prefetch. The worker can queue 512 keys at a time,
-accept 8,192 requests, and make 1,536 shaders per run. It copies at most 2 MiB of input for one job.
-The regular lookup checks the translation chain and only adopts an object made from the same file
-pair. Missing or replaced files follow the normal lookup path. Compare cumulative made and used
-counts before and after the board archive opens. Keep both replay settings on the same shader-file
-prefetch mode when comparing the added preparation work.
-
-Set `NXRT_VK_DEFER=1` and `NXRT_VK_DEFER_PIPELINES=1` to try deferred whole graphics pipelines.
-The replay copies the exact draw key and resolves its layout. The recorder gets or builds the pipeline
-at the bind's position in the command stream, before recording that draw. Failure suppresses graphics
-draws until another graphics pipeline binds or the command buffer ends. The log reports deferred key
-binds, time resolving them on the recorder, failed binds and skipped draws. The standard slow-frame pipeline total
-can include recorder work while this option is active. Keep command deferral, shader preparation and
-cache seeds the same in both runs when measuring the effect. Pipeline libraries, executable statistics
-and per-draw GPU checkpoints use the synchronous graphics pipeline path.
-
-With both recorder options active, set `NXRT_VK_DEFER_PIPELINE_WORKER=1` to try a separate pipeline
-compiler thread. It can hold up to 32 draw keys pending consumption by the recorder. Only the
-recorder binds the result. It can still compile jobs the worker has yet to claim, and it takes
-the regular recorder path when the queue is full. Use `tools/dev/measure-vk-replay.py --pipeline-work`
-to include the change in the cumulative recorder and worker counters over the same interval
-as the present gaps. The renderer reports these counters periodically, so the interval boundaries
-have that reporting granularity. Time resolving on the recorder includes waiting for the worker.
 
 `NXRT_VK_GPL=1` uses graphics pipeline libraries without a program list, on devices that support them.
 The Vulkan log reports how many pipelines were linked, how many fell back to whole pipelines, and

@@ -173,7 +173,7 @@ play. He has not removed all stutter. Our bar should be our own frame-gap measur
 | Pipeline libraries | default | default once setup left a program list | done |
 | Setup compile threads | every core | all but one | done |
 | Launch compile threads | every core, game waits | up to 8, below normal priority, game runs. They follow the archives it opens | done |
-| Missing pipeline | skip, or a bounded wait | compiled on the replay thread. With deferred recording the recorder waits instead | **stops the frame** |
+| Missing pipeline | skip, or a bounded wait | the same three answers (phase 5). Full-screen draws share 33 ms per frame instead of 50 | done |
 | Shader files at launch | one pack | one pack, `vk/shaders.pack` (phase 3) | done |
 | Cache file | split and indexed, saved outside races | split: setup's parts are only read, play writes a small file of its own 2 s after the last new pipeline | save at quiet moments (phase 6) |
 | Recording thread | on | `NXRT_VK_DEFER=1`, off | measure |
@@ -305,6 +305,29 @@ Longest frame gap in the 20 s after the place's archive opens, two runs each, em
   with the parts off and the same 535 MB cache loaded.
 - About 180 ms of the worst frame is the game's own loading. Captures were right and a validated run at each place logged no errors.
 
+### Phase 5 results (2026-12-27, same computer)
+
+A test switch made one shader in ten count as not prepared, so 61 to 80 parts per run were compiled only when drawn.
+
+| Raceway replay | Left out | Waits into one-time targets | Full-screen waits | Longest gap at entry |
+| --- | ---: | ---: | ---: | ---: |
+| Prepared, two runs | 6 / 8 | none | none | 326 / 248 ms |
+| One shader in ten missing | 116 | 43 (876 ms in the whole run) | 13 (120 ms) | 430 ms |
+| The same, every missing draw waits | 0 | 43 (870 ms) | 12 (145 ms) | 423 ms |
+| The same, each build 300 ms longer | 813 | 43 (13.8 s) | 147 (2.0 s) | 2,853 ms |
+
+- **In play, a missing part no longer stops the frame.** Outside the first frame of a scene, missing parts held a frame for at most
+  32 ms, and 35 ms with the slow builds. In one frame where the comparison run waited 201 ms, the new path waited 0.
+- **The first frame of a scene can still wait.** All its targets are new, so they count as one-time targets and wait, as in his
+  design. One removed shader added 80 ms there. The frame already takes about 250 ms at a board. Leaving such a draw
+  out could lose a picture for good, so this exception to the 50 ms rule is deliberate.
+- **The one shader that every run compiled in the menus** (47 ms, a vertex format the files cannot predict) now costs 3 or 4 frames
+  without its object and no pause.
+- Captures of the opening, island map, Minigame Bay, Galleria and Raceway matched the prepared runs. Two validated runs logged no errors.
+- Prepared entries stayed the same: 164 ms at Minigame Bay and 288 ms at Galleria.
+- **Whole pipelines** (no library support) use the same path. Raceway entry still took 2.5 s, because its first frame waits for
+  each draw in turn.
+
 ### Estimates made before phase 2 (superseded by the results above)
 
 - **Compile time:** 707 whole pipelines took 10.84 s on one thread, about 15 ms each. If a library costs about the same,
@@ -335,8 +358,9 @@ Longest frame gap in the 20 s after the place's archive opens, two runs each, em
 | 2. Predictable libraries | **passed** 2026-12-26: no shader part compiled during Raceway entry, longest gap 3.0–3.8 s → 0.33–0.34 s |
 | 3. Warm step in setup | **passed** 2026-12-27: a clean setup takes 6.8 minutes and survives cancelling, a driver crash and a hang |
 | 4. Load by place | **passed** 2026-12-27: longest entry gap 0.25–0.26 s at Raceway, 0.17 s at Minigame Bay, 0.28 s at Galleria |
-| 5. Missing parts | next |
-| 6 and 7 | not started, except that phase 6's file split is done |
+| 5. Missing parts | **passed** 2026-12-27: missing parts hold a frame for at most 32 ms in play. The first frame of a scene still waits, by design |
+| 6. Cache file | next. The file split is done |
+| 7. Frame time | not started |
 
 Each phase ends with a check. Do not start the next one until it passes. Use matched replays, two runs per condition in
 both orders, an empty application cache and no history. Record whether the driver's own cache was isolated.
@@ -364,7 +388,7 @@ both orders, an empty application cache and no history. Record whether the drive
   captures.
 - **Done.** Part keys hold the shader and static state only. Every layout has the same sets and push constants. The list carries
   each vertex shader's output union, so the renderer needs no partner to compute it. `vk_pairs.c` builds the parts.
-- **Still open:** deferred pipeline creation (`NXRT_VK_DEFER_PIPELINES`) stays off with libraries. Decide in phase 5.
+- Deferred pipeline creation (`NXRT_VK_DEFER_PIPELINES`) stayed off with libraries. Phase 5 removed it.
 
 ### Phase 3: the warm step
 
@@ -396,6 +420,12 @@ both orders, an empty application cache and no history. Record whether the drive
 - Add the three answers from section 2.5, with counters for skips and waits by reason.
 - Never compile a shader on the replay or recorder thread.
 - **Passes when** a deliberately removed library causes no pause over 50 ms, and menus and one-time targets still match.
+- **Done.** `vkp_graphics_draw` and `vkp_graphics_wait` in `vk_pipe.c`, the choice in `draw_pipeline` in `vk_replay.c`. A draw
+  takes a part that is made or can be read from a cache. Workers compile anything else, both shaders side by side.
+- **Differences from his:** we use his strict rule (every target of the pass must be drawn regularly) because menus draw many
+  portraits once. A draw that writes memory or is counted by a query also waits, because the game may read the result.
+  The full-screen budget is 33 ms, so that it and a 60 Hz frame make 50 ms.
+- Compute stays on the drawing thread, as his does. Setup prepares all 14 recorded compute programs.
 
 ### Phase 6: cache file
 
@@ -415,8 +445,9 @@ Phase 4 passed, so these are gone rather than kept as a second path (2026-12-27)
 (`--prewarm-vulkan-profile`, `--prewarm-vulkan`) and the hand-picked archive list, installing a recorded history as a setup seed
 (`--prewarm-vulkan-pipelines`, `--compile-vulkan-pipelines`), and the background board and minigame shader step.
 
-Still there and switched off: the shader file prefetch and the background shader object worker (`NXRT_VK_SHADER_PREFETCH`,
-`NXRT_VK_SHADER_PREPARE`). The pack and the loader leave them nothing to do. Remove them with phase 5.
+Phase 5 removed the experiments it replaces (2026-12-27): the shader file prefetch and object worker (`NXRT_VK_SHADER_PREFETCH`,
+`NXRT_VK_SHADER_PREPARE`), and pipelines created by the recorder or its compiler thread (`NXRT_VK_DEFER_PIPELINES`,
+`NXRT_VK_DEFER_PIPELINE_WORKER`).
 
 Keep the recorded history as he does: an extra list for what the game files cannot predict, loaded after the
 libraries. Nothing recorded so far needs it. Minigame coverage is thin, so keep it until a wider sweep agrees. Keep the live

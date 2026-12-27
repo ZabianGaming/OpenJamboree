@@ -55,14 +55,7 @@ static int g_no_tex, g_raw_on; static void td_note(vkt_image *im) { if (!g_td_on
 const char *nxrt_log_path(void);
 static int g_origin_ll = 1, g_queue_origin_ll = 1, g_depth_zero = 0;
 static VkPipeline g_last_pipe;   // the graphics pipeline bound last in this submission
-static int g_defer_graphics, g_last_key_valid;
-static vkp_gkey g_last_key;
-static VkPipelineLayout g_last_key_layout;
-int vkd_on(void);
-int vkd_bind_graphics_key(VkCommandBuffer cb, const vkp_gkey *key, VkPipelineLayout layout);
-void vkd_graphics_report(void);
-void vkd_pipeline_worker_start(void);
-void vkd_graphics_shutdown(void);
+static uint64_t g_dl_frame;      // the frame of the last present
 
 // ---------- Resources that live with a submission: arena chunks, descriptor pools, buffer views (returned at completion) ----------
 typedef struct rchunk { VkBuffer buf; vk_alloc mem; VkDeviceSize size, used; struct rchunk *next; } rchunk;
@@ -491,6 +484,29 @@ static void pass_targets(void) {
     if (!P.any) { P.w = P.h = 0; }
     P.valid = 1;
 }
+// Which frames rendered each target: a level and first layer of a texture. After mkw-recomp's vk_exec_rt.c. A target is "recent" when at least 4 frames
+// rendered it before this one, with no gap over 16 frames: then the game draws it again soon, and a draw left out now comes back. A slot another
+// target took reads as not recent, so a collision makes a draw wait rather than go missing
+enum { RECENT_FRAMES = 16, ESTABLISHED_FRAMES = 4 };
+static struct target_frames { uint64_t serial, last, prev; uint32_t level, layer, n; } g_tfr[1024];
+static struct target_frames *tfr_slot(uint64_t serial, uint32_t level, uint32_t layer) { return &g_tfr[((serial ^ (uint64_t)level << 56 ^ (uint64_t)layer << 40) * 0x9E3779B97F4A7C15ull) >> 54]; }
+static void tfr_note(uint64_t serial, uint32_t level, uint32_t layer) {
+    struct target_frames *e = tfr_slot(serial, level, layer); uint64_t now = g_dl_frame + 1;
+    if (e->serial != serial || e->level != level || e->layer != layer) *e = (struct target_frames){serial, 0, 0, level, layer, 0};
+    if (e->last != now) { if (now - e->last > RECENT_FRAMES) e->n = 0; e->prev = e->last; e->last = now; e->n++; }
+}
+static int tfr_recent(uint64_t serial, uint32_t level, uint32_t layer) {
+    const struct target_frames *e = tfr_slot(serial, level, layer); uint64_t now = g_dl_frame + 1, before = e->last == now ? e->prev : e->last;
+    return e->serial == serial && e->level == level && e->layer == layer && before && now - before <= RECENT_FRAMES && e->n - (e->last == now) >= ESTABLISHED_FRAMES;
+}
+static void targets_note(void) {
+    for (int i = 0; i < P.ncolor; i++) if (P.cv[i]) tfr_note(P.ci[i]->serial, P.clv[i], P.cl0[i]);
+    if (P.dv) tfr_note(P.di->serial, P.dlv, P.dl0);
+}
+static int targets_recent(void) {   // every one of the pass
+    for (int i = 0; i < P.ncolor; i++) if (P.cv[i] && !tfr_recent(P.ci[i]->serial, P.clv[i], P.cl0[i])) return 0;
+    return P.any && (!P.dv || tfr_recent(P.di->serial, P.dlv, P.dl0));
+}
 // Opens the pass over the current targets (loading what they hold). An attachment-less pass covers the viewport (nvn_mtl.m bare_dims)
 static int pass_begin(void) {
     if (P.open) return 1;
@@ -516,7 +532,7 @@ static int pass_begin(void) {
     sa = da;
     VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, NULL, 0, {{0, 0}, {w, h}}, 1, 0, (uint32_t)P.ncolor, ca, P.hd ? &da : NULL, P.hs ? &sa : NULL};
     vkCmdBeginRendering(cb, &ri);
-    P.open = 1; g_st.passes++;
+    P.open = 1; g_st.passes++; targets_note();
     if (g_gt_on) { g_gt_w = w; g_gt_h = h; g_gt_d0 = g_st.draws; snprintf(g_gt_fmt, sizeof g_gt_fmt, "%s", P.ncolor && P.ci[0] ? P.ci[0]->fi->name : P.di ? P.di->fi->name : "-"); }
     if (g_pd) {
         char b[600]; int o = 0;
@@ -641,7 +657,7 @@ static void clear_draw(vkt_image *im, VkFormat f, uint32_t level, uint32_t l0, u
         VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, NULL, 0, rect, 1, 0, ds ? 0u : 1u, ds ? NULL : &a, ds && (asp & VK_IMAGE_ASPECT_DEPTH_BIT) ? &a : NULL,
                               ds && (asp & VK_IMAGE_ASPECT_STENCIL_BIT) ? &a : NULL};
         vkCmdBeginRendering(cb, &ri);
-        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); g_last_pipe = VK_NULL_HANDLE; g_last_key_valid = 0; ds_forget();   // its static state leaves the draws' dynamic state undefined
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p); g_last_pipe = VK_NULL_HANDLE; ds_forget();   // its static state leaves the draws' dynamic state undefined
         VkViewport vp = {0, 0, (float)w, (float)h, ds ? depth : 0, ds ? depth : 1};
         vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &rect);
         vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, stencil & 0xff);
@@ -952,7 +968,7 @@ static uint64_t g_bver[6];
 static uint64_t g_n_set_reused;
 static struct { const vks_shader *sh; const void *rs; uint64_t ver, seq; LONG regen; uint32_t pgen, binst; VkDescriptorSet ds; } g_lset[6];
 // Descriptor set of stage st's shader, filled from the current bindings
-static int g_dl_on = -1; static uint64_t g_dl_frame;   // NXRT_VK_DRAWLOG (draw_log below): the frame of the last present
+static int g_dl_on = -1;   // NXRT_VK_DRAWLOG (draw_log below)
 static char g_dl[8][17]; static int g_ndl;
 static int dl_find(const char *key) {   // which NXRT_VK_DRAWLOG key this is (-1: none); reads the list the first time
     if (g_dl_on < 0) { g_dl_on = 0; const char *e = getenv("NXRT_VK_DRAWLOG");
@@ -1297,37 +1313,43 @@ static void pd_program(const prog_t *p, int stage) {
                stage, (unsigned long long)p->serial, i, k[0], k[1], k[2], k[3], k[4], k[5], k[6], k[7]);
     }
 }
-enum { DRAW_PIPE_FAILED, DRAW_PIPE_SAME, DRAW_PIPE_CHANGED };
-static int bind_draw_pipeline(VkCommandBuffer cb, const vkp_gkey *key, VkPipelineLayout *layout) {
-    PH0();
-    VkPipeline pipe = VK_NULL_HANDLE;
-    if (g_defer_graphics && g_last_key_valid && !memcmp(&g_last_key, key, sizeof *key)) {
-        *layout = g_last_key_layout;
-        PH1(PH_DRAW_PIPE);
-        return DRAW_PIPE_SAME;
+// A draw whose pipeline is still being built (docs/MKW_RECOMP_STUDY.md section 2.5). Most are left out: the next frame draws them. Three kinds wait:
+// one whose results the game may read (it writes buffers or images, or a query counts it) and one into a target that is not drawn every frame, which
+// would stay wrong, for as long as it takes; and one that covers half the target or more, for what is left of the frame's budget.
+// NXRT_VK_MISSING=wait: all of them wait, for comparisons
+enum { WHY_SKIP, WHY_RESULT, WHY_ONCE, WHY_FULL, WHY_N };
+enum { ONCE_WAIT_MS = 30000, FULL_BUDGET_NS = 33000000 };   // the budget and a 60 Hz frame make 50 ms
+static const char *const why_name[WHY_N] = {"ordinary", "results", "one-time target", "full-screen"};
+static struct { uint64_t n[WHY_N], skipped[WHY_N], ns[WHY_N], max_ns; } g_wait;
+static int writes_memory(const vkp_gkey *k) {
+    for (int s = 0; s < 5; s++) for (int i = 0; k->sh[s] && i < k->sh[s]->nb; i++) if (k->sh[s]->b[i].rw && (k->sh[s]->b[i].kind == VKB_SBUF || k->sh[s]->b[i].kind == VKB_IMG)) return 1;
+    return 0;
+}
+static VkPipeline draw_pipeline(const vkp_gkey *k, VkPipelineLayout *layout, uint32_t vertices, const VkRect2D *sc, uint32_t tw, uint32_t th, int *building) {
+    VkPipeline pipe = VK_NULL_HANDLE; *building = 0;
+    if (vkp_graphics_draw(k, &pipe, layout)) return pipe;
+    static uint64_t frame, left; if (frame != g_dl_frame + 1) { frame = g_dl_frame + 1; left = FULL_BUDGET_NS; }
+    static int all = -1; if (all < 0) { const char *e = getenv("NXRT_VK_MISSING"); all = e && !strcmp(e, "wait"); }
+    int why = S->vis_on || writes_memory(k) ? WHY_RESULT : !targets_recent() ? WHY_ONCE : vertices <= 6 && (uint64_t)sc->extent.width * sc->extent.height * 2 >= (uint64_t)tw * th ? WHY_FULL : WHY_SKIP;
+    uint32_t ms = all || why == WHY_RESULT || why == WHY_ONCE ? ONCE_WAIT_MS : why == WHY_FULL ? (uint32_t)(left / 1000000) : 0;
+    uint64_t t0 = now_ns(); int ready = ms && vkp_graphics_wait(k, &pipe, layout, ms); uint64_t ns = ms ? now_ns() - t0 : 0;
+    if (why == WHY_FULL) left = ns < left ? left - ns : 0;
+    g_wait.n[why]++; g_wait.ns[why] += ns; if (ns > g_wait.max_ns) g_wait.max_ns = ns;
+    if (!ready) { *building = 1; g_wait.skipped[why]++; }
+    static int logged; if ((ns >= 2000000 || !ready) && logged < 200) {
+        logged++;
+        VKLOG("frame %llu: a draw's pipeline was not ready (%s): %s after %.1f ms; vertex %s, fragment %s, %u vertices, target ser%llu %ux%u", (unsigned long long)frame, why_name[why], ready ? "drawn" : "left out", ns / 1e6,
+              k->sh[0] ? k->sh[0]->key : "-", k->sh[1] ? k->sh[1]->key : "-", vertices, P.ncolor && P.ci[0] ? (unsigned long long)P.ci[0]->serial : 0ull, tw, th);
     }
-    int known = g_defer_graphics && vkp_graphics_cached(key, &pipe, layout);
-    if (g_defer_graphics && !known) {
-        // The whole-pipeline path uses this same layout. The ring owns the exact draw key
-        // and preserves the order of the bind relative to descriptors and draw commands.
-        VkPipelineLayout expected = vkp_layout(key->sh);
-        if (expected && vkd_bind_graphics_key(cb, key, expected)) {
-            *layout = g_last_key_layout = expected;
-            g_last_key = *key;
-            g_last_key_valid = 1;
-            g_last_pipe = VK_NULL_HANDLE;
-            PH1(PH_DRAW_PIPE);
-            return DRAW_PIPE_CHANGED;
-        }
-    }
-    if (!known) pipe = vkp_graphics(key, layout);
-    PH1(PH_DRAW_PIPE);
-    if (!pipe) return DRAW_PIPE_FAILED;
-    if (!g_last_key_valid && pipe == g_last_pipe) return DRAW_PIPE_SAME;
-    { PH0(); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); PH1(PH_DRAW_BIND); }
-    g_last_pipe = pipe;
-    g_last_key_valid = 0;
-    return DRAW_PIPE_CHANGED;
+    return pipe;
+}
+static void missing_report(void) {
+    static uint64_t last; uint64_t n = 0; for (int i = 0; i < WHY_N; i++) n += g_wait.n[i];
+    if (n == last) return;
+    last = n;
+    VKLOG("draws whose pipeline was not ready so far: %llu left out (%llu of them full-screen); waits: %llu for results (%.0f ms), %llu into one-time targets (%.0f ms), %llu full-screen (%.0f ms); longest %.1f ms",
+          (unsigned long long)g_st.skip_building, (unsigned long long)g_wait.skipped[WHY_FULL], (unsigned long long)g_wait.n[WHY_RESULT], g_wait.ns[WHY_RESULT] / 1e6, (unsigned long long)g_wait.n[WHY_ONCE],
+          g_wait.ns[WHY_ONCE] / 1e6, (unsigned long long)g_wait.n[WHY_FULL], g_wait.ns[WHY_FULL] / 1e6, g_wait.max_ns / 1e6);
 }
 
 static void draw(const p_draw *dw, const p_draw_idx *di) {
@@ -1457,13 +1479,17 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     if (!g_vkp_dyn.depth_clamp) k.depth_clamp = S->depth_clamp != 0 && g_vk.f10.depthClamp;
     uint32_t used; int use_zero;
     if (!mesh) { PH0(); set_vertex_input(cb, sh[0], &k, &used, &use_zero); PH1(PH_DRAW_STATE); }
-    VkPipelineLayout layout;
-    int bound = bind_draw_pipeline(cb, &k, &layout);
-    if (bound == DRAW_PIPE_FAILED) {
-        PD("draw skipped: no usable pipeline");
-        g_st.skip_no_pipeline++; g_st.draws_skipped++; return;
+    VkPipelineLayout layout; int building;
+    VkPipeline pipe;
+    { PH0(); pipe = draw_pipeline(&k, &layout, ind ? UINT32_MAX : (uint32_t)(dw ? dw->count : di->count), &sc, tw, th, &building); PH1(PH_DRAW_PIPE); }
+    if (!pipe) {
+        PD("draw skipped: %s", building ? "its pipeline is still being built" : "no usable pipeline");
+        if (building) g_st.skip_building++; else g_st.skip_no_pipeline++;
+        g_st.draws_skipped++; return;
     }
-    if (bound == DRAW_PIPE_CHANGED) {
+    if (pipe != g_last_pipe) {
+        { PH0(); vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe); PH1(PH_DRAW_BIND); }
+        g_last_pipe = pipe;
         // a pipeline without some of the draws' dynamic states (vk_pipe.c: no blend state without colour targets, no topology, restart or vertex input in a mesh pipeline)
         // applies its static values: what g_ds holds for those no longer counts
         if (!P.ncolor) g_ds.valid &= ~(1ull << DS_BEN | 1ull << DS_BEQ | 1ull << DS_WM);
@@ -1672,7 +1698,7 @@ static void dispatch(const p_dispatch *dp) {
     if (!ds) return;
     barrier_all(cb);
     for (int i = 0; i < g_nwb; i++) g_wb[i].base = vkm_wb_base(g_wb[i].a, g_wb[i].n);   // the ranges before the shader: only the words it changes go back to guest memory
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe); g_last_pipe = VK_NULL_HANDLE; g_last_key_valid = 0;
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe); g_last_pipe = VK_NULL_HANDLE;
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &ds, 0, NULL);
     if (g_pd) {
         PD("dispatch cs=%s %ux%ux%u ind=%#llx local %ux%ux%u", cs->key, g_dispatch_dim[0], g_dispatch_dim[1], g_dispatch_dim[2], (unsigned long long)dp->ind, cs->local[0], cs->local[1], cs->local[2]);
@@ -2224,13 +2250,13 @@ static void split_now_(void) {   // what is recorded so far goes to the GPU, rec
     if (g_sub.tq) vkCmdWriteTimestamp2(vks_cb(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, g_tqp, 2 * (uint32_t)(g_sub.tq - 1) + 1);
     subres *r = malloc(sizeof *r); *r = g_sub; memset(&g_sub, 0, sizeof g_sub); vks_post_fn(subres_done, r);
     vks_split();
-    P.valid = 0; P.open = 0; P.query = -1; g_last_pipe = VK_NULL_HANDLE; g_last_key_valid = 0; g_nwb = 0; ds_forget();
+    P.valid = 0; P.open = 0; P.query = -1; g_last_pipe = VK_NULL_HANDLE; g_nwb = 0; ds_forget();
     sub_open_rest();
 }
 void vkr_sub_begin(void) {
     g_split_t = now_ns(); g_split_ms = vkc_int("split_ms", 8);
     memset(&g_sub, 0, sizeof g_sub); g_memo_sub++;   // the texture / sampler memo starts again with each submission
-    P.valid = 0; P.open = 0; P.query = -1; g_last_pipe = VK_NULL_HANDLE; g_last_key_valid = 0; g_nwb = 0; g_nrtrb = 0; ds_forget();
+    P.valid = 0; P.open = 0; P.query = -1; g_last_pipe = VK_NULL_HANDLE; g_nwb = 0; g_nrtrb = 0; ds_forget();
     if (!S) S = rs_get(0);
     g_rc_npend = 0; S->render_skip = 0;
     // the slot's reset is recorded (VUID-vkResetQueryPool-firstQuery-02741: a host reset may meet the slot's last use still running while loading floods the queue)
@@ -2406,8 +2432,6 @@ void vkr_frame(uint64_t frame) {
     }
 
     if (frame % 60 || frame == pf) return;
-    vksh_prepare_report();
-    if (g_defer_graphics) vkd_graphics_report();
     static uint64_t pgn, pgs; uint64_t gn = atomic_load(&g_gpu_ns), gs = atomic_load(&g_gpu_subs);
     if (gs > pgs) VKLOG("GPU time up to frame %llu: %.2f ms per frame (%.2f ms per submission, %.1f submissions per frame; timestamps around each submission's replay)",
                         (unsigned long long)frame, (gn - pgn) / 1e6 / (double)(frame - pf), (gn - pgn) / 1e6 / (double)(gs - pgs), (double)(gs - pgs) / (double)(frame - pf));
@@ -2424,7 +2448,7 @@ void vkr_frame(uint64_t frame) {
       void vkm_use_counts(uint64_t *, uint64_t *, uint64_t *); uint64_t uc_, uh_, us_; vkm_use_counts(&uc_, &uh_, &us_);
       VKLOG("replay calls per frame: dynamic state groups set %.1f, already set %.1f (dyn_dedupe); buffer views made %.1f; descriptor sets reused %.1f (set_reuse); write-backs into CPU_NO_ACCESS pools %.0f KB; memory uses %.0f (fast %.0f, synced %.0f)",
           (double)(g_n_ds_set - pset) / df, (double)(g_n_ds_skip - pskip) / df, (double)(g_n_bview - pv) / df, (double)(g_n_set_reused - preu) / df, (double)(na - pna) / 1024.0 / df, (double)(uc_ - puc) / df, (double)(uh_ - puh) / df, (double)(us_ - pus) / df); puc = uc_; puh = uh_; pus = us_; pv = g_n_bview; pset = g_n_ds_set; pskip = g_n_ds_skip; preu = g_n_set_reused; pna = na; }
-    vkp_gpl_report();
+    vkp_gpl_report(); missing_report();
     if (s.plain_nocmp) VKLOG("plain samples given a sampler without comparison so far: %llu (plain_nocmp)", (unsigned long long)s.plain_nocmp);
     if (ps.prewarmed) VKLOG("pipelines made ahead by the prewarm up to frame %llu: %llu (%.1f ms on its threads)", (unsigned long long)frame, (unsigned long long)ps.prewarmed, ps.prewarm_ns / 1e6);
     if (ph_on()) { static uint64_t pp[PH_N], pt0, pn0, pu; uint64_t tn = PH_T(), nn = now_ns(); double tsc = pn0 && nn > pn0 ? (double)(tn - pt0) / (double)(nn - pn0) : 0; pt0 = tn; pn0 = nn;
@@ -2442,13 +2466,6 @@ void vkr_frame(uint64_t frame) {
 int vkr_init(void) {
     g_op_timing = vkc_int("op_timing", 0);
     if (vksh_init() || vkpl_init()) return -1;
-    if (vkc_int("defer_pipelines", 0)) {
-        g_defer_graphics = vkd_on() && vkp_graphics_can_defer() && g_vk.has.checkpoints < 2;
-        if (g_defer_graphics)
-            VKLOG("deferred whole-pipeline creation enabled (NXRT_VK_DEFER_PIPELINES)");
-        else
-            VKLOG("deferred whole-pipeline creation unavailable with the current recorder or pipeline options");
-    }
     if (!g_vk.has.null_descriptor) VKRED("the device has no null descriptors (VK_EXT_robustness2): unbound textures and images are not replayed correctly");
     VkBufferUsageFlags bu = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     if (mkbuf(ZERO_SIZE, bu, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &R0.zero, &R0.zero_m, "replay zeros") || mkbuf(ZERO_SIZE, bu, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &R0.sink, &R0.sink_m, "replay write sink") ||
@@ -2487,27 +2504,11 @@ int vkr_init(void) {
         } else VKRED("pixel trace: expected present,width,height,x,y[,mark] with a point inside the target");
     }
     if ((e = getenv("NXRT_VK_TEXDUMP"))) g_td_frame = strtoull(e, NULL, 0);
-    int prepare = 0;
-#ifdef _WIN32
-    prepare = vkc_int("shader_prepare", 0);
-#endif
-    if (prepare || vkc_int("shader_prefetch", 0)) nxs_prefetch_start();
-    if (prepare) vksh_prepare_start();
     vkpairs_start();   // first: a vertex shader's outputs must be known before a pipeline uses it
     vkpl_prewarm_start();   // M6 phase B: pipelines listed before, made ahead in the background
-    if (vkc_int("defer_pipeline_worker", 0)) {
-        if (g_defer_graphics)
-            vkd_pipeline_worker_start();
-        else
-            VKLOG("draw pipeline worker unavailable without deferred whole-pipeline creation");
-    }
     return 0;
 }
 void vkr_shutdown(void) {
-    vkd_graphics_shutdown();
-    g_defer_graphics = g_last_key_valid = 0;
-    vksh_prepare_stop();
-    nxs_prefetch_stop();
     while (g_states) { rs *s = g_states; g_states = s->next; free(s); }
     S = NULL;
     for (uint32_t i = 0; i < g_progc.cap; i++) free(g_progc.vals[i]);

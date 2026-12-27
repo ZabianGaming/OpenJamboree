@@ -1,6 +1,7 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
 - First Vulkan Play now prepares the whole game before it opens, about 7 minutes on the test PC. First visits to boards and Minigame Bay pause for under 0.3 seconds in tests, down from 3 to 5 seconds, and menus open more smoothly.
+- On Vulkan, an effect or object the graphics card is not ready for now appears a few frames late instead of pausing the game.
 - Nothing is prepared in the background during Vulkan play anymore.
 - Vulkan setup no longer has separate route profiles or pipeline history options; one step prepares the whole game.
 - Vulkan setup continues where it was after a cancel, and skips a shader program that crashes or hangs the graphics driver.

@@ -17,29 +17,6 @@ import statistics
 STAMP = r'^\[\s*(\d+(?:\.\d+)?)\] '
 ROMFS = re.compile(STAMP + r'romfs: (/.*?) \(', re.MULTILINE)
 PACING = re.compile(STAMP + r'\[nvn\] frame pacing up to frame (\d+):', re.MULTILINE)
-DEFERRED_PIPELINES = re.compile(
-    STAMP + r'\[vk\] deferred graphics pipelines: (\d+) key binds, (\d+\.\d+) ms resolving on recorder, '
-    r'(\d+) failed binds, (\d+) skipped draws', re.MULTILINE)
-PIPELINE_WORKER = re.compile(
-    STAMP + r'\[vk\] draw pipeline worker: (\d+) completed, (\d+\.\d+) ms on worker, (\d+) recorder waits, '
-    r'(\d+\.\d+) ms waiting, (\d+) taken by recorder, (\d+) queue full', re.MULTILINE)
-
-
-def counter_deltas(pattern, names, log, start, end):
-    before = [0] * len(names)
-    after = None
-    for stamp, *values in pattern.findall(log):
-        at = float(stamp)
-        if at > end:
-            break
-        after = [float(n) if '.' in n else int(n) for n in values]
-        if at <= start:
-            before = after
-    if after is None:
-        return None
-    return {name: round(last - first, 1) for name, first, last in zip(names, before, after)}
-
-
 def read_guest_presents(replay, log):
     with (replay / 'frames.csv').open(encoding='utf-8-sig', newline='') as stream:
         try:
@@ -80,7 +57,7 @@ def read_host_presents(replay):
     return timestamps, 0, {'renderer': renderers.pop()}
 
 
-def measure(replay, archive, seconds, offset=0, pipeline_work=False, host_presents=False, *,
+def measure(replay, archive, seconds, offset=0, host_presents=False, *,
             end_before=None, largest_gaps=0):
     log = (replay / 'Jamboree.log').read_text(encoding='utf-8', errors='replace')
     opens = ROMFS.finditer(log)
@@ -137,12 +114,6 @@ def measure(replay, archive, seconds, offset=0, pipeline_work=False, host_presen
             }
             for duration, present_end in reversed(intervals[-largest_gaps:])
         ]
-    if pipeline_work:
-        report['deferred_pipelines'] = counter_deltas(
-            DEFERRED_PIPELINES, ('key_binds', 'recorder_ms', 'failed_binds', 'skipped_draws'), log, start_s, end_s)
-        report['pipeline_worker'] = counter_deltas(
-            PIPELINE_WORKER, ('completed', 'worker_ms', 'recorder_waits', 'recorder_wait_ms', 'taken_by_recorder',
-                              'queue_full'), log, start_s, end_s)
     return report
 
 
@@ -151,7 +122,6 @@ def main():
     parser.add_argument('--archive', required=True, help='exact RomFS archive path in Jamboree.log')
     parser.add_argument('--offset', type=float, default=0, help='seconds from archive open to window start (default: 0)')
     parser.add_argument('--seconds', type=float, default=20, help='window duration in seconds (default: 20)')
-    parser.add_argument('--pipeline-work', action='store_true', help='include any logged pipeline counter deltas')
     parser.add_argument('--host-presents', action='store_true', help='read host-presents.csv instead of guest frames.csv')
     parser.add_argument('--end-before', metavar='ROMFS_PATH', help='require the window to finish before this later cue')
     parser.add_argument('--largest-gaps', type=int, default=0, metavar='N', help='report log times for the N longest gaps')
@@ -166,7 +136,7 @@ def main():
     reports = []
     for replay in args.replays:
         try:
-            reports.append(measure(replay, args.archive, args.seconds, args.offset, args.pipeline_work,
+            reports.append(measure(replay, args.archive, args.seconds, args.offset,
                                    host_presents=args.host_presents, end_before=args.end_before,
                                    largest_gaps=args.largest_gaps))
         except (OSError, ValueError) as error:

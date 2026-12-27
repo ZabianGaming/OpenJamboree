@@ -144,51 +144,20 @@ colour bytes across an odd number of compact blocks to check byte-for-byte outpu
 after preload to verify disk fallback. During matched replays, check the pack hit and transcode counts
 and compare pack work, ASTC joins and present gaps. Seed both caches with the same prepared pack.
 
-When comparing whole-pipeline creation changes with shader prefetch on, verify that the prefetch completed
-before entry and the log confirms the intended runtime settings. Alternate launch order and record the
-later gameplay window as well as the initial gap.
-
-For shader file prefetch, keep the prepared cache identical and pipeline caches empty, then alternate runs
-with and without `NXRT_VK_SHADER_PREFETCH=1` on Windows. Check the prefetch completion message, the first 20
-seconds of presents after Galleria opens, and the turn-one capture. Replacing the translation chain before
-first use must discard the older prefetched pair and allow the current loose files to load.
-
-For shader object preparation, use `NXRT_VK_SHADER_PREPARE=1` with the same prepared shader and texture
-inputs as the control. Confirm the worker makes and adopts objects while the pipeline cache starts
-empty. Run the comparison in both launch orders and check the turn-one capture. Exercise duplicate
-requests, queue limits, a failed background build, and a translation-chain replacement after the
-worker has already made the old module. Check that the worker stops before shader teardown. Run a
-separate validation replay with a local pipeline history to exercise both background paths together.
-Check the shader summary with ordinary texture bindings and uniform-buffer texture bindings in
-the same shader.
-
-For deferred whole graphics pipelines, keep `NXRT_VK_DEFER=1` in both runs and toggle only
-`NXRT_VK_DEFER_PIPELINES`. Use an empty application pipeline cache and no local history. Check that
-the recorder reports key binds with zero failed binds or skipped draws during the gameplay replay.
-Exercise pipeline failure, a mismatched layout, and a successful bind after each failure in a
-native fixture. Compare turn-one captures and present gaps in both launch orders. A separate
-Vulkan validation replay checks graphics draws and descriptor binding with both options enabled.
-Check a second route from a fresh pipeline cache. Then set `NXRT_VK_DEFER=0` with
-`NXRT_VK_DEFER_PIPELINES=1` and verify that startup logs the fallback to synchronous creation.
-
-To compare the draw pipeline compiler, leave both recorder options on and toggle only
-`NXRT_VK_DEFER_PIPELINE_WORKER`. Compare `--pipeline-work` and present-gap results in both launch
-orders with the same seeds, empty application pipeline caches and no pipeline history. Verify a
-worker result completed before the bind, a bind waiting for an active job, a bind taking a queued
-job, full-queue fallback, a failed compile and queue wrap. Also run a worker-enabled validation
-replay, a second board, and startup with worker requested but deferred pipeline creation disabled.
-
 After changing pipeline parts, the pair list reader or shader variants, build a route's parts with
 `--prepare-vulkan-parts` under validation, then replay its entry with that cache. The entry
-must log no `shader part compiled in a draw` line at Raceway or Minigame Bay, and no validation error. Compare captures with
+must log no `shader part not prepared` line at Raceway or Minigame Bay, and no validation error. Compare captures with
 the default path. A cut, renamed or older `pipeline-pairs.bin` must be ignored with one log line.
 After changing setup's Vulkan steps, run `launcher/prepare.py --data <scratch> --prepare-vulkan-preview` on a scratch install with an
 empty driver cache. Cancel it once and let it continue, then run it again: the third run must only take a few seconds. Replay a
 board from its output with no `NXRT_VK_*` switches. The log must show `pipeline parts prepared by setup`, no
-`is not in the shader cache` line, and no more than three parts compiled in draws. The longest gap after the board's archive opens
+`is not in the shader cache` line, and no more than three parts that were not prepared. The longest gap after the board's archive opens
 should stay under 0.4 s on the RTX 4060 Ti (0.17 to 0.28 s on 2026-12-27). Repeat the crash and hang tests in the developer guide.
+After changing what a draw does without its pipeline, replay a route normally, with `NXRT_VK_MISSING_TEST=every:10` and with
+`every:10,delay:300`. Captures of menus, the board and its portraits must match. Outside the first frame of a scene, no logged wait may
+exceed 35 ms per frame. Repeat one run under validation and one with `NXRT_VK_GPL=0`.
 For experimental graphics pipeline libraries, compare `NXRT_VK_GPL=1` with the normal Vulkan path
-using the same checkpoint, shader prefetch setting, and empty pipeline caches. Try both publication
+using the same checkpoint and empty pipeline caches. Try both publication
 orders when a linked pipeline and a whole pipeline compete for the same key. The winner's layout must
 travel with its pipeline. A failed build must preserve an existing winner and allow a successful build
 already in progress to replace the failure marker. Check the explicit pipeline teardown in a native

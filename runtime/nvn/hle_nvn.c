@@ -702,7 +702,6 @@ NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData 
         int s2_ = sd[i].control && nvn2_ctl(sd[i].control);
         if (!s2_ && keys_hash(&sd[i], 1, k->key[i])) {
             k->ok |= (uint8_t)(1u << i);
-            gfx_prog_prepare(k->key[i]);
         }
         // Diagnostic: trace the loader of selected shader keys (comma-separated hex).
         if (trace && (k->ok & (1u << i))) {
