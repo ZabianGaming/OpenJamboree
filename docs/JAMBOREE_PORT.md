@@ -1735,6 +1735,11 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   visits without a history: 2.1–3.4 s on Raceway's worst entry frame, 3.4–3.5 s at Minigame Bay and
   4.1–4.3 s at Galleria.
 
+- Source study (2026-12-26, no code change): mkw-recomp avoids this by compiling a reusable library for every shader pair
+  in the game's files during setup. Our 949 archives hold 20,201 distinct programs, 7,949 vertex and 17,162 fragment
+  shaders. Across 102 recorded histories, 99.8% of the 2,445 graphics pipelines used the unmodified vertex shader and
+  99.5% the unmodified fragment shader, with 18 render states. The plan is in [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md).
+
 ### Bug 65: a stale Vulkan layer manifest from another program counted as a validation error (fixed)
 
 - With validation enabled, every replay on the RTX 4060 Ti desktop logged one `[RED] validation` error at
@@ -2333,9 +2338,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - Owner playtest of the preview on the RTX 4060 Ti desktop: first Play (about 2.5 to 3 minutes), the
   background board and minigame preparation, and ordinary play. Then repeat on the Legion Go and other
   release hardware, including cancellation and OpenGL recovery (bug 63).
-- Prepare pipelines for first visits without a local history (bug 64): those entries still pause for 2–4 s
-  of pipeline creation on RTX 4060 Ti. Repeat local pipeline preparation on more routes and GPUs, and use a
-  history-only comparison before enabling setup compilation.
+- Prepare pipelines for first visits without a local history (bug 64): those entries still pause for several seconds
+  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md), starting with its phase 1
+  (the shader pair list). It replaces the per-route histories and profiles.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.

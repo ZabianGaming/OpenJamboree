@@ -201,6 +201,10 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
 
 ### 6.2 Iteration order
 
+Loading and first-visit pauses (bugs 54, 63 and 64) now follow one plan modelled on mkw-recomp:
+[MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md), section 6. The owner accepts a longer one-time setup for smoother play.
+Do not add more route profiles or per-board fixes for these bugs.
+
 1. **Make every board playable and visually sound.** Sweep all seven boards with paired Vulkan
    and OpenGL runs from the same saves and settings. Check entry, a playable turn and the main
    board effects. Fix crashes, progression or save failures, and conspicuous rendering defects.

@@ -1,0 +1,345 @@
+# How mkw-recomp is built, and what OpenJamboree takes from it
+
+Study of [adriadam10/mkw-recomp](https://github.com/adriadam10/mkw-recomp) (Mario Kart World, Switch 2, MIT) at commit
+`c092375` (2026-12-26), read against `feat/vulkan-nvn`. Written 2026-12-26 from both sources. Nothing described under
+"Plan" is implemented yet.
+
+**Decision (owner, 2026-12-26):** follow his foundation closely. A longer one-time setup is acceptable when it makes
+play smoother. Replace the per-route fixes with one general flow.
+
+Paths starting with `runtime/gfx/`, `tools/prepare/`, `tools/shaders/`, `recomp/` or `sm86/` are his. Paths starting with
+`runtime/nvn/`, `tools/nxshader/` or `launcher/` are ours. "Measured" means measured on this project. "He reports" means
+it comes from his code comments or changelog and was not checked here.
+
+## 1. Summary
+
+His design rests on one rule: **setup compiles everything the game's own files say it can draw, and play only joins
+finished parts.** Five things make that work:
+
+1. Setup reads every vertex + fragment pair from the game's shader archives. It does not depend on recorded play.
+2. It compiles each shader once, as a reusable *library*. A library depends on almost nothing except its shader.
+3. A windowless warm step compiles all libraries on every CPU core before the first launch.
+4. Every launch loads them again from the driver cache, before the game starts.
+5. If something is still missing, the draw is skipped while workers build it. The frame does not stop.
+
+We have most of the ingredients: archive reading, translation ahead of time, pipeline libraries as an option, a windowless
+pipeline build, a cache and a history. We lack the chain between them. We discard the pairs, compile pipelines for the
+first time inside a draw, and rely on a history that a new player does not have. That is bug 64.
+
+**One adaptation is needed.** Jamboree has more shaders than his game (section 4), so loading every library at every launch
+costs more here. Compile everything in setup as he does, but load board and minigame libraries when their archive opens.
+
+## 2. How his port works
+
+### 2.1 Setup (once per game version)
+
+`tools/prepare/prepare.py` runs keyed steps and resumes after the last finished one (`setup-state.json`).
+
+| Step | What it does |
+| --- | --- |
+| check, copy | Identifies the version by build id. Refuses game files from another version |
+| generate, compile | AArch64 to C, then a native library. Runs on all cores, limited by RAM |
+| shaders | Extracts every stage, translates to SPIR-V, writes `pipeline-pairs.bin` and one `shaders.pack` |
+| warm | `mkw --prewarm`: compiles all shader libraries, compute pipelines and known pipelines, with no window |
+| cleanup | Removes work files, keeps object caches |
+
+Details worth copying:
+
+- **The warm step has its own key**, made from the GPU, driver and pipeline cache id (`tools/prepare/warmstep.py`,
+  `mkw --gpu-key`). After a driver update the start screen offers to warm again. Otherwise the next launch would.
+- **Failure is not fatal.** If the driver crashes or hangs in the warm step, setup still finishes and the game builds
+  pipelines as it draws.
+- **An update is prepared beside the installed version** (`prepare.py --next`), so the player can keep playing.
+- **SPIR-V is compiled without optimization.** He reports 366 s down to 140 s for the shader step, about 27 s more in the
+  warm step on RADV, and unchanged GPU time.
+- **Time:** his release checks record whole setups of about 9 to 19 minutes on 12 and 6 threads. `ARCHITECTURE.md` puts
+  the warm step at about a minute.
+
+### 2.2 The pair list
+
+`tools/shaders/pipeline_pairs.py` writes one record per vertex + fragment pair. It also includes:
+
+- shaders that appear in no pair, alone, because full-screen passes combine a lone fragment shader with another
+  program's vertex shader;
+- every compute program, flagged;
+- a flag on fragment shaders that may use the alpha test.
+
+He started with recorded keys only, as we do now. A new place then drew with libraries still compiling. The comment at the
+top of `vk_pipe_pairs.c` cites a report with 17,616 skipped draws despite 1,159 recorded keys (his #500). The pair list
+replaced that as the foundation, and recorded keys became an extra.
+
+### 2.3 Shader libraries
+
+He uses `VK_EXT_graphics_pipeline_library` (`runtime/gfx/vk/pipe/vk_pipe_gpl.c`). Each pipeline is linked from four parts:
+
+| Part | Depends on | Built |
+| --- | --- | --- |
+| Pre-rasterization | vertex shader, added outputs, depth mode (clamp and polygon mode only where not dynamic) | setup |
+| Fragment shader | fragment shader, dual source, samples, alpha to coverage, alpha test function | setup |
+| Vertex input | topology class (attributes only where not dynamic) | at the draw, no shader inside |
+| Fragment output | target formats, blending, samples | at the draw, no shader inside |
+
+Three choices keep the two expensive parts predictable without playing:
+
+- **Everything the device allows is dynamic state.** It then drops out of the key.
+- **The fragment library key has no attachment format in it.** Formats belong to the fragment output part.
+- **Each vertex shader gets one output set covering all its fragment partners** (`vs_outs`, "union of paired fragment
+  inputs"). All pairs are entered *before* any key is taken, so setup and the later draw compute the same key.
+
+After a fast link, a low-priority worker builds the optimized whole pipeline and swaps it in.
+
+### 2.4 Launch
+
+`rt_boot()` (`runtime/core/boot/boot.c`) starts the prewarm thread while the game's modules load. **The guest does not
+start until the prewarm ends.** He reports 1.9 to 11.8 s warm and 14 to 22 s cold on an RTX 4050 Laptop. After 250 ms a
+window shows progress. Shaders come from one `shaders.pack` file. He reports 24.0 s down to 2.0 s with a cold file cache
+compared with thousands of loose files.
+
+Safety limits:
+
+| Limit | Reason he gives |
+| --- | --- |
+| 20 s with nothing finished: start the game. 300 s in setup | AMD's Windows driver never finished some compute programs |
+| Programs stuck on a driver are remembered and not queued again | Every launch paid the 20 s |
+| Compute programs with 8 or more control barriers go last | They blocked every worker |
+| Stop when free RAM is below 2 GiB or 1/8 of the total | About 1 MB per library on Intel's Linux driver, 26 GB in one report |
+| After two launches that died in the prewarm, skip it until a new version | A crashing driver must not lock the player out |
+
+### 2.5 A draw whose pipeline is missing
+
+`vk_exec_draw.c` picks one of three answers:
+
+| Draw | Answer |
+| --- | --- |
+| Ordinary | Skip it. Workers build it at normal priority |
+| Full-screen (at most 6 vertices over half the target) | Wait, sharing a budget of 50 ms per frame |
+| One-shot (a target drawn once and kept) | Wait up to 30 s, because skipping would leave it wrong for good |
+
+A waiting draw queues its two libraries for parallel workers and never compiles on its own thread. Compute stays
+synchronous, because a skipped dispatch can change what the game calculates.
+
+### 2.6 Pipeline cache file
+
+`vk_pipe_cache.c` keeps a large file that is rarely rewritten, a small file for new entries and an index. Lessons he
+records:
+
+- Do not save during a race. Copying the cache holds the driver's lock. He reports hitches of 0.3 to 1.1 s on a Steam Deck.
+- Do not rewrite everything. He reports 140 to 160 MB every 20 s before the split.
+- Do not trust an unchanged size. Some drivers change content without changing size, and entries were lost.
+- Save what the prewarm built before the first frame, so an early crash does not repeat the work.
+
+### 2.7 Frame time
+
+A race frame of his has 2,500 to 3,100 draws, so recording Vulkan commands limits his frame rate. His chain is:
+
+- The game thread only records operations and enqueues them. Replay, recording, submission, completion and present each have
+  their own thread.
+- A submission goes to the GPU in parts, every 64 draws or 2 ms, so the GPU starts early.
+- With 4 or more physical cores, a light walk cuts the submission into chunks that several threads record
+  (`vk_exec_par.c`). The first 256 draws stay on the replay thread. He measured worse frames until chunks were sent as
+  soon as they were ready.
+- Dynamic state is sent only when its value changes.
+- Constant buffers are copied when recording starts. Uploads are tracked by written page.
+
+### 2.8 Textures
+
+ASTC is used directly where the GPU supports it. Otherwise a compute shader decodes it, and by default
+re-encodes images of 256x256 or more as BC7. Deswizzle runs on CPU workers. Offline conversion exists but is off by default. Textures are his main remaining source of stutter:
+his roadmap lists frames over 50 ms when a course needs many textures at once.
+
+### 2.9 How he works
+
+This may matter as much as the code.
+
+- Capture and replay of graphics calls without the game, with image comparison (`mkw --replay`).
+- A/B runs with named baselines, and changes removed when the repeat shows no gain. Several ideas are recorded as slower.
+- Counters at exit: libraries built, links, average and maximum time, draws skipped, waits.
+- One public table of real machines per release.
+
+### 2.10 What his results do and do not show
+
+His own `performance.md` tempers the picture. Player logs give an RTX 4060 Ti a median of 56 FPS with 1% lows of 26, and all
+nine Steam Deck reviews reported a problem. The logs mix versions, settings and first runs. He moved compilation out of
+play. He has not removed all stutter. Our bar should be our own frame-gap measurements, not his port's reputation.
+
+## 3. Side by side
+
+| Area | mkw-recomp | OpenJamboree Vulkan today | Gap |
+| --- | --- | --- | --- |
+| Shaders ahead of time | all, in setup | characters and board objects on first Play, boards and minigames in the background | finish in setup |
+| Shader pairs | `pipeline-pairs.bin` | `nxs_archive.py` walks each program, then keeps only single stages | **missing** |
+| Unit compiled ahead | shader library | whole pipeline from a recorded history | **missing** |
+| First visit, new player | libraries ready | nothing ready, 3 to 6 s pauses (bug 64) | **the main problem** |
+| Pipeline libraries | default | `NXRT_VK_GPL=1`, off. Parts compile inside the first draw and are never replaced by an optimized build | finish it |
+| Setup compile threads | every core | one (`vkpl_prepare_setup` calls `pw_main` directly) | easy win |
+| Launch compile threads | every core, game waits | two, below normal priority, game runs | decide in phase 4 |
+| Missing pipeline | skip, or a bounded wait | compiled on the replay thread. With deferred recording the recorder waits instead | **stops the frame** |
+| Shader files at launch | one pack | loose files, optional prefetch. Bug 54 measured 1,521 ms of one frame reading them | add a pack |
+| Cache file | split and indexed, saved outside races | rewritten whole 2 s after the last new pipeline | change |
+| Recording thread | on | `NXRT_VK_DEFER=1`, off | measure |
+| Parallel recording | on with 4+ cores | none | only if needed |
+| Textures | converted at load | converted in setup for every board and minigame (bug 49) | **ours is ahead, keep it** |
+| Replay without the game | yes | checkpoint replays of the real game | useful later |
+
+## 4. What our game needs (measured 2026-12-26)
+
+Read from all 949 `.bea` archives in 5.4 s, using the reader in `tools/nxshader/nxs_archive.py`:
+
+| | Jamboree | mkw-recomp (he reports) |
+| --- | ---: | ---: |
+| Distinct programs | 20,201 | |
+| Vertex shaders | 7,949 | |
+| Fragment shaders | 17,162 | |
+| Compute shaders in archives | 29 | 761 pipelines |
+| **Libraries and compute pipelines to build** | **about 25,100** | **13,630** |
+
+Where they are:
+
+| Group | Programs | Shaders |
+| --- | ---: | ---: |
+| Minigames (`mg`) | 10,803 | 13,594 |
+| Boards (`bd`) | 2,424 | 2,872 |
+| Built-in post effects | 1,371 | 1,375 |
+| Characters (`chara`) | 919 | 1,562 |
+| Menus (`menu`) | 777 | 890 |
+
+Groups overlap, so they do not add up to the total.
+
+102 recorded histories with the current key format hold 2,445 distinct graphics pipelines:
+
+- **Prediction is realistic.** 99.8% use the unmodified vertex shader and 99.5% the unmodified fragment shader. An
+  earlier check on the same histories found the exact program for 97.6% of them in 258 of the archives.
+- **State barely varies.** There are 18 render states. The most common covers 72%, the top two 87%. All use one sample.
+- **Our fragment part key includes the depth format.** It split only 3 of 1,841 shaders, so it costs almost nothing in
+  play. Setup cannot know the format, though, so the key must lose it before anything can be built ahead.
+- **Not measured:** how often our vertex shaders need extra outputs for a partner (`vksh_varying_variant`). 63% of vertex
+  shaders have one fragment partner, and one has 873. Count this in phase 1.
+
+These histories come mostly from Galleria and Raceway on one GPU. Minigame coverage is still unproven.
+
+### Estimates, to be replaced by phase 3 measurements
+
+- **Compile time:** 707 whole pipelines took 10.84 s on one thread, about 15 ms each. If a library costs about the same,
+  25,100 take about 6.4 minutes of CPU time, so roughly 1 minute on 8 well-used cores. Drivers rarely scale perfectly.
+- **Disk:** the same run saved 34 MB, about 48 KB each. That suggests up to 1.2 GB. Libraries hold less than whole
+  pipelines, so it could be lower.
+- **Translation:** 4,581 shaders took 113 s with 4 jobs. All of them would take roughly 10 minutes at that rate, less with
+  more jobs. Translation, not pipeline compilation, will likely be the longest part.
+- **RAM:** at 1 MB per library on a driver like Intel's, holding all 25,100 would need about 25 GB. Not acceptable.
+
+## 5. Where we should differ from him
+
+1. **Load by place, not all at launch.** Shared, menu, character and post-effect libraries load at launch, as his do. Board
+   and minigame libraries load when their archive opens. Setup has already compiled them, so this is a cache read. He
+   reports about 0.12 ms per library from the driver's disk cache, so a board of 600 would take under 0.1 s. Verify that
+   first: the whole adaptation depends on it.
+2. **Keep our texture pack.** It removed about 0.9 s from Raceway and Galleria entry. He still has that stutter.
+3. **Do not port his frame-time work yet.** On the RTX 4060 Ti we hold 60 FPS with about 3 ms of GPU time in Galleria. His
+   recording problem comes from much larger frames. Measure the Legion Go first.
+4. **Skip carefully.** Jamboree draws many menus and one-time targets. Port all three answers from section 2.5 together. The
+   skip alone would trade a pause for missing pictures.
+
+## 6. Plan
+
+Each phase ends with a check. Do not start the next one until it passes. Use matched replays, two runs per condition in
+both orders, an empty application cache and no history. Record whether the driver's own cache was isolated.
+
+### Phase 1: the pair list
+
+- Make `shader_programs()` yield the stages of one program together, and write `pipeline-pairs.bin` beside the shader cache.
+- Per record: vertex key, fragment key, flags and the archives that contain it. The archive list is our addition for
+  section 5.1.
+- Add lone shaders and compute programs, as he does.
+- Add a report that compares the list with recorded histories. Count the pairs that need extra vertex outputs.
+- **Passes when** it covers at least 97% of recorded pipelines, and the misses are listed by cause.
+
+### Phase 2: libraries that setup can predict
+
+- In `vk_pipe.c`, remove `dfmt`, `has_depth` and `has_stencil` from the fragment part's key and create info. Confirm with
+  the validation layer.
+- Use one output union per vertex shader, filled from the pair list before any key is taken. Today the variant depends on
+  the partner, and a shader can hold only 8 variants.
+- Give parts a "building" state, so two threads never compile the same one and a draw can see that it is on its way.
+- Add the low-priority optimized build that replaces a fast link.
+- **Passes when** a prepared Raceway entry compiles no shader part inside a draw, with no validation errors and matching
+  captures.
+
+### Phase 3: the warm step
+
+- Turn `--prepare-vulkan-pipeline-cache` into the full step: every library, all cores, progress on stdout.
+- Run it at the end of setup. Give it its own receipt keyed by GPU, driver, cache id and release.
+- Include his limits from the start: stall timeout, stuck list, free RAM floor, crash mark, not fatal.
+- Destroy each library once it is in the cache. Setup does not need them all alive, so RAM stays low.
+- Move board and minigame translation from the background into setup. Keep `shader_jobs()` tied to cores and RAM rather
+  than a fixed maximum of 4.
+- Pack SPIR-V and reflection into one file.
+- **Passes when** a clean install completes, reports its real time and disk use, and survives a cancel and resume.
+
+### Phase 4: loading by place
+
+- At launch, load the shared set behind a progress window. The game waits, as his does.
+- When an archive opens, load its libraries on workers above the priority of optimized builds.
+- Drop a place's libraries after it closes only if RAM requires it.
+- **Passes when** first visits with no history stay under 0.4 s at Raceway, Galleria and Minigame Bay (3 to 6 s now), and
+  a warm launch adds no more than 5 s.
+
+### Phase 5: missing pipelines
+
+- Add the three answers from section 2.5, with counters for skips and waits by reason.
+- Never compile a shader on the replay or recorder thread.
+- **Passes when** a deliberately removed library causes no pause over 50 ms, and menus and one-time targets still match.
+
+### Phase 6: cache file
+
+- Split the file into base and new parts with an index. Save when an archive opens or a menu is shown, not during play.
+- Save once the launch load finishes.
+- **Passes when** no save overlaps a frame over 25 ms in a full party replay.
+
+### Phase 7: frame time, only if measurements ask for it
+
+- Measure the Legion Go and one AMD desktop. Split the frame into game, replay, recording and GPU.
+- If recording limits it: turn on the recorder thread, then submit in parts, then record in chunks.
+- **Passes when** the chosen change wins in both run orders on the slow machine.
+
+## 7. What this replaces
+
+Once phase 4 passes, remove these rather than keep them as a second path:
+
+- the route profiles (`--prewarm-vulkan-profile`) and the hand-picked preview archive list;
+- installing a recorded history as a setup seed (`--prewarm-vulkan-pipelines`);
+- the shader file prefetch and the background shader object worker, if the pack and libraries make them idle;
+- the background board and minigame shader step.
+
+Keep the recorded history as he does: an extra list for what the archives cannot predict (about 2.4%), loaded after the
+libraries. Keep the live translator for shaders that are in no archive.
+
+## 8. Risks
+
+| Risk | How we would see it | Answer |
+| --- | --- | --- |
+| Cache reads are slower than he reports | phase 4 timing | start loading earlier, or put boards in the launch set |
+| Minigame programs are not in their own archive | phase 1 report | add the shared archives they use |
+| Earlier library tests were mixed (0.86 s against 1.06 s, then 0.81 s against 0.71 s) | phase 2 repeat | expected: the parts were compiled inside the draw. If prebuilt parts do not win, stop and reconsider |
+| Fast-linked pipelines run slower on the GPU | GPU time before and after the swap | optimized build first for what is on screen |
+| AMD driver hangs or crashes in the warm step | stall log | limits in phase 3, tested on AMD before release |
+| No pipeline library support on a device | startup log | whole pipelines for the common render states of each pair |
+
+## 9. Credit and licence
+
+mkw-recomp is MIT, Copyright (c) 2026 Adrià. OpenJamboree is AGPL v3, and MIT code can be included in it. If code is
+copied or closely adapted, keep his copyright notice and licence text, name the source file and commit in a comment, and
+add an entry to `NOTICE.txt`. Some of his files adapt other projects and name them at the top (LAS Recomp, MacNativeGames,
+totk-pc-recomp, Ryujinx). Carry those notices too. This study copies no code.
+
+## 10. Files to read first
+
+| Topic | His file | Ours |
+| --- | --- | --- |
+| Why pairs, and the prewarm | `runtime/gfx/vk/pipe/vk_pipe_pairs.c` | `runtime/nvn/vk/vk_pipe.c` (`pw_main`, `vkpl_prepare_setup`) |
+| Library keys and fast link | `runtime/gfx/vk/pipe/vk_pipe_gpl.c`, `vk_pipe_internal.h` | `runtime/nvn/vk/vk_pipe.c` (`gpl_link`) |
+| Waits, jobs, launch prewarm | `runtime/gfx/vk/pipe/vk_pipe_keys.c` | `runtime/nvn/vk/vk_defer.c` |
+| Skip or wait | `runtime/gfx/vk/exec/vk_exec_draw.c` (`ONESHOT_WAIT_MS`) | `runtime/nvn/vk/vk_replay.c` (`bind_draw_pipeline`) |
+| Cache file | `runtime/gfx/vk/pipe/vk_pipe_cache.c` | `runtime/nvn/vk/vk_pcache.c` |
+| Writing the pair list | `tools/shaders/pipeline_pairs.py` | `tools/nxshader/nxs_archive.py` (`shader_programs`) |
+| Warm step in setup | `tools/prepare/warmstep.py` | `launcher/prepare.py` (`finish_pipeline_setup`) |
+| Parallel recording | `runtime/gfx/vk/exec/vk_exec_par.c` | none |

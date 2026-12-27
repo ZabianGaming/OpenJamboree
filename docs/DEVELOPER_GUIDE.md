@@ -77,7 +77,8 @@ updating a game.
 
 ### Native renderer (renderer=vulkan, in development)
 
-Plan, status and the full setup are in `docs/PLAN_NATIVE_GPU.md`.
+Plan, status and the full setup are in `docs/PLAN_NATIVE_GPU.md`. The design for shader and pipeline preparation is in
+`docs/MKW_RECOMP_STUDY.md`.
 
 `runtime/nvn` (the NVN layer on Vulkan) builds into `build/nvn/libnvn.a` with `deps/python/python.exe tools/build_nvn.py`;
 `switchrecomp.py` links it when that file exists. Rebuild this library before using `tools/dev/build.py`
