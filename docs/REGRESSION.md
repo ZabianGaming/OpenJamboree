@@ -153,6 +153,9 @@ empty driver cache. Cancel it once and let it continue, then run it again: the t
 board from its output with no `NXRT_VK_*` switches. The log must show `pipeline parts prepared by setup`, no
 `is not in the shader cache` line, and no more than three parts that were not prepared. The longest gap after the board's archive opens
 should stay under 0.4 s on the RTX 4060 Ti (0.17 to 0.28 s on 2026-12-27). Repeat the crash and hang tests in the developer guide.
+After changing when the pipeline cache is saved, play a full party with `SWR_TRACE_PRESENTS=1`. The log has a `pipeline cache saved` line
+for each save. Compare its time with `host-presents.csv`: no save may be beside a frame over 25 ms. Close the game normally and check
+for a last `saved` or `unchanged` line if pipelines were made since the one before.
 After changing what a draw does without its pipeline, replay a route normally, with `NXRT_VK_MISSING_TEST=every:10` and with
 `every:10,delay:300`. Captures of menus, the board and its portraits must match. Outside the first frame of a scene, no logged wait may
 exceed 35 ms per frame. Repeat one run under validation and one with `NXRT_VK_GPL=0`.

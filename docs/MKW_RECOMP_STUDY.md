@@ -175,7 +175,7 @@ play. He has not removed all stutter. Our bar should be our own frame-gap measur
 | Launch compile threads | every core, game waits | up to 8, below normal priority, game runs. They follow the archives it opens | done |
 | Missing pipeline | skip, or a bounded wait | the same three answers (phase 5). Full-screen draws share 33 ms per frame instead of 50 | done |
 | Shader files at launch | one pack | one pack, `vk/shaders.pack` (phase 3) | done |
-| Cache file | split and indexed, saved outside races | split: setup's parts are only read, play writes a small file of its own 2 s after the last new pipeline | save at quiet moments (phase 6) |
+| Cache file | split and indexed, saved outside races | split: setup's parts are only read, play writes a small file of its own during loading screens (phase 6) | done |
 | Recording thread | on | `NXRT_VK_DEFER=1`, off | measure |
 | Parallel recording | on with 4+ cores | none | only if needed |
 | Textures | converted at load | converted in setup for every board and minigame (bug 49) | **ours is ahead, keep it** |
@@ -328,6 +328,22 @@ A test switch made one shader in ten count as not prepared, so 61 to 80 parts pe
 - **Whole pipelines** (no library support) use the same path. Raceway entry still took 2.5 s, because its first frame waits for
   each draw in turn.
 
+### Phase 6 results (2026-12-27, same computer)
+
+Two complete 10-turn Raceway parties played themselves in the background, from the first turn to the results' Star Graph.
+
+| Party | When it saved | Saves | Saves beside a frame over 25 ms |
+| --- | --- | ---: | ---: |
+| 1 | 8 frames into a loading screen | 34 | 24 |
+| 2 | 12 frames into a loading screen | 30 | **0** |
+
+- The slow frames in party 1 were the game's own: about 80 ms, 8 frames into most loading screens, with or without a save. Saving 4
+  frames later avoids them.
+- Copying the cache took 0.4 to 9.5 ms and writing the file 6 to 62 ms on another thread. The file grew to 35 to 39 MB in a party.
+  This computer would hardly have noticed a save during play. The change matters for slower ones, which are still untested.
+- Both parties ran without a missing shader. Three shader parts per party were compiled when drawn. All draws together waited 53 ms
+  in the first party and 10 ms in the second.
+
 ### Estimates made before phase 2 (superseded by the results above)
 
 - **Compile time:** 707 whole pipelines took 10.84 s on one thread, about 15 ms each. If a library costs about the same,
@@ -359,8 +375,8 @@ A test switch made one shader in ten count as not prepared, so 61 to 80 parts pe
 | 3. Warm step in setup | **passed** 2026-12-27: a clean setup takes 6.8 minutes and survives cancelling, a driver crash and a hang |
 | 4. Load by place | **passed** 2026-12-27: longest entry gap 0.25–0.26 s at Raceway, 0.17 s at Minigame Bay, 0.28 s at Galleria |
 | 5. Missing parts | **passed** 2026-12-27: missing parts hold a frame for at most 32 ms in play. The first frame of a scene still waits, by design |
-| 6. Cache file | next. The file split is done |
-| 7. Frame time | not started |
+| 6. Cache file | **passed** 2026-12-27: 30 saves in a full party, none beside a frame over 25 ms |
+| 7. Frame time | waits for the Legion Go or another slow computer |
 
 Each phase ends with a check. Do not start the next one until it passes. Use matched replays, two runs per condition in
 both orders, an empty application cache and no history. Record whether the driver's own cache was isolated.
@@ -432,6 +448,11 @@ both orders, an empty application cache and no history. Record whether the drive
 - Split the file into base and new parts with an index. Save when an archive opens or a menu is shown, not during play.
 - Save once the launch load finishes.
 - **Passes when** no save overlaps a frame over 25 ms in a full party replay.
+- **Done** in `vk_pcache.c`. A save waits for 12 frames in a row with at most 30 draws, and 20 s since the last one. It is skipped when
+  the driver's data equals the file. Closing the game saves too.
+- **Differences from his:** he asks his game whether a race is on. This game has no such single state, so we count draws: its loading
+  screens draw 4 things a frame, boards and minigames hundreds. We need no index, because play never adds to setup's file. A
+  killed game loses only optimized builds, which are made again in the background.
 
 ### Phase 7: frame time, only if measurements ask for it
 

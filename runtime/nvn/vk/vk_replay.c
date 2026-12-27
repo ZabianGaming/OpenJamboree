@@ -2368,8 +2368,10 @@ static void slow_frame(uint64_t frame) {
     }
     t0 = now; pb = b; pn = n; pw = w; pu = u; pj = j; pp = ps.create_ns; pd = ms.up_ns; pc = c;
 }
+void vkpc_frame(uint64_t draws);
 void vkr_frame(uint64_t frame) {
     static vkr_stats_t prev; static uint64_t pf;
+    { static uint64_t drawn; vkpc_frame(g_st.draws - drawn); drawn = g_st.draws; }
     g_dl_frame = frame;
     slow_frame(frame);
     rawdump_frame(frame);

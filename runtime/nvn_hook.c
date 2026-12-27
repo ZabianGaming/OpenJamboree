@@ -131,6 +131,8 @@ void nvn_file_opened(const char* path){
   static const char dir[]="/Archive/";
   if(!strncmp(path,dir,sizeof dir-1)) vkpairs_open(path+sizeof dir-1);
 }
+/* the player closes the game: pipelines made since the last quiet moment go to the cache file (vk_pcache.c) */
+void nvn_closing(void){ extern void vkpc_closing(void); vkpc_closing(); }
 static GuestFn g_hle_boot;
 static u32 g_present_slot=NVN_SLOTS;
 static void nvn_hle_thunk(CPU* RESTRICT c, u64 e){
@@ -244,7 +246,7 @@ void nvn_request_capture(const char* path){
   if(backend && !strcmp(backend,"vulkan")){ extern void vks_shot_request(const char*); vks_shot_request(path); }
 }
 #else
-int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; } void nvn_file_opened(const char* path){ (void)path; }
+int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; } void nvn_file_opened(const char* path){ (void)path; } void nvn_closing(void){}
 void nvn_window_set(void* h){ (void)h; }
 void nvn_window_resized(int w, int h){ (void)w; (void)h; }
 void nvn_shot(const char* path){ (void)path; }

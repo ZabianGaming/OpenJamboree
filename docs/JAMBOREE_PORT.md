@@ -1758,6 +1758,8 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   frame when it is full-screen. With one shader in ten made missing on purpose, missing parts held a frame for at most 32 ms outside
   the first frame of a scene. That first frame still waits: one missing shader added 80 ms at Raceway. The vertex variant that paused
   the menus for about 47 ms in every run now leaves its object out for 3 or 4 frames instead.
+- Phase 6 (2026-12-27): the pipeline cache is saved only during loading screens and when the game closes. In a full Raceway party
+  none of its 30 saves was beside a frame over 25 ms. Each copied the driver's data in 0.5 to 8 ms.
 
 ### Bug 65: a stale Vulkan layer manifest from another program counted as a validation error (fixed)
 
@@ -2189,6 +2191,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-27 | Two complete Raceway parties on Vulkan (RTX 4060 Ti, background) | Resumed at turn one and played all ten turns with automatic input to the results' Star Graph, about an hour each. 22 different minigames, no missing shaders, no crash. The game used 5.6 to 5.7 GB of memory at the end. The second run checked the final cache saving. | Phase 6 passed (bug 64) |
 | 2026-12-27 | Packaged 1.0.7-preview.27 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play prepared everything and opened the game in 358 s, and a repeat Play opened it. Three Raceway replays from that output had longest entry gaps of 318, 251 and 248 ms. The first replay after files change was slower twice, outside the renderer's part of the frame. | Packaged setup passed |
 | 2026-12-27 | Vulkan missing pipelines (RTX 4060 Ti, background) | Raceway, Minigame Bay and Galleria entries, prepared and with one shader in ten made missing. Opening, island map, Bay, Galleria and Raceway captures matched. Longest prepared entry gaps 326 / 248 ms, 164 ms and 288 ms. In play, missing parts held a frame for at most 32 ms. Two validated runs logged no errors. The recorder option and whole pipelines also reached Raceway. | Phase 5 passed (bug 64) |
 | 2026-12-27 | Packaged 1.0.7-preview.26 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play prepared everything and opened the game in 376 s, 2.5 GB on disk. The next Play started at once. A Raceway replay from that output had a longest entry gap of 250 ms. | Packaged setup with place loading passed |
@@ -2370,8 +2373,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
   ordinary play. Then repeat on the Legion Go and other
   release hardware, including cancellation and OpenGL recovery (bug 63).
 - Prepare pipelines for first visits without a local history (bug 64): those entries still pause for several seconds
-  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 to 5
-  passed on the test desktop. Phase 6 keeps pipeline cache saves out of play.
+  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 to 6
+  passed on the test desktop. Phase 7, frame time, waits for a slower computer.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.

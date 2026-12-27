@@ -220,7 +220,8 @@ The matcher checks the stage and the recorded instruction bytes. Use the returne
 search a frame trace. Confirm the draw's target and vertex shader when the same material appears
 in several passes. The script reads the local archive and shader cache in place.
 
-Each run also records the pipelines it made in `pipelines-v1-*.tsv` beside the driver cache, and the next launch makes them
+The driver cache of play is written only during loading screens (12 frames in a row with at most 30 draws, at most every 20 s) and when
+the game closes. Ending the process another way loses what was made since. Each run also records the pipelines it made in `pipelines-v1-*.tsv` beside the driver cache, and the next launch makes them
 again in the background. With setup's parts this only matters for the few shader variants that depend on bound state. A row
 names the shaders, their variants and the render state, and the header the GPU and its dynamic state.
 

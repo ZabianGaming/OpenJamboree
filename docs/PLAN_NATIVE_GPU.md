@@ -31,7 +31,7 @@ Why:
   (`<game>_nvn/cache/dumps/<key>.ctl|.code`); `tools/nxshader/nxs_live.py`, started by the runtime alongside the game,
   translates each batch of new dumps with `tools/nxshader/xlate_bin/dmsh_xlate` (Ryujinx's translator, .NET 10) and
   publishes SPIR-V into `<game>_nvn/cache/vk/`; the layer polls the cache twice a second, so a new shader appears about
-  0.5-3 s later. Pipelines are cached in `<game>_nvn/vk/pipelines-*.bin`.
+  0.5-3 s later. Pipelines are cached in `<game>_nvn/vk/pipelines-*.bin`, saved during loading screens and at exit.
 - Everything else (CPU code, audio, input, files, movie decoding with NVDEC/VIC in `runtime/host1x.c`) is the same
   runtime as the OpenGL build.
 
@@ -319,6 +319,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-27 | ~70% (70/100) | Passed the third phase. Setup now translates every shader, packs them into one file and has the driver compile all pipeline parts, in 6.8 minutes. With no history the longest first-visit pause is 0.6 to 1.1 s, and no run missed a shader. The milestones it improves were already counted, so the score stays. | Phase 4: load a place's parts when its archive opens. |
 | 2026-12-27 | ~70% (70/100) | Passed the fourth phase. A place's parts load when the game opens its files, and three other costs in the first frame are gone. The longest first-visit pause is 0.25 to 0.26 s at Raceway, 0.17 s at Minigame Bay and 0.28 s at Galleria. | Phase 5: what a draw does when a part is missing. |
 | 2026-12-27 | ~70% (70/100) | Passed the fifth phase. A draw whose pipeline is missing no longer stops the game: workers build it and the draw returns a few frames later. With one shader in ten made missing on purpose, a frame in play waited at most 32 ms, and captures matched. The first frame of a scene still waits for what it lacks. Four older experiments it replaces are gone. | Phase 6: save the pipeline cache only at quiet moments. |
+| 2026-12-27 | ~70% (70/100) | Passed the sixth phase, the last one this computer can test. The pipeline cache is saved only during loading screens and at exit: 30 saves in a full party, none beside a slow frame. Two complete 10-turn Raceway parties reached the results with no missing shader. The seventh phase needs a slower computer. | Compare Vulkan with OpenGL, check the remaining offline modes, and sweep the locked boards when a save is available. |
 
 ## 7. Setting up (Windows)
 
