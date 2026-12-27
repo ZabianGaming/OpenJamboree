@@ -2,7 +2,7 @@
 
 Branch `feat/vulkan-nvn`, draft PR #52. Port notes: bug 36 in `docs/JAMBOREE_PORT.md`. The code comments in
 `runtime/nvn_hook.c`, `runtime/nvn/` and `tools/build_nvn.py` refer to this file (upstream's version of it didn't
-ship; this one replaces it). Last updated 2026-12-13.
+ship; this one replaces it). Last updated 2026-12-26.
 
 ## 1. Goal
 
@@ -203,7 +203,17 @@ where OpenGL fails to complete the route. Record the evidence and owner agreemen
 
 Loading and first-visit pauses (bugs 54, 63 and 64) now follow one plan modelled on mkw-recomp:
 [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md), section 6. The owner accepts a longer one-time setup for smoother play.
-Do not add more route profiles or per-board fixes for these bugs.
+Do not add more route profiles or per-board fixes for these bugs. The design rules are in `AGENTS.md`.
+
+| Phase | Result it must show | State |
+| --- | --- | --- |
+| 1. Pair list | predicts at least 97% of recorded pipelines | **passed**: 2,445 of 2,445 |
+| 2. Predictable libraries | a prepared Raceway entry compiles no shader part inside a draw | next |
+| 3. Warm step in setup | a clean install completes, reports time and disk use, survives cancel and resume | |
+| 4. Load by place | first visits under 0.4 s at Raceway, Galleria and Minigame Bay | |
+| 5. Missing pipelines | a removed library causes no pause over 50 ms | |
+| 6. Cache file | no save overlaps a frame over 25 ms | |
+| 7. Frame time | only if slow hardware needs it | |
 
 1. **Make every board playable and visually sound.** Sweep all seven boards with paired Vulkan
    and OpenGL runs from the same saves and settings. Check entry, a playable turn and the main
@@ -304,6 +314,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-23 | ~60% (62/100) | Closed the NVIDIA validation suite and setup shader preparation. Six routes, from three boards with their pickers to Lumber Tumble results and Party Plaza, logged zero validation errors. Setup now prepares every character and board object before first Play, then all boards and minigames in the background. With only setup-made shaders, live translations fell to the 37 runtime-built shaders and skipped draws fell about 80%. First Play took 152 s on a quiet system and 189 s under other desktop load. | Owner playtest on this PC, the seven-board sweep (three locked boards), Free Play coverage and the Raceway texture pause. |
 | 2026-12-24 | ~65% (66/100) | Covered the OpenGL Free Play baseline: all 107 unlocked minigames played on Vulkan with validation on and setup-only shaders, motion games included. Fixed an oversized sampler LOD bias, an integer texture in a float-sampled slot and a blit past its source. Setup now also rebuilds the shaders the game made in earlier sessions. | Owner playtest on this PC, the seven-board sweep (three locked boards), offline modes and the Raceway texture pause. |
 | 2026-12-24 | ~70% (70/100) | Traced the Raceway texture pause to ASTC conversion during entry. First-Play setup now prepares the texture pack for all boards and minigames beside the shader batches, adding about 4 s and 0.66 GB. Paired diagnostics-off replays cut entry texture work from about 1 s to 0.13 s at Raceway and Galleria, and the longest Raceway gap with a pipeline history from 1.09 s to 0.27–0.36 s. Bay entry did not regress. | Pipeline creation on first visits without a history (bug 64), owner playtest, the seven-board sweep and offline modes. |
+| 2026-12-26 | ~70% (70/100) | Adopted mkw-recomp's shader preparation design as the rule for the Vulkan renderer and passed its first phase. The new pair list reads every shader program from the archives and the game executable and predicts all 2,445 recorded pipelines. No points yet: play is unchanged until setup and the renderer use the list. | Phase 2: libraries that setup can predict, tested with prebuilt parts at Raceway. |
 
 ## 7. Setting up (Windows)
 

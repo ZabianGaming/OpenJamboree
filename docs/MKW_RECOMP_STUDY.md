@@ -1,8 +1,8 @@
 # How mkw-recomp is built, and what OpenJamboree takes from it
 
 Study of [adriadam10/mkw-recomp](https://github.com/adriadam10/mkw-recomp) (Mario Kart World, Switch 2, MIT) at commit
-`c092375` (2026-12-26), read against `feat/vulkan-nvn`. Written 2026-12-26 from both sources. Nothing described under
-"Plan" is implemented yet.
+`c092375` (2026-12-26), read against `feat/vulkan-nvn`. Written 2026-12-26 from both sources. Phase 1 of the
+plan is done; section 6 has the status of each phase.
 
 **Decision (owner, 2026-12-26):** follow his foundation closely. A longer one-time setup is acceptable when it makes
 play smoother. Replace the per-route fixes with one general flow.
@@ -167,7 +167,7 @@ play. He has not removed all stutter. Our bar should be our own frame-gap measur
 | Area | mkw-recomp | OpenJamboree Vulkan today | Gap |
 | --- | --- | --- | --- |
 | Shaders ahead of time | all, in setup | characters and board objects on first Play, boards and minigames in the background | finish in setup |
-| Shader pairs | `pipeline-pairs.bin` | `nxs_archive.py` walks each program, then keeps only single stages | **missing** |
+| Shader pairs | `pipeline-pairs.bin` | `nxs_pairs.py` writes our own `pipeline-pairs.bin` (phase 1). Nothing reads it yet | use it (phase 2) |
 | Unit compiled ahead | shader library | whole pipeline from a recorded history | **missing** |
 | First visit, new player | libraries ready | nothing ready, 3 to 6 s pauses (bug 64) | **the main problem** |
 | Pipeline libraries | default | `NXRT_VK_GPL=1`, off. Parts compile inside the first draw and are never replaced by an optimized build | finish it |
@@ -217,6 +217,20 @@ Groups overlap, so they do not add up to the total.
 
 These histories come mostly from Galleria and Raceway on one GPU. Minigame coverage is still unproven.
 
+### Phase 1 results (2026-12-26)
+
+- **The executable has shaders too.** `exefs/main` holds 250 programs, 237 of them in no archive and 12 with a
+  geometry shader. All 43 recorded shaders that the archives lack are there. The list now has 20,438 programs and 25,386 shaders.
+- **Everything recorded is predicted:** 2,445 of 2,445 graphics pipelines and 14 of 14 compute pipelines. The archives alone
+  gave 97.6%.
+- **Extra vertex outputs are rare.** Of 16,125 pairs already translated, 22 need them, across 15 of 6,985 vertex shaders. None
+  is near the limit of 8 variants. 7 of the 15 have partners that differ, which is what the output union solves. 4,133 pairs
+  could not be checked because one of their shaders is not translated yet.
+- **Places are self-contained so far.** In 78 replays, every pipeline first made during the run belongs to an archive that run
+  opened, or to the executable. They cover five board archives and 12 minigames. How long before the draw each archive opened was
+  not measured.
+- **Setup misses the executable's shaders.** It translates archives only, so these are still translated during play.
+
 ### Estimates, to be replaced by phase 3 measurements
 
 - **Compile time:** 707 whole pipelines took 10.84 s on one thread, about 15 ms each. If a library costs about the same,
@@ -241,6 +255,12 @@ These histories come mostly from Galleria and Raceway on one GPU. Minigame cover
 
 ## 6. Plan
 
+| Phase | State |
+| --- | --- |
+| 1. Pair list | **passed** 2026-12-26: 100% of recorded pipelines against a floor of 97% |
+| 2. Predictable libraries | next |
+| 3 to 7 | not started |
+
 Each phase ends with a check. Do not start the next one until it passes. Use matched replays, two runs per condition in
 both orders, an empty application cache and no history. Record whether the driver's own cache was isolated.
 
@@ -252,6 +272,8 @@ both orders, an empty application cache and no history. Record whether the drive
 - Add lone shaders and compute programs, as he does.
 - Add a report that compares the list with recorded histories. Count the pairs that need extra vertex outputs.
 - **Passes when** it covers at least 97% of recorded pipelines, and the misses are listed by cause.
+- **Done:** `tools/nxshader/nxs_pairs.py` (`write` and `report`). The records also have a geometry slot, and `exefs/main` is a
+  source beside the archives. Setup does not run it yet, because nothing reads the list before phase 2.
 
 ### Phase 2: libraries that setup can predict
 
@@ -270,6 +292,7 @@ both orders, an empty application cache and no history. Record whether the drive
 - Run it at the end of setup. Give it its own receipt keyed by GPU, driver, cache id and release.
 - Include his limits from the start: stall timeout, stuck list, free RAM floor, crash mark, not fatal.
 - Destroy each library once it is in the cache. Setup does not need them all alive, so RAM stays low.
+- Translate the shaders in `exefs/main` in setup as well.
 - Move board and minigame translation from the background into setup. Keep `shader_jobs()` tied to cores and RAM rather
   than a fixed maximum of 4.
 - Pack SPIR-V and reflection into one file.
@@ -277,7 +300,7 @@ both orders, an empty application cache and no history. Record whether the drive
 
 ### Phase 4: loading by place
 
-- At launch, load the shared set behind a progress window. The game waits, as his does.
+- At launch, load the shared set, including everything from `exefs/main`, behind a progress window. The game waits, as his does.
 - When an archive opens, load its libraries on workers above the priority of optimized builds.
 - Drop a place's libraries after it closes only if RAM requires it.
 - **Passes when** first visits with no history stay under 0.4 s at Raceway, Galleria and Minigame Bay (3 to 6 s now), and
@@ -310,15 +333,16 @@ Once phase 4 passes, remove these rather than keep them as a second path:
 - the shader file prefetch and the background shader object worker, if the pack and libraries make them idle;
 - the background board and minigame shader step.
 
-Keep the recorded history as he does: an extra list for what the archives cannot predict (about 2.4%), loaded after the
-libraries. Keep the live translator for shaders that are in no archive.
+Keep the recorded history as he does: an extra list for what the game files cannot predict, loaded after the
+libraries. Nothing recorded so far needs it. Minigame coverage is thin, so keep it until a wider sweep agrees. Keep the live
+translator for shaders that are in none of the files.
 
 ## 8. Risks
 
 | Risk | How we would see it | Answer |
 | --- | --- | --- |
 | Cache reads are slower than he reports | phase 4 timing | start loading earlier, or put boards in the launch set |
-| Minigame programs are not in their own archive | phase 1 report | add the shared archives they use |
+| A minigame draws with programs from an archive it did not open | none in 12 minigames. Repeat over a full Free Play sweep | load that archive's set with it |
 | Earlier library tests were mixed (0.86 s against 1.06 s, then 0.81 s against 0.71 s) | phase 2 repeat | expected: the parts were compiled inside the draw. If prebuilt parts do not win, stop and reconsider |
 | Fast-linked pipelines run slower on the GPU | GPU time before and after the swap | optimized build first for what is on screen |
 | AMD driver hangs or crashes in the warm step | stall log | limits in phase 3, tested on AMD before release |
@@ -340,6 +364,6 @@ totk-pc-recomp, Ryujinx). Carry those notices too. This study copies no code.
 | Waits, jobs, launch prewarm | `runtime/gfx/vk/pipe/vk_pipe_keys.c` | `runtime/nvn/vk/vk_defer.c` |
 | Skip or wait | `runtime/gfx/vk/exec/vk_exec_draw.c` (`ONESHOT_WAIT_MS`) | `runtime/nvn/vk/vk_replay.c` (`bind_draw_pipeline`) |
 | Cache file | `runtime/gfx/vk/pipe/vk_pipe_cache.c` | `runtime/nvn/vk/vk_pcache.c` |
-| Writing the pair list | `tools/shaders/pipeline_pairs.py` | `tools/nxshader/nxs_archive.py` (`shader_programs`) |
+| Writing the pair list | `tools/shaders/pipeline_pairs.py` | `tools/nxshader/nxs_archive.py` (`shader_programs`), `tools/nxshader/nxs_pairs.py` |
 | Warm step in setup | `tools/prepare/warmstep.py` | `launcher/prepare.py` (`finish_pipeline_setup`) |
 | Parallel recording | `runtime/gfx/vk/exec/vk_exec_par.c` | none |

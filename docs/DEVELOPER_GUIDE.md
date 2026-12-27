@@ -137,6 +137,17 @@ The shared profile includes
 the resident graphics archive, whose standalone BNSH assets can be untagged. Texture
 and pipeline preparation use their own flags.
 
+`tools/nxshader/nxs_pairs.py` lists every shader program in `exefs/main` and the archives, with the files that use it.
+Setup and the renderer do not use the list yet. It is made from the game, so keep it in `_work/` and never commit it:
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_pairs.py write --game <folder with exefs and romfs> --out _work/pipeline-pairs.bin
+deps/python/python.exe -I tools/nxshader/nxs_pairs.py report _work/pipeline-pairs.bin <history or folder> --cache <vk folder>
+```
+
+`report` compares it with `pipelines-v1-*.tsv` histories, names the cause of each miss, and exits 1 below 97% coverage
+(`--min-percent`). The optional `--cache` counts vertex shaders that need extra outputs for a partner.
+
 To prepare textures on Windows, use the same development install and the repeatable
 `--prewarm-vulkan-textures` flag. You can combine it with shader preparation.
 

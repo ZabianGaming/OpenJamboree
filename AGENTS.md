@@ -71,6 +71,19 @@ implementation, validation, and the branch update in the same turn where possibl
 - Personal data: the owner's email, Windows user name, local absolute paths. Scripts use paths relative to themselves.
 - Game code quoted in docs (function names/addresses as facts are fine; generated C or disassembly is not).
 
+## Vulkan renderer design (required for work under `runtime/nvn/`, `tools/nxshader/` and Vulkan setup)
+
+Owner decision, 2026-12-26: the Vulkan renderer follows mkw-recomp's design (Mario Kart World,
+https://github.com/adriadam10/mkw-recomp). `docs/MKW_RECOMP_STUDY.md` holds the design, the phases and what each must prove.
+- **Setup compiles what the game's own files say it can draw. Play only joins finished parts.** Don't compile a shader
+  inside a draw, and don't depend on a recorded history for something the files can predict.
+- Before designing a change to shaders, pipelines, caches, uploads or command recording, read how mkw-recomp does it. Follow
+  it, or write down in the study why this game needs something else.
+- Fix the general flow. Don't add per-board or per-route profiles or fixes for loading pauses.
+- Work through the study's phases in order. A phase starts only after the one before it passes its check.
+- A longer one-time setup is acceptable when it makes play smoother. Measure on our own replays; his numbers are not proof.
+- Keep his MIT notice when copying or closely adapting code, name the file and commit, and update `NOTICE.txt`.
+
 ## Build and test
 
 - For an owner playtest update, run `tools/dev/playtest-build.ps1` on the source checkout they want to test. It applies a

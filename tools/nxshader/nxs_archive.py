@@ -83,6 +83,7 @@ def archive_assets(data, tags=SHADER_TAGS, *, include_untagged_shaders=False):
 
 
 def shader_programs(asset):
+    """Yield (container base, container size, stage descriptors) for each program: the stages that draw together."""
     for match in re.finditer(BNSH_MAGIC, asset):
         base = match.start()
         if not fits(len(asset), base, 0x20) or asset[base + 0xc:base + 0xe] != b'\xff\xfe':
@@ -101,31 +102,40 @@ def shader_programs(asset):
             program, = struct.unpack_from('<Q', asset, base + table + i * 0x40 + 0x10)
             if not program or not fits(size, program, 0x38):
                 continue
-            for descriptor in struct.unpack_from('<6Q', asset, base + program + 8):
-                if descriptor and fits(size, descriptor, 0x20):
-                    yield base, size, descriptor
+            descriptors = [descriptor for descriptor in struct.unpack_from('<6Q', asset, base + program + 8)
+                           if descriptor and fits(size, descriptor, 0x20)]
+            if descriptors:
+                yield base, size, descriptors
+
+
+def shader_stage(asset, base, size, descriptor):
+    """One stage as (key, stage, instructions, control), or None when it is not a supported Switch 1 shader."""
+    ctl, code, code_len, ctl_len = struct.unpack_from('<QQII', asset, base + descriptor + 8)
+    if (not ctl or not code or ctl_len < 0x880 or not 0 < code_len < 1 << 24
+            or not fits(size, ctl, ctl_len) or not fits(size, code, code_len)):
+        return None
+    control = asset[base + ctl:base + ctl + 0x880]
+    if not control.startswith(CONTROL_TAG) or struct.unpack_from('<I', control, 0x704)[0] != code_len:
+        return None
+    instructions = asset[base + code:base + code + code_len]
+    if instructions[:4] not in (b'\x78\x56\x34\x12', b'\x79\x56\x34\x12'):
+        return None
+    stage = stage_of(control, instructions)
+    if not stage:
+        return None
+    # Match the Switch 1 NVN cache key used by keys_hash in hle_nvn.c.
+    own, = struct.unpack_from('<I', control, 0x20)
+    key_control = control[:own] if 0x760 <= own < 0x880 else control
+    return hashlib.sha256(key_control + instructions).hexdigest()[:16], stage, instructions, control
 
 
 def shader_records(asset):
-    for base, size, descriptor in shader_programs(asset):
-        ctl, code, code_len, ctl_len = struct.unpack_from('<QQII', asset, base + descriptor + 8)
-        if (not ctl or not code or ctl_len < 0x880 or not 0 < code_len < 1 << 24
-                or not fits(size, ctl, ctl_len) or not fits(size, code, code_len)):
-            continue
-        control = asset[base + ctl:base + ctl + 0x880]
-        if not control.startswith(CONTROL_TAG) or struct.unpack_from('<I', control, 0x704)[0] != code_len:
-            continue
-        instructions = asset[base + code:base + code + code_len]
-        if instructions[:4] not in (b'\x78\x56\x34\x12', b'\x79\x56\x34\x12'):
-            continue
-        stage = stage_of(control, instructions)
-        if not stage:
-            continue
-        # Match the Switch 1 NVN cache key used by keys_hash in hle_nvn.c.
-        own, = struct.unpack_from('<I', control, 0x20)
-        key_control = control[:own] if 0x760 <= own < 0x880 else control
-        key = hashlib.sha256(key_control + instructions).hexdigest()[:16]
-        yield key, (stage + '_archive.bin', bytes(0x38) + instructions + control)
+    for base, size, descriptors in shader_programs(asset):
+        for descriptor in descriptors:
+            found = shader_stage(asset, base, size, descriptor)
+            if found:
+                key, stage, instructions, control = found
+                yield key, (stage + '_archive.bin', bytes(0x38) + instructions + control)
 
 
 class ArchiveCorpus:

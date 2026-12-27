@@ -1,5 +1,6 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
+- Added a developer tool that lists every shader program in the game files, the first step toward removing first-visit pauses on Vulkan.
 - Added a study of how mkw-recomp prepares its shaders and the plan for removing first-visit pauses on Vulkan.
 - First Vulkan Play also prepares the textures for every board and minigame, so boards open without a long texture pause.
 - Vulkan texture preparation skips a texture it cannot read instead of stopping.

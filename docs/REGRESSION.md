@@ -342,6 +342,9 @@ first archive that has it, in per-archive batches.
 When shader translation or batching changes, prepare the Windows preview archive list into two fresh
 scratch caches with `nxs_archive.py --jobs 1` and `--jobs 4`. The published `vk` folders must be
 byte-identical. Record the wall times from each run's final line.
+Run `deps/python/python.exe tools/nxshader/test_nxs_pairs.py` for the pipeline pair list: programs from archives and the
+executable, the file format, damaged files, and the causes in its report. After changing the shader readers, also write
+the list from a real dump and run `nxs_pairs.py report` over recorded histories. It must stay at 97% or more.
 Run `deps/python/python.exe tools/nxshader/test_nxs_cache.py` for the cached integer-input analysis.
 
 After renderer or setup changes, run the six-route NVIDIA validation suite with shaders produced only by
