@@ -90,7 +90,7 @@ class ProgramTests(unittest.TestCase):
                 (game / 'romfs' / 'Archive' / f'{name}.nx.bea').write_bytes(make_archive(b'_SHARCPK', shared, compressed=True))
             out = game / 'cache' / 'pipeline-pairs.bin'
             P.write(game, out, 1)
-            self.assertEqual(P.decode(out.read_bytes()), {
+            self.assertEqual(P.decode(out.read_bytes())[0], {
                 (self.v[2], '', '', 0): {P.EXECUTABLE},
                 (self.v[2], '', self.f[2], 0): {'one.nx.bea', 'two.nx.bea'}})
             self.assertEqual([path.name for path in out.parent.iterdir()], [out.name])
@@ -102,7 +102,8 @@ class ListFileTests(unittest.TestCase):
 
     def test_round_trip_is_stable(self):
         data = P.encode(self.PLACES)
-        self.assertEqual(P.decode(data), self.PLACES)
+        self.assertEqual(P.decode(data), (self.PLACES, {}))
+        self.assertEqual(P.decode(P.encode(self.PLACES, {A: 6})), (self.PLACES, {A: 6}))
         self.assertEqual(P.encode(dict(reversed(self.PLACES.items()))), data)
 
     def test_damaged_lists_are_refused(self):
@@ -153,7 +154,10 @@ class ExtraOutputTests(unittest.TestCase):
             for key, storage, locations in ((A, 3, [0]), (B, 1, [0]), (C, 1, [0, 1])):
                 words = self.module(storage, locations)
                 (Path(temp) / f'{key}.spv').write_bytes(struct.pack(f'<{len(words)}I', *words))
-            result = P.extra_outputs({(A, '', B, 0): {'x'}, (A, '', C, 0): {'x'}, (A, '', D, 0): {'x'}}, Path(temp))
+            places = {(A, '', B, 0): {'x'}, (A, '', C, 0): {'x'}, (A, '', D, 0): {'x'}}
+            found = P.interfaces(places, Path(temp), 1)
+        self.assertEqual(P.union_outputs(places, found), {A: 0b10})
+        result = P.extra_outputs(places, found)
         self.assertEqual((result['pairs checked'], result['pairs not translated yet']), (2, 1))
         self.assertEqual((result['pairs needing extra outputs'], result['vertex shaders needing extra outputs']), (1, 1))
         self.assertEqual(result['vertex shaders with several different sets'], 1)

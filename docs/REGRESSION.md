@@ -178,6 +178,10 @@ worker result completed before the bind, a bind waiting for an active job, a bin
 job, full-queue fallback, a failed compile and queue wrap. Also run a worker-enabled validation
 replay, a second board, and startup with worker requested but deferred pipeline creation disabled.
 
+After changing pipeline parts, the pair list reader or shader variants, build a route's parts with
+`--prepare-vulkan-pipeline-cache` under validation, then replay its entry with that cache and `NXRT_VK_PAIRS` set. The entry
+must log no `shader part compiled in a draw` line at Raceway or Minigame Bay, and no validation error. Compare captures with
+the default path. A cut, renamed or older `pipeline-pairs.bin` must be ignored with one log line.
 For experimental graphics pipeline libraries, compare `NXRT_VK_GPL=1` with the normal Vulkan path
 using the same checkpoint, shader prefetch setting, and empty pipeline caches. Try both publication
 orders when a linked pipeline and a whole pipeline compete for the same key. The winner's layout must

@@ -138,15 +138,28 @@ the resident graphics archive, whose standalone BNSH assets can be untagged. Tex
 and pipeline preparation use their own flags.
 
 `tools/nxshader/nxs_pairs.py` lists every shader program in `exefs/main` and the archives, with the files that use it.
-Setup and the renderer do not use the list yet. It is made from the game, so keep it in `_work/` and never commit it:
+Setup does not use the list yet. It is made from the game, so keep it in `_work/` and never commit it:
 
 ```powershell
-deps/python/python.exe -I tools/nxshader/nxs_pairs.py write --game <folder with exefs and romfs> --out _work/pipeline-pairs.bin
+deps/python/python.exe -I tools/nxshader/nxs_pairs.py write --game <folder with exefs and romfs> --cache <vk folder> --out _work/pipeline-pairs.bin
 deps/python/python.exe -I tools/nxshader/nxs_pairs.py report _work/pipeline-pairs.bin <history or folder> --cache <vk folder>
 ```
 
 `report` compares it with `pipelines-v1-*.tsv` histories, names the cause of each miss, and exits 1 below 97% coverage
-(`--min-percent`). The optional `--cache` counts vertex shaders that need extra outputs for a partner.
+(`--min-percent`). Give `--cache` a folder where every shader is translated: `write` records the extra outputs each vertex shader
+needs for its partners, and `report` counts them. To translate the shaders in the game's executable too, add
+`--executable <exefs/main>` to the `nxs_archive.py` command above.
+
+To build pipeline parts ahead, copy the list to `<game>_nvn/vk/pipeline-pairs.bin` and set `NXRT_VK_GPL=1`:
+
+- `Jamboree.exe --prepare-vulkan-pipeline-cache` builds every listed program into the pipeline cache without a window.
+- At launch nothing is built unless `NXRT_VK_PAIRS` names sources: `all`, or beginnings of names separated by commas, such as
+  `exefs/main,chara~,bd~bd04`. The same variable narrows the windowless build.
+- `NXRT_VK_PAIRS_THREADS` sets the worker count (default: half the logical processors).
+- `NXRT_VK_GPL_OPTIMIZE=0` keeps linked pipelines instead of replacing them with optimized builds.
+
+The log names each shader part compiled inside a draw and why it was not ready, and the periodic report counts them. During a
+prepared place's entry there should be none, apart from variants that depend on the bound textures or vertex formats.
 
 To prepare textures on Windows, use the same development install and the repeatable
 `--prewarm-vulkan-textures` flag. You can combine it with shader preparation.

@@ -20,7 +20,8 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'recompiler')]
+from nxloader import lz4_block
 import nxs_cache as C
 import nxs_front as F
 from nxs_live import stage_of, translate_batch
@@ -149,10 +150,32 @@ class ArchiveCorpus:
         return self.records[key]
 
 
+def executable_data(path):
+    """The data segment of a Switch executable (NSO), which holds the shaders the game's own code draws with"""
+    data = path.read_bytes()
+    if len(data) < 0x100 or data[:4] != b'NSO0':
+        raise ValueError(f'{path.name} is not a Switch executable')
+    flags, = struct.unpack_from('<I', data, 0xc)
+    offset, _, size = struct.unpack_from('<3I', data, 0x30)
+    packed = struct.unpack_from('<I', data, 0x68)[0] if flags & 4 else size
+    if not fits(len(data), offset, packed):
+        raise ValueError(f'{path.name} is cut short')
+    segment = data[offset:offset + packed]
+    if flags & 4:
+        segment = lz4_block(segment, size)
+    if len(segment) != size:
+        raise ValueError(f'{path.name} has a damaged data segment')
+    return segment
+
+
 def read_archive(path):
     with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
         assets = archive_assets(data, include_untagged_shaders=True)
         return dict(pair for asset in assets for pair in shader_records(asset))
+
+
+def read_executable(path):
+    return dict(shader_records(executable_data(path)))
 
 
 def say(message):
@@ -250,6 +273,7 @@ def main():
     parser.add_argument('--romfs', type=Path, required=True)
     parser.add_argument('--cache', type=Path, required=True)
     parser.add_argument('--archive', action='append', required=True, help='file name inside RomFS/Archive')
+    parser.add_argument('--executable', type=Path, help="the game's exefs/main, to prepare the shaders its own code draws with")
     parser.add_argument('--dotnet', default='dotnet')
     parser.add_argument('--jobs', type=int, default=1, help='translation batches run at once (1-4, default 1)')
     args = parser.parse_args()
@@ -268,8 +292,10 @@ def main():
         with tempfile.TemporaryDirectory(prefix='nxs_archive_') as work:
             builder = N.Builder(corpus, cache, translator, work, validate=False)
             cache.set_chain(builder.chain)
-            records, batches = plan_batches(((path.name, read_archive(path)) for path in paths),
-                                            lambda key: cache.lookup(key, builder.chain) is not None)
+            sources = [(path.name, read_archive(path)) for path in paths]
+            if args.executable:
+                sources.append(('exefs/main', read_executable(args.executable)))
+            records, batches = plan_batches(sources, lambda key: cache.lookup(key, builder.chain) is not None)
             read_time = time.monotonic() - started
             corpus.records = records
             total, done, failures = len(records), 0, 0

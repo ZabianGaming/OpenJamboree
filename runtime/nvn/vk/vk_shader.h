@@ -74,7 +74,8 @@ uint64_t vksh_materialize_ns(void);
 // the body uses: a vertex format of another numeric class then hands the shader Maxwell's register bits (an RGBA16I attribute sign-extended into a uint input,
 // a normalized one as float bits). The base shader when mask is 0 or the module cannot be retyped (logged)
 const vks_shader *vksh_vin_variant(const vks_shader *vs, uint32_t mask, const uint8_t ct[32]);
-const vks_shader *vksh_varying_variant(const vks_shader *vs, const vks_shader *fs);
+const vks_shader *vksh_varying_variant(const vks_shader *vs, const vks_shader *fs);   // with the outputs fs and the listed partners read
+void vksh_set_outputs(const char *key, uint32_t mask);   // those partners' outputs, by location; before the shader's first pipeline
 // M6 phase B: a fragment shader for dual-source blending (VKSH_FS_DUAL: output 1 as target 0's second source) and / or the alpha test (VKSH_FS_ALPHA: colour 0's alpha
 // compared with the reference by NVN's function, both in fragment push constants {uint function; float reference;}, before each return; the fragment discarded when it
 // fails). VKSH_FS_UINT0 and VKSH_FS_INT0 preserve register bits in an integer colour output 0.

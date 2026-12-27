@@ -1,8 +1,8 @@
 # How mkw-recomp is built, and what OpenJamboree takes from it
 
 Study of [adriadam10/mkw-recomp](https://github.com/adriadam10/mkw-recomp) (Mario Kart World, Switch 2, MIT) at commit
-`c092375` (2026-12-26), read against `feat/vulkan-nvn`. Written 2026-12-26 from both sources. Phase 1 of the
-plan is done; section 6 has the status of each phase.
+`c092375` (2026-12-26), read against `feat/vulkan-nvn`. Written 2026-12-26 from both sources. Phases 1 and 2
+of the plan are done; section 6 has the status of each phase.
 
 **Decision (owner, 2026-12-26):** follow his foundation closely. A longer one-time setup is acceptable when it makes
 play smoother. Replace the per-route fixes with one general flow.
@@ -167,10 +167,10 @@ play. He has not removed all stutter. Our bar should be our own frame-gap measur
 | Area | mkw-recomp | OpenJamboree Vulkan today | Gap |
 | --- | --- | --- | --- |
 | Shaders ahead of time | all, in setup | characters and board objects on first Play, boards and minigames in the background | finish in setup |
-| Shader pairs | `pipeline-pairs.bin` | `nxs_pairs.py` writes our own `pipeline-pairs.bin` (phase 1). Nothing reads it yet | use it (phase 2) |
+| Shader pairs | `pipeline-pairs.bin` | `nxs_pairs.py` writes our own `pipeline-pairs.bin` (phase 1). The renderer builds parts from it with `NXRT_VK_GPL=1` | run it in setup (phase 3) |
 | Unit compiled ahead | shader library | whole pipeline from a recorded history | **missing** |
 | First visit, new player | libraries ready | nothing ready, 3 to 6 s pauses (bug 64) | **the main problem** |
-| Pipeline libraries | default | `NXRT_VK_GPL=1`, off. Parts compile inside the first draw and are never replaced by an optimized build | finish it |
+| Pipeline libraries | default | `NXRT_VK_GPL=1`, off. Parts can be built ahead and are replaced by an optimized build (phase 2) | on by default once setup prepares them |
 | Setup compile threads | every core | one (`vkpl_prepare_setup` calls `pw_main` directly) | easy win |
 | Launch compile threads | every core, game waits | two, below normal priority, game runs | decide in phase 4 |
 | Missing pipeline | skip, or a bounded wait | compiled on the replay thread. With deferred recording the recorder waits instead | **stops the frame** |
@@ -231,7 +231,30 @@ These histories come mostly from Galleria and Raceway on one GPU. Minigame cover
   not measured.
 - **Setup misses the executable's shaders.** It translates archives only, so these are still translated during play.
 
-### Estimates, to be replaced by phase 3 measurements
+### Phase 2 results (2026-12-26, RTX 4060 Ti, i7-13700F)
+
+Longest frame gap in the 20 s after the place's archive opens. Background replays, diagnostics off, two runs per condition in
+both orders, textures and shaders ready, no history. The driver's own cache was a new empty folder for every run.
+"Prepared" runs got an application cache built beforehand from the files their route opens.
+
+| Place | Whole pipelines (today) | Parts prepared ahead | Shader parts compiled during entry |
+| --- | ---: | ---: | ---: |
+| Raceway | 3,026 / 3,818 ms | **339 / 329 ms** | 0 / 0 |
+| Minigame Bay | 4,642 / 4,630 ms | **213 / 328 ms** | 0 / 0 |
+| Galleria | 5,346 / 5,348 ms | **610 / 626 ms** | 10 / 8 |
+
+- **Preparing is what helps, not linking.** Raceway with linked parts and nothing prepared still paused for 3,284 ms.
+- **Galleria's leftovers are shader variants:** seven or eight fragment shaders sampling integer textures, one writing an integer
+  target, and one vertex shader with integer inputs. They depend on what is bound, so the list cannot name them. They cost
+  0.2 to 0.3 s and keep Galleria above phase 4's 0.4 s target. The recorded history does name them.
+- **Everything is cheaper than estimated.** All 25,351 parts built from cold in 48 s on 24 threads, in a 385 MB cache.
+- **Reloading is fast in the driver and slow on disk.** Creating all parts again took 3.0 s of driver time, 0.12 ms each, which
+  matches his figure. The whole pass took 75 s the first time and 12 s when Windows had the files in memory. The time goes
+  into about 50,000 loose shader files. Beside a booting game, 2,700 to 3,100 programs took 25 to 31 s.
+- Pictures matched at all three places, GPU time stayed in the same range, and validated replays of Raceway and Galleria logged
+  no errors.
+
+### Estimates made before phase 2 (superseded by the results above)
 
 - **Compile time:** 707 whole pipelines took 10.84 s on one thread, about 15 ms each. If a library costs about the same,
   25,100 take about 6.4 minutes of CPU time, so roughly 1 minute on 8 well-used cores. Drivers rarely scale perfectly.
@@ -258,8 +281,9 @@ These histories come mostly from Galleria and Raceway on one GPU. Minigame cover
 | Phase | State |
 | --- | --- |
 | 1. Pair list | **passed** 2026-12-26: 100% of recorded pipelines against a floor of 97% |
-| 2. Predictable libraries | next |
-| 3 to 7 | not started |
+| 2. Predictable libraries | **passed** 2026-12-26: no shader part compiled during Raceway entry, longest gap 3.0–3.8 s → 0.33–0.34 s |
+| 3. Warm step in setup | next |
+| 4 to 7 | not started |
 
 Each phase ends with a check. Do not start the next one until it passes. Use matched replays, two runs per condition in
 both orders, an empty application cache and no history. Record whether the driver's own cache was isolated.
@@ -285,17 +309,21 @@ both orders, an empty application cache and no history. Record whether the drive
 - Add the low-priority optimized build that replaces a fast link.
 - **Passes when** a prepared Raceway entry compiles no shader part inside a draw, with no validation errors and matching
   captures.
+- **Done.** Part keys hold the shader and static state only. Every layout has the same sets and push constants. The list carries
+  each vertex shader's output union, so the renderer needs no partner to compute it. `vk_pairs.c` builds the parts.
+- **Still open:** deferred pipeline creation (`NXRT_VK_DEFER_PIPELINES`) stays off with libraries. Decide in phase 5.
 
 ### Phase 3: the warm step
 
-- Turn `--prepare-vulkan-pipeline-cache` into the full step: every library, all cores, progress on stdout.
+- `--prepare-vulkan-pipeline-cache` with `NXRT_VK_GPL=1` already builds every library on worker threads (phase 2). Make it the
+  full step: all cores, progress on stdout.
 - Run it at the end of setup. Give it its own receipt keyed by GPU, driver, cache id and release.
 - Include his limits from the start: stall timeout, stuck list, free RAM floor, crash mark, not fatal.
 - Destroy each library once it is in the cache. Setup does not need them all alive, so RAM stays low.
 - Translate the shaders in `exefs/main` in setup as well.
 - Move board and minigame translation from the background into setup. Keep `shader_jobs()` tied to cores and RAM rather
   than a fixed maximum of 4.
-- Pack SPIR-V and reflection into one file.
+- Pack SPIR-V and reflection into one file. Phase 2 measured loose files as the main cost of reloading, so do this first.
 - **Passes when** a clean install completes, reports its real time and disk use, and survives a cancel and resume.
 
 ### Phase 4: loading by place

@@ -31,7 +31,8 @@ int vkpl_prepare_setup(void);
 
 /* One-shot setup uses the same pipeline implementation, without a window, guest code or save files. */
 int vk_prepare_pipeline_cache(void) {
-    vk_dev_opts opts = {0, 1, getenv("NXRT_VK_DEVICE")};
+    const char *validation = getenv("NXRT_VK_VALIDATION");
+    vk_dev_opts opts = {validation && atoi(validation), 1, getenv("NXRT_VK_DEVICE")};
     if (vk_dev_open(&opts, NULL, 0)) return 1;
     int result = 1;
     if (!vkpc_init()) {

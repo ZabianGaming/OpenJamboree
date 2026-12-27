@@ -10,6 +10,7 @@
 #include <wchar.h>
 
 void vkpc_note_created(int n);
+void vkpairs_stop(void);
 const wchar_t *vkpc_path(void);
 
 vkp_dyn g_vkp_dyn;
@@ -23,7 +24,7 @@ static int g_failed_mark;
 #define PIPE_FAILED ((void *)&g_failed_mark)
 // M6 phase B: the maps are shared by the replay and the prewarm threads (below); pipelines are made outside the lock, the first one put stays
 static SRWLOCK g_pl = SRWLOCK_INIT;
-typedef struct { VkPipeline pipeline; VkPipelineLayout layout; } gfx_pipeline;
+typedef struct { VkPipeline pipeline; VkPipelineLayout layout; } gfx_pipeline;   // pipeline changes once, when a linked one is replaced by its optimized build
 static __thread int t_prewarm;   // this thread is a prewarm thread: its pipelines count apart and are not listed again
 static void manifest_note_gfx(const vkp_gkey *k);
 static void manifest_note_cs(const vks_shader *cs);
@@ -260,107 +261,297 @@ static VkPipeline put_graphics(const vkp_gkey *key, VkPipeline pipeline, VkPipel
     ReleaseSRWLockExclusive(&g_pl);
     return pipeline;
 }
+// ---------- A key as Vulkan's create info, shared by whole pipelines, their parts and the optimized rebuilds ----------
+typedef struct {
+    VkPipelineShaderStageCreateInfo st[5]; uint32_t ns;
+    VkVertexInputAttributeDescription va[16]; VkVertexInputBindingDescription vb[17]; VkVertexInputBindingDivisorDescriptionKHR vd[17];
+    VkPipelineVertexInputDivisorStateCreateInfoKHR vds;
+    VkPipelineVertexInputStateCreateInfo vi;
+    VkPipelineInputAssemblyStateCreateInfo ia;
+    VkPipelineTessellationStateCreateInfo ts;
+    VkPipelineViewportDepthClipControlCreateInfoEXT dcc;
+    VkPipelineViewportStateCreateInfo vp;
+    VkPipelineRasterizationStateCreateInfo rs;
+    VkPipelineMultisampleStateCreateInfo ms;
+    VkPipelineDepthStencilStateCreateInfo ds;
+    VkPipelineColorBlendAttachmentState cba[8];
+    VkPipelineColorBlendStateCreateInfo cb;
+    VkDynamicState dyn[64];
+    VkPipelineDynamicStateCreateInfo dy;
+    VkFormat cf[8];
+    VkPipelineRenderingCreateInfo ri;
+    VkGraphicsPipelineCreateInfo ci;
+    const vks_shader *vs;   // the vertex shader as built, with the outputs its fragment partners need
+    int mesh;
+} gfx_desc;
+// colour: list the blend states as dynamic. A whole pipeline does so when it has colour targets; a shader part always, since it cannot know
+static void gfx_describe(const vkp_gkey *k, gfx_desc *d, int colour) {
+    memset(d, 0, sizeof *d);
+    d->mesh = k->sh[4] && k->sh[4]->mesh;   // no vertex input, input assembly or tessellation: those states may not be given
+    // Live draws, manifest prewarm and the pair list all come through here with the original shaders.
+    d->vs = k->sh[0];
+    if (!k->sh[2] && !k->sh[3] && !k->sh[4]) d->vs = vksh_varying_variant(d->vs, k->sh[1]);
+    for (int i = 0; i < 5; i++) if (k->sh[i]) {
+        const vks_shader *s = i == 0 ? d->vs : k->sh[i];
+        d->st[d->ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, vksh_stage_bit(s), s->mod, "main", NULL};
+    }
+    uint32_t nvd = 0;
+    for (int i = 0; i < k->nattr; i++) d->va[i] = (VkVertexInputAttributeDescription){k->attr[i].loc, k->attr[i].bind, (VkFormat)k->attr[i].fmt, k->attr[i].off};
+    for (int i = 0; i < k->nbind; i++) {
+        d->vb[i] = (VkVertexInputBindingDescription){i, k->bind[i].stride, (VkVertexInputRate)k->bind[i].rate};
+        if (k->bind[i].rate && k->bind[i].divisor != 1) d->vd[nvd++] = (VkVertexInputBindingDivisorDescriptionKHR){i, k->bind[i].divisor};
+    }
+    d->vds = (VkPipelineVertexInputDivisorStateCreateInfoKHR){VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_DIVISOR_STATE_CREATE_INFO_KHR, NULL, nvd, d->vd};
+    d->vi = (VkPipelineVertexInputStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nvd ? &d->vds : NULL, 0, k->nbind, d->vb, k->nattr, d->va};
+    static const VkPrimitiveTopology rep[4] = {VK_PRIMITIVE_TOPOLOGY_POINT_LIST, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_PRIMITIVE_TOPOLOGY_PATCH_LIST};
+    d->ia = (VkPipelineInputAssemblyStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, NULL, 0, rep[k->topo_class == VKP_TOPO_ANY ? 2 : k->topo_class & 3], VK_FALSE};
+    d->ts = (VkPipelineTessellationStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO, NULL, 0, k->patch_points ? k->patch_points : 3};
+    d->dcc = (VkPipelineViewportDepthClipControlCreateInfoEXT){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT, NULL, VK_TRUE};
+    d->vp = (VkPipelineViewportStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, k->depth_m1 && g_vk.has.depth_clip_control ? &d->dcc : NULL, 0, 0, NULL, 0, NULL};
+    d->rs = (VkPipelineRasterizationStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, NULL, 0, k->depth_clamp, VK_FALSE, vkp_polygon_mode(k->poly ? k->poly : NVN_POLYGON_MODE_FILL),
+                                                     VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE, VK_FALSE, 0, 0, 0, 1.0f};
+    d->ms = (VkPipelineMultisampleStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, NULL, 0, (VkSampleCountFlagBits)(k->samples ? k->samples : 1), VK_FALSE, 0, NULL, k->a2c, VK_FALSE};
+    d->ds = (VkPipelineDepthStencilStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    for (int i = 0; i < k->ncolor; i++) {
+        const vkp_att *a = &k->att[i];
+        d->cba[i] = (VkPipelineColorBlendAttachmentState){a->blend, (VkBlendFactor)a->src, (VkBlendFactor)a->dst, (VkBlendOp)a->op, (VkBlendFactor)a->srca, (VkBlendFactor)a->dsta, (VkBlendOp)a->opa, a->wmask};
+    }
+    d->cb = (VkPipelineColorBlendStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, NULL, 0, k->logic_en, (VkLogicOp)k->logic_op, k->ncolor, d->cba, {0, 0, 0, 0}};
+    static const VkDynamicState always[] = {
+        VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT, VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT, VK_DYNAMIC_STATE_LINE_WIDTH, VK_DYNAMIC_STATE_DEPTH_BIAS, VK_DYNAMIC_STATE_BLEND_CONSTANTS,
+        VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK, VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_FRONT_FACE,
+        VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE, VK_DYNAMIC_STATE_DEPTH_COMPARE_OP,
+        VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE, VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, VK_DYNAMIC_STATE_STENCIL_OP, VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE,
+        VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE, VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE};
+    VkDynamicState *dyn = d->dyn; uint32_t nd = 0;
+    for (unsigned i = 0; i < sizeof always / sizeof *always; i++) if (!d->mesh || (always[i] != VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY && always[i] != VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE)) dyn[nd++] = always[i];
+    if (g_vkp_dyn.vertex_input && !d->mesh) dyn[nd++] = VK_DYNAMIC_STATE_VERTEX_INPUT_EXT;
+    if (g_vkp_dyn.blend_enable && colour) dyn[nd++] = VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT;
+    if (g_vkp_dyn.blend_eq && colour) dyn[nd++] = VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT;
+    if (g_vkp_dyn.write_mask && colour) dyn[nd++] = VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT;
+    if (g_vkp_dyn.logic_op_enable) dyn[nd++] = VK_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT;
+    if (g_vkp_dyn.logic_op) dyn[nd++] = VK_DYNAMIC_STATE_LOGIC_OP_EXT;
+    if (g_vkp_dyn.a2c) dyn[nd++] = VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT;
+    if (g_vkp_dyn.polygon_mode) dyn[nd++] = VK_DYNAMIC_STATE_POLYGON_MODE_EXT;
+    if (g_vkp_dyn.depth_clamp) dyn[nd++] = VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT;
+    if (g_vkp_dyn.patch_points && k->sh[3] && !d->mesh) dyn[nd++] = VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT;
+    d->dy = (VkPipelineDynamicStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0, nd, dyn};
+    for (int i = 0; i < k->ncolor; i++) d->cf[i] = (VkFormat)k->cfmt[i];
+    d->ri = (VkPipelineRenderingCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, NULL, 0, k->ncolor, d->cf,
+                                            k->has_depth ? (VkFormat)k->dfmt : VK_FORMAT_UNDEFINED, k->has_stencil ? (VkFormat)k->dfmt : VK_FORMAT_UNDEFINED};
+    d->ci = (VkGraphicsPipelineCreateInfo){VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &d->ri, 0, d->ns, d->st, g_vkp_dyn.vertex_input || d->mesh ? NULL : &d->vi, d->mesh ? NULL : &d->ia,
+                                           k->sh[3] && !d->mesh ? &d->ts : NULL, &d->vp, &d->rs, &d->ms, &d->ds, &d->cb, &d->dy, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+}
+
 // ---------- Graphics pipeline libraries (NXRT_VK_GPL=1, VK_EXT_graphics_pipeline_library) ----------
-// A pipeline is four parts: vertex input, pre-rasterization shaders, fragment shader, fragment output. Each part is cached by what it depends on,
-// so later combinations can reuse it. Layouts are made with
-// independent sets, so a part made with one stage's set serves every pipeline with that stage. The linked pipeline keeps its own layout:
-// the replay binds its sets with it. Any part that cannot be made sends the pipeline down the whole-pipeline path, as before
-static vk_hmap g_gpl_parts = {32}, g_gpl_ilay = {sizeof(VkDescriptorSetLayout) * 6};
-static _Atomic uint64_t g_st_gpl_linked, g_st_gpl_failed, g_st_gpl_parts, g_st_gpl_part_ns;
-static int g_gpl_on;
-// A layout with independent sets: the given sets, VK_NULL_HANDLE where a part does not use one; push constants for the alpha test when pc
-static VkPipelineLayout gpl_layout(const VkDescriptorSetLayout s5[5], int nset, int pc) {
-    VkDescriptorSetLayout key[6]; memcpy(key, s5, 5 * sizeof *s5); key[5] = (VkDescriptorSetLayout)(uintptr_t)(pc | nset << 4);
+// After mkw-recomp's runtime/gfx/vk/pipe/vk_pipe_gpl.c (docs/MKW_RECOMP_STUDY.md). A pipeline is four parts: vertex input, pre-rasterization
+// shaders, fragment shader, fragment output. The two with shaders are slow to build, so their keys hold only what can be known without a draw:
+// the shader, and state this device cannot set dynamically. That lets vk_pairs.c build them ahead from the game's own list of programs, and a
+// draw then only links. No attachment format and nothing about the other stage may enter those two keys.
+// Every layout has the same number of sets and the same push constants, so a part's layout depends on its own shaders alone. The linked pipeline
+// keeps its own layout: the replay binds its sets with it. Any part that cannot be made sends the pipeline down the whole-pipeline path.
+// A linked pipeline is not optimized across its parts, so a low-priority thread builds the whole one and puts it in its place.
+static vk_hmap g_gpl_parts = {32}, g_gpl_ilay = {sizeof(VkDescriptorSetLayout) * 5};
+static struct { _Atomic uint64_t linked, failed, parts, part_ns, ahead, draw, draw_ns, waits, optimized; } g_gst;
+static int g_gpl_on, g_gpl_nset;
+static __thread int t_ahead;   // this thread builds parts ahead of any draw: it does not wait for a part another thread is building
+static int g_building_mark;
+#define PIPE_BUILDING ((void *)&g_building_mark)
+static CONDITION_VARIABLE g_part_done = CONDITION_VARIABLE_INIT;   // with g_pl: a part left the building state
+enum { PART_INPUT = 1, PART_PRE, PART_FRAGMENT, PART_OUTPUT };
+// A layout with independent sets: the given sets, VK_NULL_HANDLE where a part does not use one
+static VkPipelineLayout gpl_layout(const VkDescriptorSetLayout sets[5]) {
     AcquireSRWLockExclusive(&g_pl);
-    VkPipelineLayout l = (VkPipelineLayout)vk_hm_get(&g_gpl_ilay, key);
+    VkPipelineLayout l = (VkPipelineLayout)vk_hm_get(&g_gpl_ilay, sets);
     if (!l) {
-        VkPushConstantRange pr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, VKP_ALPHA_PC_SIZE};
-        VkPipelineLayoutCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT, (uint32_t)nset, s5, pc ? 1u : 0u, pc ? &pr : NULL};
-        if (vkCreatePipelineLayout(g_vk.dev, &ci, NULL, &l) != VK_SUCCESS) l = VK_NULL_HANDLE; else { vk_hm_put(&g_gpl_ilay, key, (void *)l); g_st.layouts++; }
+        VkPushConstantRange pr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, VKP_ALPHA_PC_SIZE};   // the alpha test's, in every layout
+        VkPipelineLayoutCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, NULL, VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT, (uint32_t)g_gpl_nset, sets, 1, &pr};
+        if (vkCreatePipelineLayout(g_vk.dev, &ci, NULL, &l) != VK_SUCCESS) l = VK_NULL_HANDLE; else { vk_hm_put(&g_gpl_ilay, sets, (void *)l); g_st.layouts++; }
     }
     ReleaseSRWLockExclusive(&g_pl);
     return l;
 }
-// One part, made once for its key (a 32-byte digest of everything the part depends on)
-static VkPipeline gpl_part(const uint8_t key[32], VkGraphicsPipelineCreateInfo *ci, VkGraphicsPipelineLibraryFlagsEXT what) {
-    AcquireSRWLockShared(&g_pl); void *hit = vk_hm_get(&g_gpl_parts, key); ReleaseSRWLockShared(&g_pl);
-    if (hit == PIPE_FAILED) return VK_NULL_HANDLE;
-    if (hit) return (VkPipeline)hit;
-    uint64_t t0 = now_ns();
-    VkGraphicsPipelineLibraryCreateInfoEXT li = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, ci->pNext, what};
-    const void *saved = ci->pNext; ci->pNext = &li; VkPipelineCreateFlags sf = ci->flags;
-    ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT;
-    VkPipeline p = VK_NULL_HANDLE;
-    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, ci, NULL, &p);
-    ci->pNext = saved; ci->flags = sf;
-    if (r != VK_SUCCESS) { static _Atomic int n; if (n++ < 8) VKRED("pipeline part %#x could not be made (%d): whole pipelines for it", what, r); p = VK_NULL_HANDLE; }
-    AcquireSRWLockExclusive(&g_pl);
-    void *there = vk_hm_get(&g_gpl_parts, key);
-    if (there && there != PIPE_FAILED) { ReleaseSRWLockExclusive(&g_pl); if (p) vkDestroyPipeline(g_vk.dev, p, NULL); return (VkPipeline)there; }
-    vk_hm_put(&g_gpl_parts, key, p ? (void *)p : PIPE_FAILED); g_st_gpl_parts++; g_st_gpl_part_ns += now_ns() - t0;
-    ReleaseSRWLockExclusive(&g_pl);
-    if (p) vkpc_note_created(1);
-    return p;
+// The layouts of a key: whole (every stage's set), and what each shader part uses. 0 when a stage's set is outside this device's limit
+static int gpl_layouts(const vkp_gkey *k, VkPipelineLayout *whole, VkPipelineLayout *pre, VkPipelineLayout *frag) {
+    VkDescriptorSetLayout all[5], p[5], f[5];
+    for (int i = 0; i < 5; i++) { all[i] = i < g_gpl_nset ? vksh_empty_dsl() : VK_NULL_HANDLE; p[i] = f[i] = VK_NULL_HANDLE; }
+    for (int i = 0; i < 5; i++) if (k->sh[i]) {
+        int set = vksh_set_of(k->sh[i]->stage); if (set >= g_gpl_nset) return 0;
+        all[set] = k->sh[i]->dsl; if (i == 1) f[set] = k->sh[i]->dsl; else p[set] = k->sh[i]->dsl;
+    }
+    if (whole && !(*whole = gpl_layout(all))) return 0;
+    return (!pre || (*pre = gpl_layout(p))) && (!frag || (*frag = gpl_layout(f)));
 }
 static void dig(uint8_t out[32], uint32_t tag, const void *a, size_t na) {   // the part's key: tag + FNV-1a over its inputs, twice with different seeds
     uint64_t h1 = 1469598103934665603ull ^ tag, h2 = 0x9E3779B97F4A7C15ull ^ tag; const uint8_t *p = a;
     for (size_t i = 0; i < na; i++) { h1 = (h1 ^ p[i]) * 1099511628211ull; h2 = (h2 ^ p[i]) * 0x100000001B3ull + 0x632BE59BD9B4E019ull; }
     memset(out, 0, 32); memcpy(out, &tag, 4); memcpy(out + 8, &h1, 8); memcpy(out + 16, &h2, 8); memcpy(out + 24, &na, 8);
 }
-// The four parts of ci (the whole-pipeline description vkp_graphics built) and their link
-static VkPipeline gpl_link(const vkp_gkey *k, const vks_shader *vs, VkGraphicsPipelineCreateInfo *ci, VkPipelineLayout *out_layout) {
-    int mesh = k->sh[4] && k->sh[4]->mesh, pc = k->sh[1] && k->sh[1]->alpha;
-    VkDescriptorSetLayout all[5], pre[5], frag[5]; int nset = 1;
-    for (int i = 0; i < 5; i++) { all[i] = vksh_empty_dsl(); pre[i] = frag[i] = VK_NULL_HANDLE; }
-    for (int i = 0; i < 5; i++) if (k->sh[i]) { int set = vksh_set_of(k->sh[i]->stage); all[set] = k->sh[i]->dsl; if (set + 1 > nset) nset = set + 1; if (i == 1) frag[set] = k->sh[i]->dsl; else pre[set] = k->sh[i]->dsl; }
-    // a part's layout has VK_NULL_HANDLE where it uses no set (independent sets): the link's layout has the rest, empty sets where no stage is
-    VkPipelineLayout lall = gpl_layout(all, nset, pc), lpre = gpl_layout(pre, nset, pc), lfrag = gpl_layout(frag, nset, pc);
-    if (!lall || !lpre || !lfrag) return VK_NULL_HANDLE;
-    VkGraphicsPipelineCreateInfo c; VkPipeline parts[4]; uint8_t key[32];
-    // vertex input: the input assembly and (unless dynamic) the vertex layout
-    { struct { uint8_t mesh, topo, nattr, nbind; uint8_t a[sizeof k->attr + sizeof k->bind]; } in; memset(&in, 0, sizeof in);
-      in.mesh = (uint8_t)mesh; in.topo = k->topo_class; in.nattr = k->nattr; in.nbind = k->nbind; memcpy(in.a, k->attr, sizeof k->attr); memcpy(in.a + sizeof k->attr, k->bind, sizeof k->bind);
-      dig(key, 1, &in, sizeof in);
-      c = (VkGraphicsPipelineCreateInfo){VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, NULL, 0, 0, NULL, ci->pVertexInputState, ci->pInputAssemblyState, NULL, NULL, NULL, NULL, NULL, NULL, ci->pDynamicState, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
-      parts[0] = mesh ? VK_NULL_HANDLE : gpl_part(key, &c, VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT);
-      if (!mesh && !parts[0]) return VK_NULL_HANDLE; }
-    // pre-rasterization: every stage but the fragment shader, viewport, rasterization, tessellation
-    { VkPipelineShaderStageCreateInfo st[5]; uint32_t ns = 0; const void *keys[5] = {0};
-      for (uint32_t i = 0; i < ci->stageCount; i++) if (ci->pStages[i].stage != VK_SHADER_STAGE_FRAGMENT_BIT) st[ns++] = ci->pStages[i];
-      for (int i = 0; i < 5; i++) if (i != 1) keys[i] = i == 0 ? vs : k->sh[i];
-      struct { const void *sh[5]; VkPipelineLayout l; uint8_t m1, clamp, poly, patch; } in; memset(&in, 0, sizeof in);
-      memcpy(in.sh, keys, sizeof keys); in.l = lpre; in.m1 = k->depth_m1; in.clamp = k->depth_clamp; in.poly = k->poly; in.patch = k->patch_points;
-      dig(key, 2, &in, sizeof in);
-      c = (VkGraphicsPipelineCreateInfo){VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, ci->pNext, 0, ns, st, NULL, NULL, ci->pTessellationState, ci->pViewportState, ci->pRasterizationState, NULL, NULL, NULL, ci->pDynamicState, lpre, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
-      parts[1] = gpl_part(key, &c, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT);
-      if (!parts[1]) return VK_NULL_HANDLE; }
-    // fragment shader: its stage, depth / stencil, multisampling (and the depth / stencil formats it renders with)
-    { VkPipelineShaderStageCreateInfo st[1]; uint32_t ns = 0;
-      for (uint32_t i = 0; i < ci->stageCount; i++) if (ci->pStages[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT) st[ns++] = ci->pStages[i];
-      const VkPipelineRenderingCreateInfo *ri = ci->pNext; VkPipelineRenderingCreateInfo fri = *ri; fri.colorAttachmentCount = 0; fri.pColorAttachmentFormats = NULL;
-      struct { const void *fs; VkPipelineLayout l; uint32_t df; uint8_t hd, hs, samples, a2c; } in; memset(&in, 0, sizeof in);
-      in.fs = k->sh[1]; in.l = lfrag; in.df = k->dfmt; in.hd = k->has_depth; in.hs = k->has_stencil; in.samples = k->samples; in.a2c = k->a2c;
-      dig(key, 3, &in, sizeof in);
-      c = (VkGraphicsPipelineCreateInfo){VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &fri, 0, ns, ns ? st : NULL, NULL, NULL, NULL, NULL, NULL, ci->pMultisampleState, ci->pDepthStencilState, NULL, ci->pDynamicState, lfrag, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
-      parts[2] = gpl_part(key, &c, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT);
-      if (!parts[2]) return VK_NULL_HANDLE; }
-    // fragment output: the targets' formats, blending, multisampling
-    { struct { uint32_t cf[8], df; uint8_t n, hd, hs, samples, a2c, logic_en, logic_op; vkp_att att[8]; } in; memset(&in, 0, sizeof in);
-      memcpy(in.cf, k->cfmt, sizeof in.cf); in.df = k->dfmt; in.n = k->ncolor; in.hd = k->has_depth; in.hs = k->has_stencil; in.samples = k->samples; in.a2c = k->a2c; in.logic_en = k->logic_en; in.logic_op = k->logic_op; memcpy(in.att, k->att, sizeof in.att);
-      dig(key, 4, &in, sizeof in);
-      c = (VkGraphicsPipelineCreateInfo){VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, ci->pNext, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, ci->pMultisampleState, NULL, ci->pColorBlendState, ci->pDynamicState, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
-      parts[3] = gpl_part(key, &c, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT);
-      if (!parts[3]) return VK_NULL_HANDLE; }
-    // the link (no link-time optimization: fast)
-    VkPipeline libs[4]; uint32_t nl = 0; for (int i = 0; i < 4; i++) if (parts[i]) libs[nl++] = parts[i];
-    VkPipelineLibraryCreateInfoKHR lci = {VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR, NULL, nl, libs};
-    c = (VkGraphicsPipelineCreateInfo){VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &lci, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, lall, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+static void note_draw_part(int part, const vkp_gkey *k, const gfx_desc *d, uint64_t ns) {   // what was not built ahead
+    g_gst.draw++; g_gst.draw_ns += ns;
+    static _Atomic int n; if (n++ >= 400) return;
+    const vks_shader *s = part == PART_PRE ? d->vs : k->sh[1];
+    VKLOG("shader part compiled in a draw: %s %s, %.1f ms (vertex input %#x, fragment flags %u, fetch types %llx, added outputs %#x, depth mode %u, samples %u)",
+          part == PART_PRE ? "vertex" : "fragment", s ? s->key : "-", ns / 1e6, s ? s->vin_mask : 0, s ? s->fs_flags : 0, s ? (unsigned long long)s->fetch_types : 0ull,
+          d->vs && d->vs->base ? d->vs->varying_locs & ~d->vs->base->varying_locs : 0, k->depth_m1, k->samples);
+}
+// One part, made once for its key (a 32-byte digest of everything it depends on). A draw waits for a part another thread is building
+static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCreateInfo *ci, const vkp_gkey *k, const gfx_desc *d) {
+    static const VkGraphicsPipelineLibraryFlagsEXT what[] = {0,
+        VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT,
+        VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT};
+    AcquireSRWLockShared(&g_pl); void *hit = vk_hm_get(&g_gpl_parts, key); ReleaseSRWLockShared(&g_pl);
+    if (!hit || hit == PIPE_BUILDING) {
+        AcquireSRWLockExclusive(&g_pl);
+        hit = vk_hm_get(&g_gpl_parts, key);
+        if (hit == PIPE_BUILDING && t_ahead) { ReleaseSRWLockExclusive(&g_pl); return VK_NULL_HANDLE; }
+        if (hit == PIPE_BUILDING) g_gst.waits++;
+        while (hit == PIPE_BUILDING) { SleepConditionVariableSRW(&g_part_done, &g_pl, INFINITE, 0); hit = vk_hm_get(&g_gpl_parts, key); }
+        if (!hit) vk_hm_put(&g_gpl_parts, key, PIPE_BUILDING);
+        ReleaseSRWLockExclusive(&g_pl);
+    }
+    if (hit == PIPE_FAILED) return VK_NULL_HANDLE;
+    if (hit) return (VkPipeline)hit;
+    uint64_t t0 = now_ns();
+    VkGraphicsPipelineLibraryCreateInfoEXT li = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, (void *)ci->pNext, what[part]};
+    ci->pNext = &li; ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
     VkPipeline p = VK_NULL_HANDLE;
-    if (vkCreateGraphicsPipelines(g_vk.dev, VK_NULL_HANDLE, 1, &c, NULL, &p) != VK_SUCCESS) { static _Atomic int n; if (n++ < 8) VKRED("a pipeline could not be linked from its parts: made whole"); return VK_NULL_HANDLE; }
-    *out_layout = lall;
+    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, ci, NULL, &p);
+    uint64_t ns = now_ns() - t0;
+    if (r != VK_SUCCESS) { static _Atomic int n; if (n++ < 8) VKRED("pipeline part %d could not be made (%d): whole pipelines for it", part, r); p = VK_NULL_HANDLE; }
+    AcquireSRWLockExclusive(&g_pl);
+    vk_hm_put(&g_gpl_parts, key, p ? (void *)p : PIPE_FAILED);
+    ReleaseSRWLockExclusive(&g_pl);
+    WakeAllConditionVariable(&g_part_done);
+    g_gst.parts++; g_gst.part_ns += ns;
+    if (t_prewarm) g_gst.ahead++; else if (part == PART_PRE || part == PART_FRAGMENT) note_draw_part(part, k, d, ns);
+    if (p) vkpc_note_created(1);
     return p;
 }
-uint64_t vkp_gpl_stats(uint64_t *linked, uint64_t *failed, uint64_t *part_ns) { *linked = g_st_gpl_linked; *failed = g_st_gpl_failed; *part_ns = g_st_gpl_part_ns; return g_st_gpl_parts; }
+// No attachment format belongs to these two: Vulkan ignores them here, but a driver's cache key might not. The struct is a local one because the
+// validation layer writes into it (a shared constant crashed there)
+static VkPipeline gpl_pre(const vkp_gkey *k, const gfx_desc *d, VkPipelineLayout layout) {   // every stage but the fragment shader, viewport, rasterization, tessellation
+    VkPipelineRenderingCreateInfo none = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+    VkPipelineShaderStageCreateInfo st[5]; uint32_t ns = 0; uint8_t key[32];
+    for (uint32_t i = 0; i < d->ns; i++) if (d->st[i].stage != VK_SHADER_STAGE_FRAGMENT_BIT) st[ns++] = d->st[i];
+    struct { const void *sh[4]; uint8_t m1, clamp, poly, patch; } in; memset(&in, 0, sizeof in);
+    in.sh[0] = d->vs; in.sh[1] = k->sh[2]; in.sh[2] = k->sh[3]; in.sh[3] = k->sh[4];
+    in.m1 = k->depth_m1; in.clamp = k->depth_clamp; in.poly = k->poly; in.patch = k->patch_points;
+    dig(key, PART_PRE, &in, sizeof in);
+    VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &none, 0, ns, st, NULL, NULL, d->ci.pTessellationState, &d->vp, &d->rs, NULL, NULL, NULL, &d->dy, layout, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+    return gpl_part(PART_PRE, key, &c, k, d);
+}
+static VkPipeline gpl_fragment(const vkp_gkey *k, const gfx_desc *d, VkPipelineLayout layout) {   // its stage, depth / stencil, multisampling
+    VkPipelineRenderingCreateInfo none = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
+    const VkPipelineShaderStageCreateInfo *st = NULL; uint8_t key[32];
+    for (uint32_t i = 0; i < d->ns; i++) if (d->st[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT) st = &d->st[i];
+    struct { const void *fs; uint8_t samples, a2c; } in; memset(&in, 0, sizeof in);
+    in.fs = k->sh[1]; in.samples = k->samples; in.a2c = k->a2c;
+    dig(key, PART_FRAGMENT, &in, sizeof in);
+    VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &none, 0, st != NULL, st, NULL, NULL, NULL, NULL, NULL, &d->ms, &d->ds, NULL, &d->dy, layout, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+    return gpl_part(PART_FRAGMENT, key, &c, k, d);
+}
+// The four parts of a key and their link. d comes from gfx_describe with the key's own colour targets
+static VkPipeline gpl_link(const vkp_gkey *k, const gfx_desc *d, VkPipelineLayout *layout) {
+    VkPipelineLayout whole, lpre, lfrag; VkPipeline libs[4]; uint32_t nl = 0; uint8_t key[32];
+    if (!gpl_layouts(k, &whole, &lpre, &lfrag)) return VK_NULL_HANDLE;
+    gfx_desc shaders; gfx_describe(k, &shaders, 1);   // the shader parts list every dynamic state, as the ones built ahead do
+    if (!(libs[nl++] = gpl_pre(k, &shaders, lpre)) || !(libs[nl++] = gpl_fragment(k, &shaders, lfrag))) return VK_NULL_HANDLE;
+    if (!d->mesh) {   // vertex input: the input assembly and (unless dynamic) the vertex layout
+        struct { uint8_t topo, nattr, nbind; uint8_t a[sizeof k->attr + sizeof k->bind]; } in; memset(&in, 0, sizeof in);
+        in.topo = k->topo_class; in.nattr = k->nattr; in.nbind = k->nbind; memcpy(in.a, k->attr, sizeof k->attr); memcpy(in.a + sizeof k->attr, k->bind, sizeof k->bind);
+        dig(key, PART_INPUT, &in, sizeof in);
+        VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, NULL, 0, 0, NULL, d->ci.pVertexInputState, d->ci.pInputAssemblyState, NULL, NULL, NULL, NULL, NULL, NULL, &d->dy, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+        if (!(libs[nl++] = gpl_part(PART_INPUT, key, &c, k, d))) return VK_NULL_HANDLE;
+    }
+    {   // fragment output: the targets' formats, blending, multisampling
+        struct { uint32_t cf[8], df; uint8_t n, hd, hs, samples, a2c, logic_en, logic_op; vkp_att att[8]; } in; memset(&in, 0, sizeof in);
+        memcpy(in.cf, k->cfmt, sizeof in.cf); in.df = k->dfmt; in.n = k->ncolor; in.hd = k->has_depth; in.hs = k->has_stencil; in.samples = k->samples; in.a2c = k->a2c; in.logic_en = k->logic_en; in.logic_op = k->logic_op; memcpy(in.att, k->att, sizeof in.att);
+        dig(key, PART_OUTPUT, &in, sizeof in);
+        VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &d->ri, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, &d->ms, NULL, &d->cb, &d->dy, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+        if (!(libs[nl++] = gpl_part(PART_OUTPUT, key, &c, k, d))) return VK_NULL_HANDLE;
+    }
+    VkPipelineLibraryCreateInfoKHR lci = {VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR, NULL, nl, libs};
+    VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &lci, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, whole, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+    VkPipeline p = VK_NULL_HANDLE;
+    if (vkCreateGraphicsPipelines(g_vk.dev, VK_NULL_HANDLE, 1, &c, NULL, &p) != VK_SUCCESS) { static _Atomic int n; if (n++ < 8) VKRED("a pipeline could not be linked from its parts: made whole"); return VK_NULL_HANDLE; }
+    *layout = whole;
+    return p;
+}
+int vkp_parts_on(void) { return g_gpl_on; }
+// The shader parts of one program, built ahead of any draw with the state nearly every recorded pipeline has (vk_pairs.c)
+void vkp_prepare_parts(const vks_shader *vs, const vks_shader *gs, const vks_shader *fs) {
+    vkp_gkey k; memset(&k, 0, sizeof k);
+    k.sh[0] = vs; k.sh[1] = fs; k.sh[2] = gs; k.samples = 1;
+    k.topo_class = g_vkp_dyn.topo_unrestricted ? VKP_TOPO_ANY : 2;
+    if (!g_vkp_dyn.polygon_mode) k.poly = NVN_POLYGON_MODE_FILL;
+    VkPipelineLayout pre, frag;
+    if (!g_gpl_on || !gpl_layouts(&k, NULL, &pre, &frag)) return;
+    gfx_desc d; gfx_describe(&k, &d, 1);
+    t_prewarm = t_ahead = 1;
+    if (vs) gpl_pre(&k, &d, pre);
+    gpl_fragment(&k, &d, frag);   // without a fragment shader too: a depth-only pipeline links the empty one
+    t_prewarm = t_ahead = 0;
+}
+void vkp_prepare_compute(const vks_shader *cs) { VkPipelineLayout l; t_prewarm = 1; vkp_compute(cs, &l); t_prewarm = 0; }
+
+// The optimized rebuilds: linked pipelines in the order they were first drawn, on one thread at the lowest priority
+static struct { SRWLOCK lk; CONDITION_VARIABLE wake; vkp_gkey *q; size_t head, n, cap; HANDLE th; int stop, off; VkPipeline *old; size_t nold, oldcap; } g_opt;
+static unsigned __stdcall opt_main(void *a) {
+    (void)a;
+    SetThreadDescription(GetCurrentThread(), L"vk pipeline optimizer");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    for (;;) {
+        AcquireSRWLockExclusive(&g_opt.lk);
+        while (!g_opt.stop && g_opt.head == g_opt.n) SleepConditionVariableSRW(&g_opt.wake, &g_opt.lk, INFINITE, 0);
+        if (g_opt.stop) { ReleaseSRWLockExclusive(&g_opt.lk); return 0; }
+        vkp_gkey k = g_opt.q[g_opt.head++];
+        if (g_opt.head == g_opt.n) g_opt.head = g_opt.n = 0;
+        ReleaseSRWLockExclusive(&g_opt.lk);
+        gfx_desc d; gfx_describe(&k, &d, k.ncolor); VkPipeline p = VK_NULL_HANDLE;
+        // The linked pipeline's layout, so descriptor sets bound for one serve the other. On failure the linked one stays
+        if (!gpl_layouts(&k, &d.ci.layout, NULL, NULL) || vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &d.ci, NULL, &p) != VK_SUCCESS) continue;
+        AcquireSRWLockExclusive(&g_pl);
+        if (g_opt.nold == g_opt.oldcap) {
+            size_t cap = g_opt.oldcap ? g_opt.oldcap * 2 : 256; VkPipeline *old = realloc(g_opt.old, cap * sizeof *old);
+            if (old) { g_opt.old = old; g_opt.oldcap = cap; }
+        }
+        gfx_pipeline *e = vk_hm_get(&g_gfx, &k);
+        if (e && e != PIPE_FAILED && g_opt.nold < g_opt.oldcap) {   // the GPU may still use the old one: kept until shutdown
+            g_opt.old[g_opt.nold++] = e->pipeline; e->pipeline = p; p = VK_NULL_HANDLE; g_gst.optimized++;
+        }
+        ReleaseSRWLockExclusive(&g_pl);
+        if (p) vkDestroyPipeline(g_vk.dev, p, NULL);
+        vkpc_note_created(1);
+    }
+}
+static void optimize_later(const vkp_gkey *k) {
+    if (g_opt.off) return;
+    AcquireSRWLockExclusive(&g_opt.lk);
+    if (g_opt.n == g_opt.cap) {
+        size_t cap = g_opt.cap ? g_opt.cap * 2 : 256; vkp_gkey *q = realloc(g_opt.q, cap * sizeof *q);
+        if (q) { g_opt.q = q; g_opt.cap = cap; }
+    }
+    if (g_opt.n < g_opt.cap) g_opt.q[g_opt.n++] = *k;
+    if (!g_opt.th) g_opt.th = (HANDLE)_beginthreadex(NULL, 0, opt_main, NULL, 0, NULL);
+    ReleaseSRWLockExclusive(&g_opt.lk);
+    WakeConditionVariable(&g_opt.wake);
+}
+static void optimize_stop(void) {
+    AcquireSRWLockExclusive(&g_opt.lk); g_opt.stop = 1; ReleaseSRWLockExclusive(&g_opt.lk);
+    WakeAllConditionVariable(&g_opt.wake);
+    if (g_opt.th) { WaitForSingleObject(g_opt.th, INFINITE); CloseHandle(g_opt.th); }
+    for (size_t i = 0; i < g_opt.nold; i++) vkDestroyPipeline(g_vk.dev, g_opt.old[i], NULL);
+    free(g_opt.q); free(g_opt.old);
+    memset(&g_opt, 0, sizeof g_opt);
+}
+void vkp_gpl_report(void) {
+    if (!g_gst.parts) return;
+    VKLOG("pipelines linked from parts so far: %llu (%llu made whole instead, %llu replaced by their optimized build); %llu parts made, %.0f ms, %llu of them ahead; "
+          "shader parts compiled in draws: %llu, %.0f ms; draws that waited for a part: %llu",
+          (unsigned long long)g_gst.linked, (unsigned long long)g_gst.failed, (unsigned long long)g_gst.optimized, (unsigned long long)g_gst.parts,
+          g_gst.part_ns / 1e6, (unsigned long long)g_gst.ahead, (unsigned long long)g_gst.draw, g_gst.draw_ns / 1e6, (unsigned long long)g_gst.waits);
+}
 static __thread struct { vkp_gkey k; VkPipeline p; VkPipelineLayout l; int ok; } t_last;   // M6 phase B: consecutive draws often share their pipeline
 static int pipe_stats_wanted(const vkp_gkey *k); static void pipe_stats_report(VkPipeline p, const vkp_gkey *k);   // NXRT_VK_PIPE_STATS, below
 int vkp_graphics_cached(const vkp_gkey *k, VkPipeline *pipeline, VkPipelineLayout *layout) {
@@ -392,82 +583,30 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
     if (vkp_graphics_cached(k, &cached, layout)) return cached;
     *layout = vkp_layout(k->sh);
     uint64_t t0 = now_ns();
-    VkPipelineShaderStageCreateInfo st[5]; uint32_t ns = 0;
-    int mesh = k->sh[4] && k->sh[4]->mesh;   // no vertex input, input assembly or tessellation: those states may not be given
-    // Both the live replay and manifest prewarm come through here with the original shader pair.
-    const vks_shader *vs = k->sh[0];
-    if (!k->sh[2] && !k->sh[3] && !k->sh[4]) vs = vksh_varying_variant(vs, k->sh[1]);
-    for (int i = 0; i < 5; i++) if (k->sh[i]) {
-        const vks_shader *s = i == 0 ? vs : k->sh[i];
-        st[ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, vksh_stage_bit(s), s->mod, "main", NULL};
-    }
-    VkVertexInputAttributeDescription va[16]; VkVertexInputBindingDescription vb[17]; VkVertexInputBindingDivisorDescriptionKHR vd[17]; uint32_t nvd = 0;
-    for (int i = 0; i < k->nattr; i++) va[i] = (VkVertexInputAttributeDescription){k->attr[i].loc, k->attr[i].bind, (VkFormat)k->attr[i].fmt, k->attr[i].off};
-    for (int i = 0; i < k->nbind; i++) {
-        vb[i] = (VkVertexInputBindingDescription){i, k->bind[i].stride, (VkVertexInputRate)k->bind[i].rate};
-        if (k->bind[i].rate && k->bind[i].divisor != 1) vd[nvd++] = (VkVertexInputBindingDivisorDescriptionKHR){i, k->bind[i].divisor};
-    }
-    VkPipelineVertexInputDivisorStateCreateInfoKHR vds = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_DIVISOR_STATE_CREATE_INFO_KHR, NULL, nvd, vd};
-    VkPipelineVertexInputStateCreateInfo vi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, nvd ? &vds : NULL, 0, k->nbind, vb, k->nattr, va};
-    static const VkPrimitiveTopology rep[4] = {VK_PRIMITIVE_TOPOLOGY_POINT_LIST, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VK_PRIMITIVE_TOPOLOGY_PATCH_LIST};
-    VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, NULL, 0, rep[k->topo_class == VKP_TOPO_ANY ? 2 : k->topo_class & 3], VK_FALSE};
-    VkPipelineTessellationStateCreateInfo ts = {VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO, NULL, 0, k->patch_points ? k->patch_points : 3};
-    VkPipelineViewportDepthClipControlCreateInfoEXT dcc = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT, NULL, VK_TRUE};
-    VkPipelineViewportStateCreateInfo vp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, k->depth_m1 && g_vk.has.depth_clip_control ? &dcc : NULL, 0, 0, NULL, 0, NULL};
-    VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, NULL, 0, k->depth_clamp, VK_FALSE, vkp_polygon_mode(k->poly ? k->poly : NVN_POLYGON_MODE_FILL),
-                                                 VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE, VK_FALSE, 0, 0, 0, 1.0f};
-    VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, NULL, 0, (VkSampleCountFlagBits)(k->samples ? k->samples : 1), VK_FALSE, 0, NULL, k->a2c, VK_FALSE};
-    VkPipelineDepthStencilStateCreateInfo ds = {VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-    VkPipelineColorBlendAttachmentState cba[8];
-    for (int i = 0; i < k->ncolor; i++) {
-        const vkp_att *a = &k->att[i];
-        cba[i] = (VkPipelineColorBlendAttachmentState){a->blend, (VkBlendFactor)a->src, (VkBlendFactor)a->dst, (VkBlendOp)a->op, (VkBlendFactor)a->srca, (VkBlendFactor)a->dsta, (VkBlendOp)a->opa, a->wmask};
-    }
-    VkPipelineColorBlendStateCreateInfo cb = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, NULL, 0, k->logic_en, (VkLogicOp)k->logic_op, k->ncolor, cba, {0, 0, 0, 0}};
-    VkDynamicState dyn[64]; uint32_t nd = 0;
-    static const VkDynamicState always[] = {
-        VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT, VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT, VK_DYNAMIC_STATE_LINE_WIDTH, VK_DYNAMIC_STATE_DEPTH_BIAS, VK_DYNAMIC_STATE_BLEND_CONSTANTS,
-        VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK, VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_FRONT_FACE,
-        VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE, VK_DYNAMIC_STATE_DEPTH_COMPARE_OP,
-        VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE, VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, VK_DYNAMIC_STATE_STENCIL_OP, VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE,
-        VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE, VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE};
-    for (unsigned i = 0; i < sizeof always / sizeof *always; i++) if (!mesh || (always[i] != VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY && always[i] != VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE)) dyn[nd++] = always[i];
-    if (g_vkp_dyn.vertex_input && !mesh) dyn[nd++] = VK_DYNAMIC_STATE_VERTEX_INPUT_EXT;
-    if (g_vkp_dyn.blend_enable && k->ncolor) dyn[nd++] = VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT;
-    if (g_vkp_dyn.blend_eq && k->ncolor) dyn[nd++] = VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT;
-    if (g_vkp_dyn.write_mask && k->ncolor) dyn[nd++] = VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT;
-    if (g_vkp_dyn.logic_op_enable) dyn[nd++] = VK_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT;
-    if (g_vkp_dyn.logic_op) dyn[nd++] = VK_DYNAMIC_STATE_LOGIC_OP_EXT;
-    if (g_vkp_dyn.a2c) dyn[nd++] = VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT;
-    if (g_vkp_dyn.polygon_mode) dyn[nd++] = VK_DYNAMIC_STATE_POLYGON_MODE_EXT;
-    if (g_vkp_dyn.depth_clamp) dyn[nd++] = VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT;
-    if (g_vkp_dyn.patch_points && k->sh[3] && !mesh) dyn[nd++] = VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT;
-    VkPipelineDynamicStateCreateInfo dy = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, NULL, 0, nd, dyn};
-    VkFormat cf[8]; for (int i = 0; i < k->ncolor; i++) cf[i] = (VkFormat)k->cfmt[i];
-    VkPipelineRenderingCreateInfo ri = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, NULL, 0, k->ncolor, cf,
-                                        k->has_depth ? (VkFormat)k->dfmt : VK_FORMAT_UNDEFINED, k->has_stencil ? (VkFormat)k->dfmt : VK_FORMAT_UNDEFINED};
-    VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &ri, 0, ns, st, g_vkp_dyn.vertex_input || mesh ? NULL : &vi, mesh ? NULL : &ia, k->sh[3] && !mesh ? &ts : NULL, &vp, &rs, &ms, &ds, &cb, &dy, *layout, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+    gfx_desc d; gfx_describe(k, &d, k->ncolor);
+    d.ci.layout = *layout;
     VkPipeline p = VK_NULL_HANDLE;
-    int cap = pipe_stats_wanted(k); if (cap) ci.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR | VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
-    // NXRT_VK_GPL=1: made from four parts compiled once each and linked (gpl_link, below); the whole pipeline only when that fails
+    int cap = pipe_stats_wanted(k); if (cap) d.ci.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR | VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
+    // NXRT_VK_GPL=1: made from four parts compiled once each and linked (gpl_link); the whole pipeline only when that fails
     if (!cap && g_gpl_on) {
         VkPipelineLayout gl = VK_NULL_HANDLE;
-        p = gpl_link(k, vs, &ci, &gl);
+        p = gpl_link(k, &d, &gl);
         if (p) {
             *layout = gl;
             note_time(t0);
             VkPipeline q = put_graphics(k, p, layout);
             if (q == p) {
-                g_st_gpl_linked++;
+                g_gst.linked++;
                 if (t_prewarm) g_st.prewarmed++;
                 else { g_st.graphics++; manifest_note_gfx(k); }
+                optimize_later(k);
             }
             t_last.ok = 0;
             return q;
         }
-        g_st_gpl_failed++;
+        g_gst.failed++;
     }
-    VkResult r = *layout ? vkCreateGraphicsPipelines(g_vk.dev, cap ? VK_NULL_HANDLE : g_vk.pcache, 1, &ci, NULL, &p) : VK_ERROR_INITIALIZATION_FAILED;
+    VkResult r = *layout ? vkCreateGraphicsPipelines(g_vk.dev, cap ? VK_NULL_HANDLE : g_vk.pcache, 1, &d.ci, NULL, &p) : VK_ERROR_INITIALIZATION_FAILED;
     if (cap && r == VK_SUCCESS) pipe_stats_report(p, k);
     note_time(t0);
     if (r != VK_SUCCESS) {
@@ -578,7 +717,7 @@ static void manifest_profile(char *out, size_t n) {
     snprintf(out, n, PW_PROFILE_PREFIX "%04x-%04x-%03x %zu",
              g_vk.props.vendorID, g_vk.props.deviceID, manifest_dynamic_mask(), PW_KEY_BYTES);
 }
-static int manifest_path(wchar_t *out, size_t n, const wchar_t *name) {
+int vkpl_file_path(wchar_t *out, size_t n, const wchar_t *name) {   // a file beside the driver cache; 0 on success
     const wchar_t *pc = vkpc_path();
     if (!pc || !pc[0]) return -1;
     const wchar_t *sep = wcsrchr(pc, L'\\');
@@ -593,7 +732,7 @@ static int manifest_history_path(wchar_t *out, size_t n) {
     wchar_t name[64];
     _snwprintf(name, 64, L"pipelines-v1-%04x-%04x-%03x.tsv",
                g_vk.props.vendorID, g_vk.props.deviceID, manifest_dynamic_mask());
-    return manifest_path(out, n, name);
+    return vkpl_file_path(out, n, name);
 }
 static int sh_desc(const vks_shader *s, char *o, size_t n) {
     if (!s) return snprintf(o, n, "-");
@@ -774,8 +913,13 @@ static unsigned __stdcall pw_main(void *a) {
 }
 
 int vkpl_prepare_setup(void) {
+    if (vkp_parts_on()) {
+        if (vkpairs_prepare()) return 0;
+        VKRED("pipeline setup: no usable pipeline-pairs.bin");
+        return -1;
+    }
     wchar_t path[MAX_PATH];
-    if (!manifest_path(path, MAX_PATH, L"pipelines-setup.tsv"))
+    if (!vkpl_file_path(path, MAX_PATH, L"pipelines-setup.tsv"))
         pw_read(path, "setup seed", 1);
     if (!g_pw.n) {
         VKRED("pipeline setup: no compatible entries in pipelines-setup.tsv");
@@ -798,9 +942,9 @@ void vkpl_prewarm_start(void) {
     const char *e = getenv("NXRT_VK_PREWARM");
     if (e && *e && !atoi(e)) { VKLOG("pipeline prewarm off (NXRT_VK_PREWARM=0)"); return; }
     wchar_t p[MAX_PATH];
-    if (!manifest_path(p, MAX_PATH, L"pipelines-setup.tsv")) pw_read(p, "setup seed", 1);
+    if (!vkpl_file_path(p, MAX_PATH, L"pipelines-setup.tsv")) pw_read(p, "setup seed", 1);
     if (!manifest_history_path(p, MAX_PATH)) pw_read(p, "pipelines made here before", 1);
-    if (!manifest_path(p, MAX_PATH, L"pipelines.tsv")) pw_read(p, "legacy pipeline list", 0);
+    if (!vkpl_file_path(p, MAX_PATH, L"pipelines.tsv")) pw_read(p, "legacy pipeline list", 0);
     if ((e = getenv("NXRT_VK_PIPELINE_SEED")) && *e && MultiByteToWideChar(CP_UTF8, 0, e, -1, p, MAX_PATH))
         pw_read(p, "the seed list, NXRT_VK_PIPELINE_SEED", 0);
     if (!g_pw.n) return;
@@ -828,7 +972,9 @@ int vkpl_init(void) {
     }
     const char *gpl = getenv("NXRT_VK_GPL");
     g_gpl_on = gpl && atoi(gpl) > 0 && g_vk.has.gpl;
-    if (g_gpl_on) VKLOG("pipelines are linked from parts (NXRT_VK_GPL)");
+    g_gpl_nset = g_vk.props.limits.maxBoundDescriptorSets < 5 ? (int)g_vk.props.limits.maxBoundDescriptorSets : 5;
+    { const char *o = getenv("NXRT_VK_GPL_OPTIMIZE"); g_opt.off = o && *o && !atoi(o); }
+    if (g_gpl_on) VKLOG("pipelines are linked from parts (NXRT_VK_GPL)%s", g_opt.off ? ", never replaced (NXRT_VK_GPL_OPTIMIZE=0)" : "");
     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT e3 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
     VkPhysicalDeviceExtendedDynamicState2FeaturesEXT e2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT, &e3};
     VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT vid = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, &e2};
@@ -858,7 +1004,9 @@ int vkpl_init(void) {
     return 0;
 }
 void vkpl_shutdown(void) {
+    vkpairs_stop();
     prewarm_stop();
+    optimize_stop();
     t_last.ok = 0;
     for (uint32_t i = 0; i < g_gfx.cap; i++) {
         gfx_pipeline *entry = g_gfx.vals[i];
@@ -873,7 +1021,7 @@ void vkpl_shutdown(void) {
     for (uint32_t i = 0; i < g_cs_layouts.cap; i++) if (g_cs_layouts.vals[i]) vkDestroyPipelineLayout(g_vk.dev, (VkPipelineLayout)g_cs_layouts.vals[i], NULL);
     vk_hm_free(&g_gfx); vk_hm_free(&g_cs); vk_hm_free(&g_layouts); vk_hm_free(&g_cs_layouts);
     vk_hm_free(&g_gpl_parts); vk_hm_free(&g_gpl_ilay);
-    g_st_gpl_linked = g_st_gpl_failed = g_st_gpl_parts = g_st_gpl_part_ns = 0;
+    memset(&g_gst, 0, sizeof g_gst);
     memset(&g_st, 0, sizeof g_st);
     manifest_close();
 }

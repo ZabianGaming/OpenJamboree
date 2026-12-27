@@ -2424,8 +2424,7 @@ void vkr_frame(uint64_t frame) {
       void vkm_use_counts(uint64_t *, uint64_t *, uint64_t *); uint64_t uc_, uh_, us_; vkm_use_counts(&uc_, &uh_, &us_);
       VKLOG("replay calls per frame: dynamic state groups set %.1f, already set %.1f (dyn_dedupe); buffer views made %.1f; descriptor sets reused %.1f (set_reuse); write-backs into CPU_NO_ACCESS pools %.0f KB; memory uses %.0f (fast %.0f, synced %.0f)",
           (double)(g_n_ds_set - pset) / df, (double)(g_n_ds_skip - pskip) / df, (double)(g_n_bview - pv) / df, (double)(g_n_set_reused - preu) / df, (double)(na - pna) / 1024.0 / df, (double)(uc_ - puc) / df, (double)(uh_ - puh) / df, (double)(us_ - pus) / df); puc = uc_; puh = uh_; pus = us_; pv = g_n_bview; pset = g_n_ds_set; pskip = g_n_ds_skip; preu = g_n_set_reused; pna = na; }
-    { uint64_t vkp_gpl_stats(uint64_t *, uint64_t *, uint64_t *); uint64_t gl, gf, gns, gp = vkp_gpl_stats(&gl, &gf, &gns);
-      if (gl || gf) VKLOG("pipelines linked from parts so far: %llu (%llu made whole instead); %llu parts made, %.0f ms", (unsigned long long)gl, (unsigned long long)gf, (unsigned long long)gp, gns / 1e6); }
+    vkp_gpl_report();
     if (s.plain_nocmp) VKLOG("plain samples given a sampler without comparison so far: %llu (plain_nocmp)", (unsigned long long)s.plain_nocmp);
     if (ps.prewarmed) VKLOG("pipelines made ahead by the prewarm up to frame %llu: %llu (%.1f ms on its threads)", (unsigned long long)frame, (unsigned long long)ps.prewarmed, ps.prewarm_ns / 1e6);
     if (ph_on()) { static uint64_t pp[PH_N], pt0, pn0, pu; uint64_t tn = PH_T(), nn = now_ns(); double tsc = pn0 && nn > pn0 ? (double)(tn - pt0) / (double)(nn - pn0) : 0; pt0 = tn; pn0 = nn;
@@ -2494,6 +2493,7 @@ int vkr_init(void) {
 #endif
     if (prepare || vkc_int("shader_prefetch", 0)) nxs_prefetch_start();
     if (prepare) vksh_prepare_start();
+    vkpairs_start();   // first: a vertex shader's outputs must be known before a pipeline uses it
     vkpl_prewarm_start();   // M6 phase B: pipelines listed before, made ahead in the background
     if (vkc_int("defer_pipeline_worker", 0)) {
         if (g_defer_graphics)

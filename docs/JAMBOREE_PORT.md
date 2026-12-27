@@ -24,7 +24,7 @@ Last updated 2026-12-26. Keep this table current with every change (see `AGENTS.
 | Vulkan whole-pipeline creation | The optional draw pipeline worker shortened the longest Galleria entry gap in both launch orders on RTX 4060 Ti. The repeat gained 43 ms, and the recorder still waited 422 ms for compiler jobs across the entry window. See bugs 54 and 60. |
 | Vulkan shader preparation | Windows can optionally prepare shader modules and descriptor set layouts from registered keys before first use. See bug 54. |
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
-| Vulkan graphics pipeline libraries | The optional path now keeps each pipeline with its matching layout during background preparation. Normal preview play uses whole pipelines. See bugs 54 and 58. |
+| Vulkan graphics pipeline libraries | With `NXRT_VK_GPL=1` the renderer can build every program's shader parts ahead of play from the game's own list, link them at the draw and replace them with optimized builds later. In prepared tests it removed most of the first-visit pauses (bug 64). Normal preview play still uses whole pipelines until setup prepares the parts. |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
 | Windows Vulkan preview package | First Play prepares the route profiles plus every character model and board object from the local archives, then reaches the game. On the RTX 4060 Ti desktop that took 152 s for 5,725 shaders on a quiet system (preview.23) and 189.5 s for 5,823 under other desktop load (preview.24). After the game starts, a low-priority background step prepares the 14,724 board and minigame shaders. A cache reset reached the game in 31.9 s. Repeat Play takes 0.5 s. Clean recompilation, upgrade and Undo passed. Graphics settings can switch to OpenGL after a Vulkan startup failure (bug 63). |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
@@ -1743,6 +1743,10 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   them. The archives alone predict 2,386 of the 2,445 recorded graphics pipelines. The other 59 use 43 shaders found in
   `exefs/main`. With both sources the list predicts all of them. Setup translates only the archives today, so the shaders
   in the executable still translate during play.
+- Phase 2 (2026-12-26, opt-in): parts built ahead from that list cut the longest entry gap from 3,026 / 3,818 ms to
+  339 / 329 ms at Raceway, 4,642 / 4,630 ms to 213 / 328 ms at Minigame Bay and 5,346 / 5,348 ms to 610 / 626 ms at Galleria.
+  No history was used. Raceway and Bay compiled no shader part during entry. Galleria compiled eight to ten variants that depend
+  on bound textures. Linking without preparing did not help (3,284 ms at Raceway). The bug stays open until setup does this.
 
 ### Bug 65: a stale Vulkan layer manifest from another program counted as a validation error (fixed)
 
@@ -1819,6 +1823,15 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - Review check (2026-12-25, Ubuntu 24.04 container, software OpenGL, same game code, 150 s each): `main` stayed at
   frames=0, the fix reached frames=1105. The runtime's own thread-local data is 131 KB (0x20148), so a 64 KB stack
   fails whatever the graphics driver; a small test program reproduced the failed `pthread_create`.
+
+### Bug 70: geometry shaders exceeded the Vulkan clip and cull distance limit (fixed)
+
+- Building the executable's programs with validation logged `has an Output ClipDistance BuiltIn array size of 8 and a CullDistance
+  BuiltIn array size of 1 which sum to 9 and exceed maxCombinedClipAndCullDistances of 8` for geometry shaders.
+- Cause: the renderer drops the unused cull distance from a shader's interface block, but left any shader with two blocks alone.
+  A geometry shader has one for its input and one for its output.
+- Fix: both blocks are trimmed, or neither. The same build then logged no errors. The 12 programs with a geometry shader come from
+  `exefs/main`, and one of them is in the recorded histories.
 
 ## 3. Features added
 
@@ -2169,6 +2182,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-26 | Vulkan shader parts built ahead (RTX 4060 Ti, background, diagnostics off) | Raceway, Minigame Bay and Galleria entries, two runs each with whole pipelines and with prepared parts, no history and empty driver caches. The longest gap fell to 0.33–0.34 s, 0.21–0.33 s and 0.61–0.63 s from 3.0–3.8 s, 4.6 s and 5.3 s. Captures matched. Validated Raceway and Galleria replays logged no errors. One control run booted slowly and missed the scripted intro skip; its repeat completed. | Phase 2 passed, opt-in (bug 64) |
 | 2026-12-24 | Vulkan Free Play sweep with validation, setup-only shaders (RTX 4060 Ti, background) | All 107 unlocked minigames played, matching the OpenGL baseline: 100 to the results menu, two to their results stage and five to the time limit while drawing normally. Motion games ran as one Joy-Con. Validation found and the sweep verified fixes for an oversized LOD bias, an integer texture in a float slot and a blit past its source. | Free Play coverage verified; five games locked on the test save. |
 | 2026-12-24 | Vulkan texture pack pairs (RTX 4060 Ti, background, diagnostics off) | Raceway, Galleria and Minigame Bay entries with and without the setup texture pack, two each, plus a Raceway pair with a pipeline history. The pack cut entry texture work from about 1 s to 0.13 s at Raceway and Galleria, and the longest Raceway gap with the history from 1.09 s to 0.27–0.36 s. Bay did not regress. Captures drew Raceway turn five and Galleria turn one. One no-pack run had a separate 6.6 s guest-side load wait. | Texture pause fixed (bug 49). Pipeline creation without a history remains (bug 64). |
 | 2026-12-23 | Six-route Vulkan validation suite with setup-only shaders (RTX 4060 Ti, background) | Wiggler, Galleria and Goomba reached their boards and minigame pickers. Raceway reached turn five, Minigame Bay played Lumber Tumble through results, and Party Plaza reached the on-foot view. Each route logged zero validation errors and the ten known unused-output warnings. The shaders came only from packaged setup and the background step. The captures showed complete boards, pickers, the minigame and the plaza. | NVIDIA validation and setup shader milestones verified. The 37 runtime-built shaders still translate live on first launch (bug 63). |
@@ -2343,8 +2357,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
   background board and minigame preparation, and ordinary play. Then repeat on the Legion Go and other
   release hardware, including cancellation and OpenGL recovery (bug 63).
 - Prepare pipelines for first visits without a local history (bug 64): those entries still pause for several seconds
-  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Its phase 1 (the shader
-  pair list) passed; phase 2 makes the pipeline libraries predictable. It replaces the per-route histories and profiles.
+  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 and 2
+  passed: parts built ahead remove most of the pause. Phase 3 runs that in setup. It replaces the per-route histories and profiles.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.

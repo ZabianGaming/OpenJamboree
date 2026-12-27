@@ -59,6 +59,8 @@ astc-encoder (Apache-2.0), bc7enc_rdo (MIT or Unlicense), stb_dxt by Sean Barret
 renderdoc_app.h ((c) Baldur Karlsson, MIT), each with its licence text.
 The pipeline pair list (tools/nxshader/nxs_pairs.py) follows the design of mkw-recomp's tools/shaders/pipeline_pairs.py
 (https://github.com/adriadam10/mkw-recomp, MIT, (c) 2026 Adrià); the code here was written for this game's files.
+The parts built from it (runtime/nvn/vk/vk_pairs.c and the library section of vk_pipe.c) follow the design of the same project's
+runtime/gfx/vk/pipe/vk_pipe_pairs.c and vk_pipe_gpl.c.
 
 Its shaders are translated by tools/nxshader (nxnative's translator built on Ryujinx's, MIT; the prebuilt translator in
 tools/nxshader/xlate_bin carries LICENSE-Ryujinx.txt and LICENSE-nxnative.txt). Both came from the Switch2Recomp

@@ -17,6 +17,7 @@ static _Atomic uint64_t g_loaded, g_failed;
 static int g_time_materialize;
 static _Atomic uint64_t g_materialize_ns;
 static struct { VkBuffer buf; vk_alloc mem; VkDeviceSize used, size; } g_c1;   // the c1 bank (host-visible, written once per shader)
+static struct c1_full { VkBuffer buf; vk_alloc mem; struct c1_full *next; } *g_c1_full;   // banks filled up, still read by their shaders
 static vks_shader g_failed_mark;
 
 int vksh_set_of(int stage) { return stage == VKS_CS ? 0 : stage == VKS_VS ? 0 : stage == VKS_FS ? 1 : stage == VKS_GS ? 2 : stage == VKS_TCS ? 3 : 4; }
@@ -61,22 +62,12 @@ static size_t vkspv_strip_invariant(uint32_t *w, size_t n) {
         i += ln; }
     return o;
 }
-size_t vkspv_trim_cull(uint32_t **pw, size_t n, uint32_t limit) {
+// One block: st, with its clip and cull members
+static size_t trim_cull_block(uint32_t **pw, size_t n, uint32_t limit, uint32_t st, uint32_t clip_m, uint32_t cull_m) {
     enum { OP_MEMBER_NAME = 6, OP_TYPE_STRUCT = 30, OP_CONSTANT = 43, OP_LOAD = 61, OP_STORE = 62, OP_COPY_MEMORY = 63, OP_ACCESS_CHAIN = 65, OP_IN_BOUNDS_ACCESS_CHAIN = 66,
-           OP_MEMBER_DECORATE = 72, OP_COMPOSITE_CONSTRUCT = 80, OP_COPY_OBJECT = 83, DEC_BUILTIN = 11, BI_CLIP = 3, BI_CULL = 4 };
+           OP_MEMBER_DECORATE = 72, OP_COMPOSITE_CONSTRUCT = 80, OP_COPY_OBJECT = 83 };
     uint32_t *w = *pw;
-    if (!spv_ok(w, n)) return 0;
-    uint32_t bound = w[3], st = 0, clip_m = ~0u, cull_m = ~0u;
-    for (size_t i = 5; i < n; ) {
-        uint32_t wc = w[i] >> 16, op = w[i] & 0xffff;
-        if (!wc || i + wc > n) return 0;
-        if (op == OP_MEMBER_DECORATE && wc >= 5 && w[i + 3] == DEC_BUILTIN && (w[i + 4] == BI_CLIP || w[i + 4] == BI_CULL)) {
-            if (st && st != w[i + 1]) return n;   // more than one block declares them: left alone
-            st = w[i + 1]; if (w[i + 4] == BI_CLIP) clip_m = w[i + 2]; else cull_m = w[i + 2];
-        }
-        i += wc;
-    }
-    if (!st || clip_m == ~0u || cull_m == ~0u || st >= bound) return n;
+    uint32_t bound = w[3];
     uint32_t *def = calloc(bound, sizeof *def), *cval = calloc(bound, sizeof *cval); uint8_t *isc = calloc(bound, 1);
     size_t si = 0; size_t out = 0;
     for (size_t i = 5; i < n; i += w[i] >> 16) {
@@ -121,6 +112,26 @@ size_t vkspv_trim_cull(uint32_t **pw, size_t n, uint32_t limit) {
     }
     free(def); free(cval); free(isc); free(blk); free(bptr); free(bvar);
     return ok ? out : (si && len[0] + len[1] > limit ? 0 : n);
+}
+size_t vkspv_trim_cull(uint32_t **pw, size_t n, uint32_t limit) {
+    enum { OP_MEMBER_DECORATE = 72, DEC_BUILTIN = 11, BI_CLIP = 3, BI_CULL = 4 };
+    const uint32_t *w = *pw;
+    if (!spv_ok(w, n)) return 0;
+    struct { uint32_t st, clip, cull; } b[4]; int nb = 0;   // a geometry shader has one for its input and one for its output
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        uint32_t wc = w[i] >> 16, op = w[i] & 0xffff;
+        if (!wc || i + wc > n) return 0;
+        if (op != OP_MEMBER_DECORATE || wc < 5 || w[i + 3] != DEC_BUILTIN || (w[i + 4] != BI_CLIP && w[i + 4] != BI_CULL)) continue;
+        int k = 0; while (k < nb && b[k].st != w[i + 1]) k++;
+        if (k == 4 || w[i + 1] >= w[3]) return n;
+        if (k == nb) { b[nb].st = w[i + 1]; b[nb].clip = b[nb].cull = ~0u; nb++; }
+        if (w[i + 4] == BI_CLIP) b[k].clip = w[i + 2]; else b[k].cull = w[i + 2];
+    }
+    uint32_t *whole = nb > 1 ? malloc(n * 4) : NULL; if (whole) memcpy(whole, w, n * 4);   // all blocks or none
+    size_t out = n;
+    for (int k = 0; k < nb && out; k++) if (b[k].clip != ~0u && b[k].cull != ~0u) out = trim_cull_block(pw, out, limit, b[k].st, b[k].clip, b[k].cull);
+    if (whole && !out) { free(*pw); *pw = whole; } else free(whole);
+    return out;
 }
 
 typedef struct { uint32_t *w; size_t n, cap; } wbuf;
@@ -1011,9 +1022,17 @@ static const vks_shader *varying_variant_l(const vks_shader *source, uint32_t ma
     return s;
 }
 
+// Outputs each vertex shader needs for all the fragment shaders the game pairs it with (vk_pairs.c). Every pipeline of that shader then uses one
+// variant, which can be built before any of them is drawn. After mkw-recomp's vs_outs (vk_pipe_gpl.c)
+static vk_hmap g_outputs = {16};
+void vksh_set_outputs(const char *key, uint32_t mask) {
+    AcquireSRWLockExclusive(&g_shl); vk_hm_put(&g_outputs, key, (void *)(uintptr_t)mask); ReleaseSRWLockExclusive(&g_shl);
+}
 const vks_shader *vksh_varying_variant(const vks_shader *vs, const vks_shader *fs) {
-    if (!vs || !fs || !vs->varying_ready || !fs->varying_ready) return vs;
-    uint32_t mask = fs->varying_vec4s & ~vs->varying_locs;
+    if (!vs || !vs->varying_ready) return vs;
+    AcquireSRWLockShared(&g_shl); uint32_t mask = (uint32_t)(uintptr_t)vk_hm_get(&g_outputs, vs->key); ReleaseSRWLockShared(&g_shl);
+    if (fs && fs->varying_ready) mask |= fs->varying_vec4s;
+    mask &= ~vs->varying_locs;
     uint32_t locations = g_vk.props.limits.maxVertexOutputComponents / 4;
     if (locations < 32) mask &= (1u << locations) - 1;
     if (!mask) return vs;
@@ -1108,6 +1127,8 @@ static int c1_store(vks_shader *s, const uint8_t *data, uint32_t len) {
         vkBindBufferMemory(g_vk.dev, b, m.mem, m.off);
         memset(m.map, 0, (size_t)sz);
         vk_name((uint64_t)b, VK_OBJECT_TYPE_BUFFER, "c1 bank");
+        struct c1_full *f = g_c1.buf ? malloc(sizeof *f) : NULL;
+        if (f) { *f = (struct c1_full){g_c1.buf, g_c1.mem, g_c1_full}; g_c1_full = f; }
         g_c1.buf = b; g_c1.mem = m; g_c1.used = 0; g_c1.size = sz;
     }
     VkDeviceSize off = (g_c1.used + align - 1) / align * align;
@@ -1484,7 +1505,10 @@ int vksh_init(void) {
 }
 void vksh_shutdown(void) {
     for (uint32_t i = 0; i < g_sh.cap; i++) if (g_sh.vals[i]) vksh_free(g_sh.vals[i]);
-    vk_hm_free(&g_sh);
+    vk_hm_free(&g_sh); vk_hm_free(&g_outputs);
+    for (struct c1_full *f = g_c1_full, *n; f; f = n) { n = f->next; vkDestroyBuffer(g_vk.dev, f->buf, NULL); vk_free_mem(&f->mem); free(f); }
+    if (g_c1.buf) { vkDestroyBuffer(g_vk.dev, g_c1.buf, NULL); vk_free_mem(&g_c1.mem); }
+    g_c1_full = NULL; memset(&g_c1, 0, sizeof g_c1);
     if (g_empty) vkDestroyDescriptorSetLayout(g_vk.dev, g_empty, NULL);
     g_empty = VK_NULL_HANDLE;
 }
