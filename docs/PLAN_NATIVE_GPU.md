@@ -122,7 +122,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 | --- | --- | --- |
 | Seven-board visual sweep | The board matrix records Galleria and Raceway evidence plus paired Mega Wiggler and Goomba Lagoon routes | Cover the remaining boards and confirm first-visit scenery and board-specific effects |
 | First-run setup | First Play prepares every shader of the game, the textures and the graphics driver's pipelines before the game opens, in 6.8 minutes on the RTX 4060 Ti desktop. Nothing is left for the background. Cancelling, a driver crash, a hang and low memory were tested | Repeat on the release hardware. Time a slower PC |
-| First-visit pipeline preparation | Setup has the driver compile the shader parts of all 20,438 programs. Without any history, the longest first-visit pause is 0.6 to 0.7 s at Raceway and Minigame Bay and 1.1 s at Galleria, from 2.8 to 5.3 s | Load a place's parts as it opens, for under 0.4 s (phase 4), and verify on other GPUs |
+| First-visit pipeline preparation | Setup has the driver compile the shader parts of all 20,438 programs, and the game loads a place's parts as its archive opens. Without any history, the longest first-visit pause is 0.17 to 0.28 s at Raceway, Minigame Bay and Galleria, from 3.0 to 5.3 s | Verify on other GPUs, slower PCs and more minigames |
 | NVIDIA validation | Milestone verified. Six representative routes logged zero errors on the current build | Rerun the suite after renderer changes and on other vendors |
 
 #### Core renderer and playtest setup
@@ -210,8 +210,8 @@ Do not add more route profiles or per-board fixes for these bugs. The design rul
 | 1. Pair list | predicts at least 97% of recorded pipelines | **passed**: 2,445 of 2,445 |
 | 2. Predictable libraries | a prepared Raceway entry compiles no shader part inside a draw | **passed**: 3.0–3.8 s pause down to 0.33–0.34 s |
 | 3. Warm step in setup | a clean install completes, reports time and disk use, survives cancel and resume | **passed**: 6.8 minutes, 2.3 GB |
-| 4. Load by place | first visits under 0.4 s at Raceway, Galleria and Minigame Bay | next: 0.6 to 1.1 s now |
-| 5. Missing pipelines | a removed library causes no pause over 50 ms | |
+| 4. Load by place | first visits under 0.4 s at Raceway, Galleria and Minigame Bay | **passed**: 0.17 to 0.28 s |
+| 5. Missing pipelines | a removed library causes no pause over 50 ms | next |
 | 6. Cache file | no save overlaps a frame over 25 ms | file split done in phase 3 |
 | 7. Frame time | only if slow hardware needs it | |
 
@@ -317,6 +317,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-26 | ~70% (70/100) | Adopted mkw-recomp's shader preparation design as the rule for the Vulkan renderer and passed its first phase. The new pair list reads every shader program from the archives and the game executable and predicts all 2,445 recorded pipelines. No points yet: play is unchanged until setup and the renderer use the list. | Phase 2: libraries that setup can predict, tested with prebuilt parts at Raceway. |
 | 2026-12-26 | ~70% (70/100) | Passed the second phase. Shader parts built ahead from the game's own program list cut the longest first-visit pause from 3.0–3.8 s to 0.33–0.34 s at Raceway, 4.6 s to 0.21–0.33 s at Minigame Bay and 5.3 s to 0.61–0.63 s at Galleria, with no recorded history. Building all 25,351 parts took 48 s and 385 MB. Still opt-in, so no points yet. | Phase 3: run it in setup, and pack the loose shader files that make reloading slow. |
 | 2026-12-27 | ~70% (70/100) | Passed the third phase. Setup now translates every shader, packs them into one file and has the driver compile all pipeline parts, in 6.8 minutes. With no history the longest first-visit pause is 0.6 to 1.1 s, and no run missed a shader. The milestones it improves were already counted, so the score stays. | Phase 4: load a place's parts when its archive opens. |
+| 2026-12-27 | ~70% (70/100) | Passed the fourth phase. A place's parts load when the game opens its files, and three other costs in the first frame are gone. The longest first-visit pause is 0.25 to 0.26 s at Raceway, 0.17 s at Minigame Bay and 0.28 s at Galleria. | Phase 5: what a draw does when a part is missing. |
 
 ## 7. Setting up (Windows)
 

@@ -849,7 +849,9 @@ static uint64_t pf_key(const void *mem, const nvn_texdesc *d) {
 }
 static void prefetch_forget(const vkt_image *o) { uint64_t hk = pf_key(o->mem, &o->d); AcquireSRWLockExclusive(&g_pf_lk); vk_hm_del(&g_pf_seen, &hk); ReleaseSRWLockExclusive(&g_pf_lk); }
 static void prefetch_add(const tex_t *t) {
-    static int on = -1; if (on < 0) on = vkc_int("tex_prefetch", 0);   // off: 8-run A/B 2026-11-09 showed no stutter gain and +1.7 ms translation CPU
+    // With a prepared texture pack a level is one read, and a board's textures are registered before they are drawn. Without one it is a transcode each:
+    // an 8-run A/B of 2026-11-09 showed no gain and 1.7 ms more CPU, so it stays off
+    static int on = -1; if (on < 0) { on = vkc_int("tex_prefetch", -1); if (on < 0) on = vka_pack_ready(); }
     if (!on) return;
     if (!t->mem || !t->pool) { atomic_fetch_add(&s_pf_why[0], 1); return; }
     if ((t->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) || (t->d.flags & NVN_TEXTURE_FLAGS_SPARSE) || t->d.samples > 1) { atomic_fetch_add(&s_pf_why[1], 1); return; }

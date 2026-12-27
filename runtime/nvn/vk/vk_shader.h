@@ -49,6 +49,7 @@ typedef struct vks_shader {
     uint32_t varying_locs, varying_vec4s;                   // simple vertex outputs or fragment inputs, by location
     uint8_t varying_ready;
     uint32_t vin_mask; uint8_t vin_ct[32];                  // a vertex input variant: what made it (the pipeline manifest names variants by these)
+    int held; uint8_t keep;                                 // users of the module right now; keep: a module that cannot be made again (vksh_hold)
     uint8_t ds_reuse;                                       // reflection allows descriptor set reuse; immutable after creation
 } vks_shader;
 
@@ -66,6 +67,12 @@ const vks_shader *vksh_by_key(const char *key);   // M6 phase B: the same by sha
 // The same from a module and its reflection (tests; the cache's entries come through here too). NULL with *why set when they cannot be used
 vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, const char *json, size_t json_size, const char **why);
 void vksh_free(vks_shader *s);
+// The module and its SPIR-V take ten times what the rest of a shader does, and are only needed while a pipeline is made. vksh_hold makes sure of s->mod
+// (reading and editing it again if need be) until vksh_drop. With vksh_slim(1), a shader nobody holds keeps neither
+void vksh_slim(int on);
+void vksh_hold(const vks_shader *s);
+void vksh_drop(const vks_shader *s);
+void vksh_rest(const vks_shader *s);   // lets go of the code of a shader that was only looked at, if nobody holds it. NULL is fine
 VkShaderStageFlagBits vksh_vk_stage(int stage);
 VkShaderStageFlagBits vksh_stage_bit(const vks_shader *s);   // the stage as Vulkan knows it, task and mesh included
 void vksh_stats(uint64_t *loaded, uint64_t *failed);

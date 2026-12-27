@@ -1,7 +1,7 @@
 # How mkw-recomp is built, and what OpenJamboree takes from it
 
 Study of [adriadam10/mkw-recomp](https://github.com/adriadam10/mkw-recomp) (Mario Kart World, Switch 2, MIT) at commit
-`c092375` (2026-12-26), read against `feat/vulkan-nvn`. Written 2026-12-26 from both sources. Phases 1 to 3
+`c092375` (2026-12-26), read against `feat/vulkan-nvn`. Written 2026-12-26 from both sources. Phases 1 to 4
 of the plan are done; section 6 has the status of each phase.
 
 **Decision (owner, 2026-12-26):** follow his foundation closely. A longer one-time setup is acceptable when it makes
@@ -169,10 +169,10 @@ play. He has not removed all stutter. Our bar should be our own frame-gap measur
 | Shaders ahead of time | all, in setup | all, in setup, the executable's included (phase 3) | done |
 | Shader pairs | `pipeline-pairs.bin` | the same, with the files that use each program | done |
 | Unit compiled ahead | shader library | shader library (phase 3) | done |
-| First visit, new player | libraries ready | libraries in the prepared cache, loaded at the first draw: 0.6 to 1.1 s pauses | load before the draw (phase 4) |
+| First visit, new player | libraries ready | libraries loaded when a place's archive opens (phase 4): 0.17 to 0.28 s | done on NVIDIA |
 | Pipeline libraries | default | default once setup left a program list | done |
 | Setup compile threads | every core | all but one | done |
-| Launch compile threads | every core, game waits | two, below normal priority, game runs | decide in phase 4 |
+| Launch compile threads | every core, game waits | up to 8, below normal priority, game runs. They follow the archives it opens | done |
 | Missing pipeline | skip, or a bounded wait | compiled on the replay thread. With deferred recording the recorder waits instead | **stops the frame** |
 | Shader files at launch | one pack | one pack, `vk/shaders.pack` (phase 3) | done |
 | Cache file | split and indexed, saved outside races | split: setup's parts are only read, play writes a small file of its own 2 s after the last new pipeline | save at quiet moments (phase 6) |
@@ -281,6 +281,30 @@ Running it again takes 1 s. Cancelled after 45 s, it continued from the 3,400 sh
 - **Packaged preview.25:** first Play in 376 s, the next in 1 s, and only the pipeline step after a driver change.
 - **Not measured:** other graphics cards and slower computers, and memory during play with the 400 MB cache loaded.
 
+### Phase 4 results (2026-12-27, same computer)
+
+Longest frame gap in the 20 s after the place's archive opens, two runs each, empty driver cache, no history:
+
+| Place | Before the plan | Phase 3 | Phase 4 |
+| --- | ---: | ---: | ---: |
+| Raceway | 3,026 / 3,818 ms | 611 / 726 ms | **264 / 253 ms** |
+| Minigame Bay | 4,642 / 4,630 ms | 676 / 565 ms | **169 / 173 ms** |
+| Galleria | 5,346 / 5,348 ms | 1,106 / 1,085 ms | **281 / 275 ms** |
+
+- **The loader follows the game.** Each archive's programs load when the game first reads it, about 1.5 s before a board's first
+  draw. That covers boot and menus too, so nothing waits at launch: the title music starts at the same moment as before. The worst
+  menu gap before Raceway fell from 564 ms to under 100 ms.
+- **Loading parts alone was not enough.** It gave 398 / 435, 272 / 229 and 629 / 577 ms. Timers inside the worst frame then found:
+  121 pipeline layouts nothing used (51 ms) and the ones a link needs (about 50 ms more, now made ahead); Windows calls asking
+  whether memory was committed (53 ms, now answered from the runtime's own table); and texture pack reads during the frame (the
+  existing prefetcher now runs when setup made the pack).
+- **Integer textures are predictable after all.** 5,371 fragment shaders sample one texture by whole texels and may get an integer one.
+  Setup builds that version too: 7 s and 134 MB more. Each run still compiled one or two vertex or fragment variants that depend on
+  other bound state, 9 to 49 ms each.
+- **Memory.** Shader code is now unloaded once its parts exist and read again if needed. The game used 5.1 to 5.4 GB, against 4.8 GB
+  with the parts off and the same 535 MB cache loaded.
+- About 180 ms of the worst frame is the game's own loading. Captures were right and a validated run at each place logged no errors.
+
 ### Estimates made before phase 2 (superseded by the results above)
 
 - **Compile time:** 707 whole pipelines took 10.84 s on one thread, about 15 ms each. If a library costs about the same,
@@ -310,8 +334,9 @@ Running it again takes 1 s. Cancelled after 45 s, it continued from the 3,400 sh
 | 1. Pair list | **passed** 2026-12-26: 100% of recorded pipelines against a floor of 97% |
 | 2. Predictable libraries | **passed** 2026-12-26: no shader part compiled during Raceway entry, longest gap 3.0–3.8 s → 0.33–0.34 s |
 | 3. Warm step in setup | **passed** 2026-12-27: a clean setup takes 6.8 minutes and survives cancelling, a driver crash and a hang |
-| 4. Load by place | next |
-| 5 to 7 | not started, except that phase 6's file split is done |
+| 4. Load by place | **passed** 2026-12-27: longest entry gap 0.25–0.26 s at Raceway, 0.17 s at Minigame Bay, 0.28 s at Galleria |
+| 5. Missing parts | next |
+| 6 and 7 | not started, except that phase 6's file split is done |
 
 Each phase ends with a check. Do not start the next one until it passes. Use matched replays, two runs per condition in
 both orders, an empty application cache and no history. Record whether the driver's own cache was isolated.
@@ -360,6 +385,7 @@ both orders, an empty application cache and no history. Record whether the drive
 ### Phase 4: loading by place
 
 - At launch, load the shared set, including everything from `exefs/main`, behind a progress window. The game waits, as his does.
+  (Not needed: the shared archives are read during boot and load the same way as a board's.)
 - When an archive opens, load its libraries on workers above the priority of optimized builds.
 - Drop a place's libraries after it closes only if RAM requires it.
 - **Passes when** first visits with no history stay under 0.4 s at Raceway, Galleria and Minigame Bay (3 to 6 s now), and

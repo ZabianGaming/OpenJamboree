@@ -162,6 +162,7 @@ int plat_vm_commit(u8* p, u64 size){ if(VirtualAlloc(p,size,MEM_COMMIT,PAGE_READ
   g_lazy[i].p=p; g_lazy[i].n=size; MemoryBarrier();
   static int nl; if(nl++<4) fprintf(stderr,"memory: %llu MB can't be committed now, committing it page by page as it's used\n",(unsigned long long)(size>>20));
   return 0; }
+int plat_vm_lazy(void){ return g_nlazy!=0; }   /* some memory is committed as it's touched */
 void plat_lazy_touch(void* buf, u64 size){ if(!g_nlazy || !size) return;
   LONG n=g_nlazy;
   for(volatile u8* q=(u8*)((uintptr_t)buf&~(uintptr_t)0xFFF); q<(u8*)buf+size; q+=0x1000)
@@ -609,6 +610,7 @@ int plat_ww_collect(u8* base, u64 size, void (*cb)(u64)){ (void)base; (void)size
 u8* plat_vm_reserve(u64 size){ void* p=mmap(NULL,size,PROT_NONE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE,-1,0); return p==MAP_FAILED? NULL : (u8*)p; }
 
 void plat_vm_readonly(u8* p, u64 size){ mprotect(p,size,PROT_READ); }
+int plat_vm_lazy(void){ return 0; }
 int plat_vm_commit(u8* p, u64 size){ return mprotect(p,size,PROT_READ|PROT_WRITE); }
 /* renderer=vulkan (the NVN layer): the game's addresses become the host's. Linux keeps the exe and libraries far above
    128 GB, so the range is normally free; MAP_FIXED_NOREPLACE never takes over a mapping that is there */

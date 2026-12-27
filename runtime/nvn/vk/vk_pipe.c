@@ -263,7 +263,7 @@ static VkPipeline put_graphics(const vkp_gkey *key, VkPipeline pipeline, VkPipel
 }
 // ---------- A key as Vulkan's create info, shared by whole pipelines, their parts and the optimized rebuilds ----------
 typedef struct {
-    VkPipelineShaderStageCreateInfo st[5]; uint32_t ns;
+    VkPipelineShaderStageCreateInfo st[5]; const vks_shader *sh[5]; uint32_t ns;   // the modules are filled in by code_hold, when something is made
     VkVertexInputAttributeDescription va[16]; VkVertexInputBindingDescription vb[17]; VkVertexInputBindingDivisorDescriptionKHR vd[17];
     VkPipelineVertexInputDivisorStateCreateInfoKHR vds;
     VkPipelineVertexInputStateCreateInfo vi;
@@ -284,6 +284,12 @@ typedef struct {
     const vks_shader *vs;   // the vertex shader as built, with the outputs its fragment partners need
     int mesh;
 } gfx_desc;
+static int code_hold(VkPipelineShaderStageCreateInfo *st, const vks_shader *const *sh, uint32_t n) {   // 0 when a module is missing
+    int ok = 1;
+    for (uint32_t i = 0; i < n; i++) { vksh_hold(sh[i]); ok &= (st[i].module = sh[i]->mod) != VK_NULL_HANDLE; }
+    return ok;
+}
+static void code_drop(const vks_shader *const *sh, uint32_t n) { for (uint32_t i = 0; i < n; i++) vksh_drop(sh[i]); }
 // colour: list the blend states as dynamic. A whole pipeline does so when it has colour targets; a shader part always, since it cannot know
 static void gfx_describe(const vkp_gkey *k, gfx_desc *d, int colour) {
     memset(d, 0, sizeof *d);
@@ -293,7 +299,8 @@ static void gfx_describe(const vkp_gkey *k, gfx_desc *d, int colour) {
     if (!k->sh[2] && !k->sh[3] && !k->sh[4]) d->vs = vksh_varying_variant(d->vs, k->sh[1]);
     for (int i = 0; i < 5; i++) if (k->sh[i]) {
         const vks_shader *s = i == 0 ? d->vs : k->sh[i];
-        d->st[d->ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, vksh_stage_bit(s), s->mod, "main", NULL};
+        d->sh[d->ns] = s;
+        d->st[d->ns++] = (VkPipelineShaderStageCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, vksh_stage_bit(s), VK_NULL_HANDLE, "main", NULL};
     }
     uint32_t nvd = 0;
     for (int i = 0; i < k->nattr; i++) d->va[i] = (VkVertexInputAttributeDescription){k->attr[i].loc, k->attr[i].bind, (VkFormat)k->attr[i].fmt, k->attr[i].off};
@@ -396,7 +403,7 @@ static void note_draw_part(int part, const vkp_gkey *k, const gfx_desc *d, uint6
           d->vs && d->vs->base ? d->vs->varying_locs & ~d->vs->base->varying_locs : 0, k->depth_m1, k->samples);
 }
 // One part, made once for its key (a 32-byte digest of everything it depends on). A draw waits for a part another thread is building
-static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCreateInfo *ci, const vkp_gkey *k, const gfx_desc *d) {
+static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCreateInfo *ci, const vks_shader *const *sh, const vkp_gkey *k, const gfx_desc *d) {
     static const VkGraphicsPipelineLibraryFlagsEXT what[] = {0,
         VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT,
         VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT};
@@ -417,14 +424,15 @@ static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCr
     ci->pNext = &li; ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
     VkPipeline p = VK_NULL_HANDLE;
     // First from the parts setup prepared, without compiling: that cache is only read. What it lacks goes to the cache play writes
-    VkResult r = VK_PIPELINE_COMPILE_REQUIRED;
-    if (g_vk.prepared) {
+    VkResult r = code_hold((VkPipelineShaderStageCreateInfo *)ci->pStages, sh, ci->stageCount) ? VK_PIPELINE_COMPILE_REQUIRED : VK_ERROR_INITIALIZATION_FAILED;
+    if (g_vk.prepared && r == VK_PIPELINE_COMPILE_REQUIRED) {
         ci->flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
         r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.prepared, 1, ci, NULL, &p);
         ci->flags &= ~VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
     }
     int ready = r == VK_SUCCESS; if (ready) g_gst.ready++;
     if (r == VK_PIPELINE_COMPILE_REQUIRED) r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, ci, NULL, &p);
+    code_drop(sh, ci->stageCount);
     uint64_t ns = now_ns() - t0;
     if (r != VK_SUCCESS) { static _Atomic int n; if (n++ < 8) VKRED("pipeline part %d could not be made (%d): whole pipelines for it", part, r); p = VK_NULL_HANDLE; }
     AcquireSRWLockExclusive(&g_pl);
@@ -440,24 +448,24 @@ static VkPipeline gpl_part(int part, const uint8_t key[32], VkGraphicsPipelineCr
 // validation layer writes into it (a shared constant crashed there)
 static VkPipeline gpl_pre(const vkp_gkey *k, const gfx_desc *d, VkPipelineLayout layout) {   // every stage but the fragment shader, viewport, rasterization, tessellation
     VkPipelineRenderingCreateInfo none = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    VkPipelineShaderStageCreateInfo st[5]; uint32_t ns = 0; uint8_t key[32];
-    for (uint32_t i = 0; i < d->ns; i++) if (d->st[i].stage != VK_SHADER_STAGE_FRAGMENT_BIT) st[ns++] = d->st[i];
+    VkPipelineShaderStageCreateInfo st[5]; const vks_shader *sh[5]; uint32_t ns = 0; uint8_t key[32];
+    for (uint32_t i = 0; i < d->ns; i++) if (d->st[i].stage != VK_SHADER_STAGE_FRAGMENT_BIT) { sh[ns] = d->sh[i]; st[ns++] = d->st[i]; }
     struct { const void *sh[4]; uint8_t m1, clamp, poly, patch; } in; memset(&in, 0, sizeof in);
     in.sh[0] = d->vs; in.sh[1] = k->sh[2]; in.sh[2] = k->sh[3]; in.sh[3] = k->sh[4];
     in.m1 = k->depth_m1; in.clamp = k->depth_clamp; in.poly = k->poly; in.patch = k->patch_points;
     dig(key, PART_PRE, &in, sizeof in);
     VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &none, 0, ns, st, NULL, NULL, d->ci.pTessellationState, &d->vp, &d->rs, NULL, NULL, NULL, &d->dy, layout, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
-    return gpl_part(PART_PRE, key, &c, k, d);
+    return gpl_part(PART_PRE, key, &c, sh, k, d);
 }
 static VkPipeline gpl_fragment(const vkp_gkey *k, const gfx_desc *d, VkPipelineLayout layout) {   // its stage, depth / stencil, multisampling
     VkPipelineRenderingCreateInfo none = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
-    const VkPipelineShaderStageCreateInfo *st = NULL; uint8_t key[32];
-    for (uint32_t i = 0; i < d->ns; i++) if (d->st[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT) st = &d->st[i];
+    VkPipelineShaderStageCreateInfo st[1]; const vks_shader *sh[1]; uint32_t ns = 0; uint8_t key[32];
+    for (uint32_t i = 0; i < d->ns; i++) if (d->st[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT) { sh[0] = d->sh[i]; st[0] = d->st[i]; ns = 1; }
     struct { const void *fs; uint8_t samples, a2c; } in; memset(&in, 0, sizeof in);
     in.fs = k->sh[1]; in.samples = k->samples; in.a2c = k->a2c;
     dig(key, PART_FRAGMENT, &in, sizeof in);
-    VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &none, 0, st != NULL, st, NULL, NULL, NULL, NULL, NULL, &d->ms, &d->ds, NULL, &d->dy, layout, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
-    return gpl_part(PART_FRAGMENT, key, &c, k, d);
+    VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &none, 0, ns, ns ? st : NULL, NULL, NULL, NULL, NULL, NULL, &d->ms, &d->ds, NULL, &d->dy, layout, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
+    return gpl_part(PART_FRAGMENT, key, &c, sh, k, d);
 }
 // The four parts of a key and their link. d comes from gfx_describe with the key's own colour targets
 static VkPipeline gpl_link(const vkp_gkey *k, const gfx_desc *d, VkPipelineLayout *layout) {
@@ -470,14 +478,14 @@ static VkPipeline gpl_link(const vkp_gkey *k, const gfx_desc *d, VkPipelineLayou
         in.topo = k->topo_class; in.nattr = k->nattr; in.nbind = k->nbind; memcpy(in.a, k->attr, sizeof k->attr); memcpy(in.a + sizeof k->attr, k->bind, sizeof k->bind);
         dig(key, PART_INPUT, &in, sizeof in);
         VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, NULL, 0, 0, NULL, d->ci.pVertexInputState, d->ci.pInputAssemblyState, NULL, NULL, NULL, NULL, NULL, NULL, &d->dy, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
-        if (!(libs[nl++] = gpl_part(PART_INPUT, key, &c, k, d))) return VK_NULL_HANDLE;
+        if (!(libs[nl++] = gpl_part(PART_INPUT, key, &c, NULL, k, d))) return VK_NULL_HANDLE;
     }
     {   // fragment output: the targets' formats, blending, multisampling
         struct { uint32_t cf[8], df; uint8_t n, hd, hs, samples, a2c, logic_en, logic_op; vkp_att att[8]; } in; memset(&in, 0, sizeof in);
         memcpy(in.cf, k->cfmt, sizeof in.cf); in.df = k->dfmt; in.n = k->ncolor; in.hd = k->has_depth; in.hs = k->has_stencil; in.samples = k->samples; in.a2c = k->a2c; in.logic_en = k->logic_en; in.logic_op = k->logic_op; memcpy(in.att, k->att, sizeof in.att);
         dig(key, PART_OUTPUT, &in, sizeof in);
         VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &d->ri, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, &d->ms, NULL, &d->cb, &d->dy, VK_NULL_HANDLE, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
-        if (!(libs[nl++] = gpl_part(PART_OUTPUT, key, &c, k, d))) return VK_NULL_HANDLE;
+        if (!(libs[nl++] = gpl_part(PART_OUTPUT, key, &c, NULL, k, d))) return VK_NULL_HANDLE;
     }
     VkPipelineLibraryCreateInfoKHR lci = {VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR, NULL, nl, libs};
     VkGraphicsPipelineCreateInfo c = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &lci, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, whole, VK_NULL_HANDLE, 0, VK_NULL_HANDLE, -1};
@@ -493,18 +501,26 @@ void vkp_prepare_parts(const vks_shader *vs, const vks_shader *gs, const vks_sha
     k.sh[0] = vs; k.sh[1] = fs; k.sh[2] = gs; k.samples = 1;
     k.topo_class = g_vkp_dyn.topo_unrestricted ? VKP_TOPO_ANY : 2;
     if (!g_vkp_dyn.polygon_mode) k.poly = NVN_POLYGON_MODE_FILL;
-    VkPipelineLayout pre, frag;
-    if (!g_gpl_on || !gpl_layouts(&k, NULL, &pre, &frag)) return;
+    VkPipelineLayout whole, pre, frag;
+    if (!g_gpl_on || !gpl_layouts(&k, g_vk.prepared ? &whole : NULL, &pre, &frag)) return;   // the link's own too, in play
     gfx_desc d; gfx_describe(&k, &d, 1);
     t_prewarm = t_ahead = 1;
     if (vs) gpl_pre(&k, &d, pre);
     gpl_fragment(&k, &d, frag);   // without a fragment shader too: a depth-only pipeline links the empty one
+    // A shader that samples one texture by whole texels may be given an integer one, which needs a version of its own (vk_replay.c
+    // fragment_fetch_types). The program cannot tell which, so both are built. Every one seen so far was unsigned
+    if (fs && fs->fetch_mask && !(fs->fetch_mask & (fs->fetch_mask - 1))) {
+        k.sh[1] = vksh_fetch_variant(fs, (uint64_t)VKS_CT_UINT << (2 * __builtin_ctz(fs->fetch_mask)));
+        if (k.sh[1] != fs) { gfx_describe(&k, &d, 1); gpl_fragment(&k, &d, frag); vksh_rest(k.sh[1]); }
+    }
     t_prewarm = t_ahead = 0;
+    vksh_rest(d.vs); vksh_rest(vs); vksh_rest(gs); vksh_rest(fs);
 }
-void vkp_prepare_compute(const vks_shader *cs) { VkPipelineLayout l; t_prewarm = 1; vkp_compute(cs, &l); t_prewarm = 0; }
+void vkp_prepare_compute(const vks_shader *cs) { VkPipelineLayout l; t_prewarm = 1; vkp_compute(cs, &l); t_prewarm = 0; vksh_rest(cs); }
 
 // The optimized rebuilds: linked pipelines in the order they were first drawn, on one thread at the lowest priority
-static struct { SRWLOCK lk; CONDITION_VARIABLE wake; vkp_gkey *q; size_t head, n, cap; HANDLE th; int stop, off; VkPipeline *old; size_t nold, oldcap; } g_opt;
+typedef struct { vkp_gkey k; int list; } opt_job;
+static struct { SRWLOCK lk; CONDITION_VARIABLE wake; opt_job *q; size_t head, n, cap; HANDLE th; int stop, off; VkPipeline *old; size_t nold, oldcap; } g_opt;
 static unsigned __stdcall opt_main(void *a) {
     (void)a;
     SetThreadDescription(GetCurrentThread(), L"vk pipeline optimizer");
@@ -513,12 +529,16 @@ static unsigned __stdcall opt_main(void *a) {
         AcquireSRWLockExclusive(&g_opt.lk);
         while (!g_opt.stop && g_opt.head == g_opt.n) SleepConditionVariableSRW(&g_opt.wake, &g_opt.lk, INFINITE, 0);
         if (g_opt.stop) { ReleaseSRWLockExclusive(&g_opt.lk); return 0; }
-        vkp_gkey k = g_opt.q[g_opt.head++];
+        opt_job job = g_opt.q[g_opt.head++]; vkp_gkey k = job.k;
         if (g_opt.head == g_opt.n) g_opt.head = g_opt.n = 0;
         ReleaseSRWLockExclusive(&g_opt.lk);
+        if (job.list) manifest_note_gfx(&k);
+        if (g_opt.off) continue;
         gfx_desc d; gfx_describe(&k, &d, k.ncolor); VkPipeline p = VK_NULL_HANDLE;
         // The linked pipeline's layout, so descriptor sets bound for one serve the other. On failure the linked one stays
-        if (!gpl_layouts(&k, &d.ci.layout, NULL, NULL) || vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &d.ci, NULL, &p) != VK_SUCCESS) continue;
+        int made = code_hold(d.st, d.sh, d.ns) && gpl_layouts(&k, &d.ci.layout, NULL, NULL) && vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &d.ci, NULL, &p) == VK_SUCCESS;
+        code_drop(d.sh, d.ns);
+        if (!made) continue;
         AcquireSRWLockExclusive(&g_pl);
         if (g_opt.nold == g_opt.oldcap) {
             size_t cap = g_opt.oldcap ? g_opt.oldcap * 2 : 256; VkPipeline *old = realloc(g_opt.old, cap * sizeof *old);
@@ -533,14 +553,13 @@ static unsigned __stdcall opt_main(void *a) {
         vkpc_note_created(1);
     }
 }
-static void optimize_later(const vkp_gkey *k) {
-    if (g_opt.off) return;
+static void optimize_later(const vkp_gkey *k, int list) {   // list: also write it to the history, whose file would cost the drawing thread a fifth of a millisecond a line
     AcquireSRWLockExclusive(&g_opt.lk);
     if (g_opt.n == g_opt.cap) {
-        size_t cap = g_opt.cap ? g_opt.cap * 2 : 256; vkp_gkey *q = realloc(g_opt.q, cap * sizeof *q);
+        size_t cap = g_opt.cap ? g_opt.cap * 2 : 256; opt_job *q = realloc(g_opt.q, cap * sizeof *q);
         if (q) { g_opt.q = q; g_opt.cap = cap; }
     }
-    if (g_opt.n < g_opt.cap) g_opt.q[g_opt.n++] = *k;
+    if (g_opt.n < g_opt.cap) g_opt.q[g_opt.n++] = (opt_job){*k, list};
     if (!g_opt.th) g_opt.th = (HANDLE)_beginthreadex(NULL, 0, opt_main, NULL, 0, NULL);
     ReleaseSRWLockExclusive(&g_opt.lk);
     WakeConditionVariable(&g_opt.wake);
@@ -589,10 +608,8 @@ int vkp_graphics_can_defer(void) { return !g_gpl_on && !g_pipe_stats_count; }
 VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
     VkPipeline cached;
     if (vkp_graphics_cached(k, &cached, layout)) return cached;
-    *layout = vkp_layout(k->sh);
     uint64_t t0 = now_ns();
     gfx_desc d; gfx_describe(k, &d, k->ncolor);
-    d.ci.layout = *layout;
     VkPipeline p = VK_NULL_HANDLE;
     int cap = pipe_stats_wanted(k); if (cap) d.ci.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR | VK_PIPELINE_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR;
     // NXRT_VK_GPL=1: made from four parts compiled once each and linked (gpl_link); the whole pipeline only when that fails
@@ -606,15 +623,17 @@ VkPipeline vkp_graphics(const vkp_gkey *k, VkPipelineLayout *layout) {
             if (q == p) {
                 g_gst.linked++;
                 if (t_prewarm) g_st.prewarmed++;
-                else { g_st.graphics++; manifest_note_gfx(k); }
-                optimize_later(k);
+                else g_st.graphics++;
+                optimize_later(k, !t_prewarm);
             }
             t_last.ok = 0;
             return q;
         }
         g_gst.failed++;
     }
-    VkResult r = *layout ? vkCreateGraphicsPipelines(g_vk.dev, cap ? VK_NULL_HANDLE : g_vk.pcache, 1, &d.ci, NULL, &p) : VK_ERROR_INITIALIZATION_FAILED;
+    d.ci.layout = *layout = vkp_layout(k->sh);
+    VkResult r = code_hold(d.st, d.sh, d.ns) && *layout ? vkCreateGraphicsPipelines(g_vk.dev, cap ? VK_NULL_HANDLE : g_vk.pcache, 1, &d.ci, NULL, &p) : VK_ERROR_INITIALIZATION_FAILED;
+    code_drop(d.sh, d.ns);
     if (cap && r == VK_SUCCESS) pipe_stats_report(p, k);
     note_time(t0);
     if (r != VK_SUCCESS) {
@@ -680,16 +699,18 @@ VkPipeline vkp_compute(const vks_shader *cs, VkPipelineLayout *layout) {
     if (hit == PIPE_FAILED) return VK_NULL_HANDLE;
     if (hit) return (VkPipeline)hit;
     uint64_t t0 = now_ns();
+    vksh_hold(cs);
     VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, NULL, 0,
                                       {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, NULL, 0, VK_SHADER_STAGE_COMPUTE_BIT, cs->mod, "main", NULL}, *layout, VK_NULL_HANDLE, -1};
     VkPipeline p = VK_NULL_HANDLE;
-    VkResult r = *layout ? VK_PIPELINE_COMPILE_REQUIRED : VK_ERROR_INITIALIZATION_FAILED; int ready = 0;
-    if (*layout && g_vk.prepared) {   // as gpl_part
+    VkResult r = *layout && cs->mod ? VK_PIPELINE_COMPILE_REQUIRED : VK_ERROR_INITIALIZATION_FAILED; int ready = 0;
+    if (r == VK_PIPELINE_COMPILE_REQUIRED && g_vk.prepared) {   // as gpl_part
         ci.flags = VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
         r = vkCreateComputePipelines(g_vk.dev, g_vk.prepared, 1, &ci, NULL, &p); ready = r == VK_SUCCESS;
         ci.flags = 0;
     }
     if (r == VK_PIPELINE_COMPILE_REQUIRED) r = vkCreateComputePipelines(g_vk.dev, g_vk.pcache, 1, &ci, NULL, &p);
+    vksh_drop(cs);
     note_time(t0);
     if (r != VK_SUCCESS) { g_st.failed++; VKRED("compute pipeline %s could not be created (%d): its dispatches are skipped", cs->key, r); put_first(&g_cs, &cs, VK_NULL_HANDLE); return VK_NULL_HANDLE; }
     VkPipeline q = put_first(&g_cs, &cs, p);
@@ -982,6 +1003,7 @@ int vkpl_init(void) {
     const char *gpl = getenv("NXRT_VK_GPL");
     g_gpl_on = g_vk.has.gpl && (gpl && *gpl ? atoi(gpl) > 0 : vkpairs_load());
     if (g_gpl_on) vkpairs_load();
+    vksh_slim(g_gpl_on);   // whole pipelines would read the same shader again and again
     g_gpl_nset = g_vk.props.limits.maxBoundDescriptorSets < 5 ? (int)g_vk.props.limits.maxBoundDescriptorSets : 5;
     { const char *o = getenv("NXRT_VK_GPL_OPTIMIZE"); g_opt.off = o && *o && !atoi(o); }
     if (g_gpl_on) VKLOG("pipelines are linked from parts%s", g_opt.off ? ", never replaced (NXRT_VK_GPL_OPTIMIZE=0)" : "");

@@ -1698,7 +1698,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - Still open: repeat first Play on the Legion Go and other release hardware, where the background step will
   compete with the game for fewer cores, and retest cancellation and OpenGL recovery there.
 
-### Bug 64: Vulkan can stall entering the first menus after shader preparation (open)
+### Bug 64: Vulkan can stall entering the first menus after shader preparation (fixed on the tested NVIDIA driver)
 
 - On the RTX 4060 Ti, a replay started with the 4,581 shaders from the preview profiles and empty
   application pipeline and texture caches. The first menu stopped presenting for 13.65 seconds,
@@ -1749,8 +1749,11 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
   on bound textures. Linking without preparing did not help (3,284 ms at Raceway).
 - Phase 3 (2026-12-27): setup translates every shader, the executable's included, and has the driver compile all parts before
   Play. From that output alone, the longest entry gaps were 611 / 726 ms at Raceway, 676 / 565 ms at Minigame Bay and
-  1,106 / 1,085 ms at Galleria, against 2,820 ms at Raceway with the parts off. Parts still load at their first draw. Phase 4
-  loads them earlier, and the bug stays open until then.
+  1,106 / 1,085 ms at Galleria, against 2,820 ms at Raceway with the parts off. Parts still loaded at their first draw.
+- Phase 4 (2026-12-27): the programs of an archive load when the game first reads it, about 1.5 s before a board's first draw.
+  Unused pipeline layouts and slow Windows memory queries are gone from the first frame, and prepared textures are read ahead.
+  The longest entry gaps are 264 / 253 ms at Raceway, 169 / 173 ms at Minigame Bay and 281 / 275 ms at Galleria. The worst menu gap
+  before Raceway fell from 564 ms to under 100 ms. Still to check: AMD and Intel, slower PCs, and more minigames.
 
 ### Bug 65: a stale Vulkan layer manifest from another program counted as a validation error (fixed)
 
@@ -2186,6 +2189,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-27 | Vulkan place loading (RTX 4060 Ti, background, diagnostics off) | Raceway, Minigame Bay and Galleria entries, two runs each from a complete setup with an empty driver cache. Longest gaps 0.26 / 0.25 s, 0.17 / 0.17 s and 0.28 / 0.28 s. No missed shaders. Captures looked right. A validated run at each place logged no errors. Two other runs booted slowly and missed the scripted intro skip; their repeats completed. | Phase 4 passed (bug 64) |
 | 2026-12-27 | Packaged 1.0.7-preview.25 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play through `OpenJamboree.exe` prepared everything and opened the game in 376 s. The next Play took 1 s. With the recorded driver changed, only the pipeline step ran, 7 s with the driver's own cache still warm. The boot and opening movie linked 56 pipelines and compiled no part. The game used 3.7 GB of memory. | Packaged setup passed |
 | 2026-12-27 | Vulkan from a complete setup (RTX 4060 Ti, background, diagnostics off) | Raceway, Minigame Bay and Galleria entries, two runs each from the output of one clean setup with an empty driver cache, plus Raceway with the parts off. Longest gaps 0.61 / 0.73 s, 0.68 / 0.56 s and 1.11 / 1.09 s, against 2.82 s. No missed shaders. Captures looked right. A validated Raceway run logged no errors. | Phase 3 passed (bug 64) |
 | 2026-12-26 | Vulkan shader parts built ahead (RTX 4060 Ti, background, diagnostics off) | Raceway, Minigame Bay and Galleria entries, two runs each with whole pipelines and with prepared parts, no history and empty driver caches. The longest gap fell to 0.33–0.34 s, 0.21–0.33 s and 0.61–0.63 s from 3.0–3.8 s, 4.6 s and 5.3 s. Captures matched. Validated Raceway and Galleria replays logged no errors. One control run booted slowly and missed the scripted intro skip; its repeat completed. | Phase 2 passed, opt-in (bug 64) |
@@ -2363,8 +2367,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
   ordinary play. Then repeat on the Legion Go and other
   release hardware, including cancellation and OpenGL recovery (bug 63).
 - Prepare pipelines for first visits without a local history (bug 64): those entries still pause for several seconds
-  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 to 3
-  passed: setup prepares every part. Phase 4 loads a place's parts before its first draw. It replaces the per-route histories and profiles.
+  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 to 4
+  passed on the test desktop. Phase 5 covers draws whose parts are missing.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.

@@ -17,6 +17,13 @@ static _Atomic uint64_t g_loaded, g_failed;
 static int g_time_materialize;
 static _Atomic uint64_t g_materialize_ns;
 static struct { VkBuffer buf; vk_alloc mem; VkDeviceSize used, size; } g_c1;   // the c1 bank (host-visible, written once per shader)
+static uint32_t *code_make(const vks_shader *s, size_t *n);
+static int g_slim; static __thread int t_code_only;   // vksh_make: only the edited SPIR-V is wanted (code_make)
+// A shader's SPIR-V while a variant is made from it: its own, or made again into *tmp
+static const uint32_t *code_of(const vks_shader *s, size_t *n, uint32_t **tmp) {
+    *tmp = NULL; *n = s->nwords;
+    return s->words ? s->words : s->keep ? NULL : (*tmp = code_make(s, n));
+}
 static SRWLOCK g_c1_lk = SRWLOCK_INIT;   // its own: shaders are also made without g_shl (vksh_by_key)
 static struct c1_full { VkBuffer buf; vk_alloc mem; struct c1_full *next; } *g_c1_full;   // banks filled up, still read by their shaders
 static vks_shader g_failed_mark;
@@ -528,15 +535,16 @@ uint32_t *vkspv_retype_inputs(const uint32_t *w, size_t n, uint32_t mask, const 
 }
 static const vks_shader *vin_variant_l(const vks_shader *vs_, uint32_t mask, const uint8_t ct[32]) {
     vks_shader *vs = (vks_shader *)vs_;
-    if (!mask || !vs->words) return vs;
+    if (!mask) return vs;
     uint64_t key = mask; for (int l = 0; l < 32; l++) if (mask >> l & 1) key = key * 31 + ct[l] + 1;
     for (int i = 0; i < vs->nvar; i++) if (vs->var[i].kind == VKSH_VAR_INTERFACE && vs->var[i].key == key) return vs->var[i].s;
     if (vs->nvar == 8) { static int n; if (n++ < 4) VKRED("shader %s: more than 8 vertex input variants", vs->key); return vs; }
-    size_t nn; uint32_t *nw = vkspv_retype_inputs(vs->words, vs->nwords, mask, ct, &nn);
+    size_t bn, nn; uint32_t *tmp; const uint32_t *bw = code_of(vs, &bn, &tmp); if (!bw) return vs;
+    uint32_t *nw = vkspv_retype_inputs(bw, bn, mask, ct, &nn); free(tmp);
     VkShaderModule mod = VK_NULL_HANDLE;
     VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, nn * 4, nw};
     if (!nw || vk_module(&mci, &mod, vs->key, "vertex inputs retyped") != VK_SUCCESS) { free(nw); static int n; if (n++ < 4) VKRED("shader %s: its inputs %#x could not be retyped", vs->key, mask); return vs; }
-    vks_shader *s = malloc(sizeof *s); *s = *vs;
+    vks_shader *s = malloc(sizeof *s); *s = *vs; s->held = 0;
     s->mod = mod; s->words = nw; s->nwords = nn; s->base = vs; s->nvar = 0;
     for (int i = 0; i < s->nin; i++) if (mask >> s->in[i].loc & 1) s->in[i].ct = ct[s->in[i].loc];
     s->vin_mask = mask; memcpy(s->vin_ct, ct, sizeof s->vin_ct);
@@ -808,30 +816,33 @@ unsupported:
     return NULL;
 }
 
-static const vks_shader *fetch_variant_l(const vks_shader *source, uint64_t types) {
-    vks_shader *fs = (vks_shader *)source;
-    for (int i = 0; i < fs->nvar; i++) if (fs->var[i].kind == VKSH_VAR_FETCH && fs->var[i].key == types) return fs->var[i].s;
-    if (fs->nvar == 8 || fs->stage != VKS_FS || !fs->words || fs->fetch_types) return fs;
+static uint32_t *retype_fetches(const uint32_t *base, size_t *n, uint32_t mask, uint64_t types) {   // each binding types names; NULL when one cannot be
     uint32_t *words = NULL;
-    size_t n = fs->nwords;
     for (uint32_t b = 0; b < 32; b++) {
         int ct = (types >> (2 * b)) & 3;
         if (!ct) continue;
         size_t nn;
-        uint32_t *next = (fs->fetch_mask >> b & 1) ?
-            retype_fetch(words ? words : fs->words, n, b, ct, &nn) : NULL;
+        uint32_t *next = (mask >> b & 1) ? retype_fetch(words ? words : base, *n, b, ct, &nn) : NULL;
         free(words);
         words = next;
         if (!words) break;
-        n = nn;
+        *n = nn;
     }
+    return words;
+}
+static const vks_shader *fetch_variant_l(const vks_shader *source, uint64_t types) {
+    vks_shader *fs = (vks_shader *)source;
+    for (int i = 0; i < fs->nvar; i++) if (fs->var[i].kind == VKSH_VAR_FETCH && fs->var[i].key == types) return fs->var[i].s;
+    if (fs->nvar == 8 || fs->stage != VKS_FS || fs->fetch_types) return fs;
+    size_t n; uint32_t *tmp; const uint32_t *bw = code_of(fs, &n, &tmp); if (!bw) return fs;
+    uint32_t *words = retype_fetches(bw, &n, fs->fetch_mask, types); free(tmp);
     VkShaderModule mod = VK_NULL_HANDLE;
     VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, n * 4, words};
     vks_shader *s = fs;
     if (words && vk_module(&mci, &mod, fs->key, "integer texture fetch") == VK_SUCCESS) {
         size_t bindings = fs->nb * sizeof(*fs->b);
         s = malloc(sizeof(*s) + bindings);
-        *s = *fs;
+        *s = *fs; s->held = 0;
         s->b = (vks_bind *)(s + 1);
         memcpy(s->b, fs->b, bindings);
         for (int i = 0; i < s->nb; i++) {
@@ -847,7 +858,7 @@ static const vks_shader *fetch_variant_l(const vks_shader *source, uint64_t type
     } else {
         free(words);
         static int logged;
-        if (logged++ < 8) VKRED("shader %s: could not retype integer texture fetches", fs->key);
+        if (logged++ < 8) VKLOG("shader %s: its texture fetches cannot be made integer ones", fs->key);
     }
     fs->var[fs->nvar].key = types;
     fs->var[fs->nvar].kind = VKSH_VAR_FETCH;
@@ -1004,14 +1015,14 @@ static const vks_shader *varying_variant_l(const vks_shader *source, uint32_t ma
     for (int i = 0; i < vs->nvar; i++)
         if (vs->var[i].kind == VKSH_VAR_VARYING && vs->var[i].key == mask) return vs->var[i].s;
     if (vs->nvar == 8) return vs;
-    size_t n = 0;
-    uint32_t *words = add_varying_defaults(vs->words, vs->nwords, mask, &n);
+    size_t n = 0, bn; uint32_t *tmp; const uint32_t *bw = code_of(vs, &bn, &tmp);
+    uint32_t *words = bw ? add_varying_defaults(bw, bn, mask, &n) : NULL; free(tmp);
     VkShaderModule mod = VK_NULL_HANDLE;
     VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, n * 4, words};
     vks_shader *s = vs;
     if (words && vk_module(&mci, &mod, vs->key, "unwritten varying defaults") == VK_SUCCESS) {
         s = malloc(sizeof(*s));
-        *s = *vs;
+        *s = *vs; s->held = 0;
         s->mod = mod; s->words = words; s->nwords = n;
         s->base = vs; s->nvar = 0; s->varying_locs |= mask;
         static int logged;
@@ -1043,35 +1054,41 @@ const vks_shader *vksh_varying_variant(const vks_shader *vs, const vks_shader *f
     return r;
 }
 
+// What flags asks for, as far as the shader allows it: new words, or NULL when nothing could be done
+static uint32_t *fs_edit(const uint32_t *base, size_t *len, int flags, const char *key, int *dual, int *alpha, int *output_ct) {
+    size_t n = *len, nn = 0; uint32_t *w = NULL; *dual = *alpha = 0; *output_ct = VKS_CT_FLOAT;
+    if (flags & VKSH_FS_DUAL) {
+        if ((w = vkspv_dual_source(base, n, &nn))) { n = nn; *dual = 1; }
+        else { static int k; if (k++ < 8) VKRED("shader %s: no dual-source variant (it does not write exactly outputs 0 and 1): the second source counts as zero", key); }
+    }
+    if (flags & VKSH_FS_ALPHA) {
+        uint32_t *a = vkspv_alpha_test(w ? w : base, n, &nn);
+        if (a) { free(w); w = a; n = nn; *alpha = 1; }
+        else { static int k; if (k++ < 8) VKRED("shader %s: no alpha test variant (its colour 0 is not a float vec4): drawn without the test", key); }
+    }
+    if (flags & (VKSH_FS_UINT0 | VKSH_FS_INT0)) {
+        uint8_t ct[32] = {flags & VKSH_FS_INT0 ? VKS_CT_INT : VKS_CT_UINT};
+        uint32_t *a = retype_interface(w ? w : base, n, 1, ct, SC_OUTPUT, &nn);
+        if (a) { free(w); w = a; n = nn; *output_ct = ct[0]; }
+        else { static int k; if (k++ < 8) VKRED("shader %s: could not retype colour output 0", key); }
+    }
+    *len = n;
+    return w;
+}
 static const vks_shader *fs_variant_l(const vks_shader *fs_, int flags) {
     vks_shader *fs = (vks_shader *)fs_;
-    if (!flags || !fs->words || fs->stage != VKS_FS) return fs;
+    if (!flags || fs->stage != VKS_FS) return fs;
     uint64_t key = 0x100u | (unsigned)flags;
     for (int i = 0; i < fs->nvar; i++) if (fs->var[i].kind == VKSH_VAR_INTERFACE && fs->var[i].key == key) return fs->var[i].s;
     if (fs->nvar == 8) return fs;
-    size_t n = fs->nwords, nn = 0; uint32_t *w = NULL; int dual = 0, alpha = 0;
-    if (flags & VKSH_FS_DUAL) {
-        if ((w = vkspv_dual_source(fs->words, n, &nn))) { n = nn; dual = 1; }
-        else { static int k; if (k++ < 8) VKRED("shader %s: no dual-source variant (it does not write exactly outputs 0 and 1): the second source counts as zero", fs->key); }
-    }
-    if (flags & VKSH_FS_ALPHA) {
-        uint32_t *a = vkspv_alpha_test(w ? w : fs->words, n, &nn);
-        if (a) { free(w); w = a; n = nn; alpha = 1; }
-        else { static int k; if (k++ < 8) VKRED("shader %s: no alpha test variant (its colour 0 is not a float vec4): drawn without the test", fs->key); }
-    }
-    int output_ct = VKS_CT_FLOAT;
-    if (flags & (VKSH_FS_UINT0 | VKSH_FS_INT0)) {
-        uint8_t ct[32] = {flags & VKSH_FS_INT0 ? VKS_CT_INT : VKS_CT_UINT};
-        uint32_t *a = retype_interface(w ? w : fs->words, n, 1, ct, SC_OUTPUT, &nn);
-        if (a) { free(w); w = a; n = nn; output_ct = ct[0]; }
-        else { static int k; if (k++ < 8) VKRED("shader %s: could not retype colour output 0", fs->key); }
-    }
+    size_t n; uint32_t *tmp; const uint32_t *bw = code_of(fs, &n, &tmp); if (!bw) return fs;
+    int dual, alpha, output_ct; uint32_t *w = fs_edit(bw, &n, flags, fs->key, &dual, &alpha, &output_ct); free(tmp);
     VkShaderModule mod = VK_NULL_HANDLE;
     VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, n * 4, w};
     fs->var[fs->nvar].key = key;
     fs->var[fs->nvar].kind = VKSH_VAR_INTERFACE;
     if (!w || vk_module(&mci, &mod, fs->key, output_ct ? "integer colour 0" : dual && alpha ? "dual source + alpha test" : dual ? "dual source" : "alpha test") != VK_SUCCESS) { free(w); fs->var[fs->nvar++].s = fs; return fs; }   // the base, remembered
-    vks_shader *s = malloc(sizeof *s); *s = *fs;
+    vks_shader *s = malloc(sizeof *s); *s = *fs; s->held = 0;
     s->mod = mod; s->words = w; s->nwords = n; s->base = fs; s->nvar = 0; s->dual = dual; s->alpha = alpha; s->fs_flags = (uint8_t)flags;
     if (output_ct) s->out_ct[0] = (uint8_t)output_ct;
     if (dual) s->out_mask = fs->out_mask & ~2u;   // output 1 is target 0's second source now, not a target of its own
@@ -1099,7 +1116,7 @@ const vks_shader *vksh_id_variant(const vks_shader *fs) {
         VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, k * 4, m};
         VkShaderModule mod;
         if (vk_module(&mci, &mod, fs->key, "flat colour id") == VK_SUCCESS) {
-            vks_shader *s = malloc(sizeof *s); *s = *fs; s->mod = mod; s->base = fs; s->nvar = 0; s->words = NULL; s->nwords = 0;
+            vks_shader *s = malloc(sizeof *s); *s = *fs; s->mod = mod; s->base = fs; s->nvar = 0; s->words = NULL; s->nwords = 0; s->held = 0; s->keep = 1;
             from[n] = fs; to[n] = s; n++; r = s;
             VKLOG("shader id %u = %s", id, fs->key);
         }
@@ -1270,6 +1287,7 @@ vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, cons
     if (s2) { s->s2cs = 1; s->s2_ssbo_base = (uint32_t)vj_int(vj_get(s2, "ssbo_base"), 0); s->s2_tex_base = (uint32_t)vj_int(vj_get(s2, "tex_base"), 0); s->s2_ntex = (uint32_t)vj_int(vj_get(s2, "n_tex"), 0); }
     // c1: the bytes nxshader took from the shader's record (its translation job), published beside the reflection
     int has_c1 = 0; for (int i = 0; i < s->nb; i++) has_c1 |= s->b[i].kind == VKB_C1;
+    if (t_code_only) has_c1 = 0;
     if (has_c1) {
         const char *hex = vj_str(vj_get(j, "c1"), NULL);
         if (!hex) { s->c1_missing = 1; static int n; if (n++ < 8) VKRED("shader %s reads its c1 segment but the reflection has no \"c1\" (an older nxshader publish): it reads zeros", key); }
@@ -1299,10 +1317,11 @@ vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, cons
             free(w); w = m; nw = n;
         }
     }
+    if (t_code_only) { s->words = w; s->nwords = nw; free(lb); vj_free(j); return s; }
     // Vulkan objects
     VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, nw * 4, w};
     VkResult r = vk_module(&mci, &s->mod, s->key, "base");
-    if (s->stage == VKS_VS || s->stage == VKS_FS) { s->words = w; s->nwords = nw; } else free(w);   // the sources of their variants
+    if (s->stage == VKS_VS || s->stage == VKS_FS) { s->words = w; s->nwords = nw; } else free(w);   // the sources of their variants, until vksh_drop
     if (r != VK_SUCCESS) { free(lb); *why = "vkCreateShaderModule failed"; goto fail; }
     VkDescriptorSetLayoutCreateInfo dci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, NULL, 0, (uint32_t)s->nb, lb};
     r = vkCreateDescriptorSetLayout(g_vk.dev, &dci, NULL, &s->dsl);
@@ -1314,6 +1333,52 @@ fail:
     vj_free(j); vksh_free(s);
     return NULL;
 }
+
+// The SPIR-V of a shader or variant once more, from the prepared shader and the edits that made it. Reads only what never changes, so without g_shl
+static uint32_t *code_make(const vks_shader *s, size_t *n) {
+    if (!s->base) {
+        nxs_shader file; const char *why;
+        if (!nxs_read(s->key, &file)) return NULL;
+        t_code_only = 1; vks_shader *t = vksh_make(file.key, file.spv, file.spv_size, file.json, file.json_size, &why); t_code_only = 0;
+        nxs_free(&file);
+        if (!t) return NULL;
+        uint32_t *w = t->words; *n = t->nwords; t->words = NULL; vksh_free(t);
+        return w;
+    }
+    const vks_shader *b = s->base; size_t len; uint32_t *w = code_make(b, &len), *r = NULL; int d, a, o;
+    if (!w) return NULL;
+    if (s->fetch_types != b->fetch_types) r = retype_fetches(w, &len, b->fetch_mask, s->fetch_types);
+    else if (s->vin_mask != b->vin_mask) r = vkspv_retype_inputs(w, len, s->vin_mask, s->vin_ct, &len);
+    else if (s->fs_flags != b->fs_flags) r = fs_edit(w, &len, s->fs_flags, s->key, &d, &a, &o);
+    else if (s->varying_locs != b->varying_locs) r = add_varying_defaults(w, len, s->varying_locs & ~b->varying_locs, &len);
+    free(w); *n = len;
+    return r;
+}
+void vksh_slim(int on) { g_slim = on; }
+void vksh_hold(const vks_shader *s_) {
+    vks_shader *s = (vks_shader *)s_;
+    AcquireSRWLockExclusive(&g_shl); s->held++; int have = s->mod != VK_NULL_HANDLE; ReleaseSRWLockExclusive(&g_shl);
+    if (have) return;
+    size_t n = 0; uint32_t *w = code_make(s, &n); VkShaderModule mod = VK_NULL_HANDLE;
+    VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, n * 4, w};
+    if (!w || vk_module(&mci, &mod, s->key, "again") != VK_SUCCESS) { mod = VK_NULL_HANDLE; VKRED("shader %s could not be read again: its new pipelines fail", s->key); }
+    free(w);
+    AcquireSRWLockExclusive(&g_shl);
+    if (!s->mod) { s->mod = mod; mod = VK_NULL_HANDLE; }
+    ReleaseSRWLockExclusive(&g_shl);
+    if (mod) vkDestroyShaderModule(g_vk.dev, mod, NULL);
+}
+static void let_go(vks_shader *s, int holder) {
+    VkShaderModule mod = VK_NULL_HANDLE; uint32_t *w = NULL;
+    AcquireSRWLockExclusive(&g_shl);
+    s->held -= holder;
+    if (!s->held && g_slim && !s->keep) { mod = s->mod; w = s->words; s->mod = VK_NULL_HANDLE; s->words = NULL; }
+    ReleaseSRWLockExclusive(&g_shl);
+    if (mod) vkDestroyShaderModule(g_vk.dev, mod, NULL);
+    free(w);
+}
+void vksh_drop(const vks_shader *s) { let_go((vks_shader *)s, 1); }
+void vksh_rest(const vks_shader *s) { if (s) let_go((vks_shader *)s, 0); }
 
 enum { PREPARE_PENDING = 512, PREPARE_REQUESTS = 8192, PREPARE_SHADERS = 1536 };
 static struct {
@@ -1487,24 +1552,42 @@ static vks_shader *get_l(const nxs_shader *n) {   // g_shl held
     s->uses++;
     return s;
 }
+static const vks_shader *known(const char *key) {
+    AcquireSRWLockShared(&g_shl);
+    const vks_shader *s = vk_hm_get(&g_sh, key);
+    ReleaseSRWLockShared(&g_shl);
+    return s;
+}
 const vks_shader *vksh_get(const prog_t *p, unsigned i) {
-    const nxs_shader *n = NULL;
-    if (!p || nxs_resolve(p, i, &n) != 1 || !n) return NULL;
+    const nxs_shader *n = NULL; uint8_t k[8]; char key[17];
+    if (!p) return NULL;
+    if (prog_key(p, i, k)) {
+        for (int j = 0; j < 8; j++) { key[2 * j] = "0123456789abcdef"[k[j] >> 4]; key[2 * j + 1] = "0123456789abcdef"[k[j] & 15]; }
+        key[16] = 0;
+        const vks_shader *s = known(key);
+        if (s && s != (void *)&g_failed_mark && !s->prepared_generation) return s;
+    }
+    if (nxs_resolve(p, i, &n) != 1 || !n) return NULL;
+    memcpy(key, n->key, sizeof key);
     AcquireSRWLockExclusive(&g_shl); vks_shader *s = get_l(n); ReleaseSRWLockExclusive(&g_shl);
+    if (s) nxs_release(key);
     return s;
 }
 const vks_shader *vksh_by_key(const char *key) {
-    const nxs_shader *n = nxs_peek(key);
-    if (!n) return NULL;
+    const vks_shader *s = known(key);
+    if (s == (void *)&g_failed_mark) return NULL;
+    if (s) return s;
     // Made without the lock, so threads that build pipelines ahead work side by side and a draw does not wait for them. The first one made stays
-    AcquireSRWLockShared(&g_shl); vks_shader *s = vk_hm_get(&g_sh, key); ReleaseSRWLockShared(&g_shl);
-    const char *why = NULL; vks_shader *mine = s ? NULL : vksh_make(n->key, n->spv, n->spv_size, n->json, n->json_size, &why);
+    nxs_shader n; const char *why = NULL;
+    if (!nxs_read(key, &n)) return NULL;
+    vks_shader *mine = vksh_make(n.key, n.spv, n.spv_size, n.json, n.json_size, &why);
+    nxs_free(&n);
+    if (!mine) { VKRED("shader %s cannot be used: %s; its draws are skipped", key, why ? why : "?"); return NULL; }
     AcquireSRWLockExclusive(&g_shl);
-    if (mine && !vk_hm_get(&g_sh, key)) { vk_hm_put(&g_sh, key, mine); g_loaded++; mine = NULL; }
-    s = get_l(n);
+    if (!(s = vk_hm_get(&g_sh, key))) { vk_hm_put(&g_sh, key, mine); g_loaded++; s = mine; mine = NULL; }
     ReleaseSRWLockExclusive(&g_shl);
     if (mine) vksh_free(mine);
-    return s;
+    return s == (void *)&g_failed_mark ? NULL : s;
 }
 
 int vksh_init(void) {

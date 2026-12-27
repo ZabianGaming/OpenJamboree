@@ -4,8 +4,10 @@
 // runtime/gfx/vk/pipe/vk_pipe_pairs.c (MIT, docs/MKW_RECOMP_STUDY.md). The code is this project's own.
 // Setup builds the parts of every program into parts-<gpu>.bin without a window (vkpairs_prepare, Jamboree.exe --prepare-vulkan-parts), with
 // mkw-recomp's safety limits: a stall timeout, a list of programs that crashed or hung this driver, and a floor for free RAM.
-// NXRT_VK_PAIRS picks the programs to build at start: "all", or comma-separated beginnings of source names ("exefs/main,chara~,bd~bd04").
-// NXRT_VK_PAIRS_THREADS sets the workers (default: half the logical processors).
+// In play, the programs of the executable are loaded at the start and those of each archive when the game first reads it: a board's archive opens a second
+// or more before its first draw. mkw-recomp loads everything before the game starts; this game has twice as many programs.
+// NXRT_VK_PAIRS names other sources to load at the start: "all", or comma-separated beginnings of their names ("exefs/main,chara~,bd~bd04"). "off" loads
+// none, then or later. NXRT_VK_PAIRS_THREADS sets the workers (default: half the logical processors, at most 8 in play).
 #include "vk_pipe.h"
 #include <process.h>
 #include <stdatomic.h>
@@ -24,6 +26,7 @@ void nxs_reset(void);
 
 #define PAIRS_VERSION 2
 #define PAIR_COMPUTE 1u
+#define EXECUTABLE "exefs/main"
 #define PAIRS_MAX_WORKERS 64
 typedef struct { char magic[8]; uint32_t version, records, references, sources; } pairs_header;
 typedef struct { uint64_t vs, gs, fs; uint32_t flags, outputs, first, count; } pair_rec;
@@ -35,7 +38,6 @@ static struct {
     _Atomic uint32_t next, missing, done; _Atomic int stop, left;
     _Atomic uint64_t *mark;       // setup: the program each worker is building, in a mapped file that outlives a crash
     HANDLE th[PAIRS_MAX_WORKERS]; int nth;
-    uint64_t t0;
 } g_pairs;
 
 static void key_text(uint64_t k, char out[17]) { snprintf(out, 17, "%016llx", (unsigned long long)k); }
@@ -106,31 +108,31 @@ static void test_fault(uint32_t job) {   // NXRT_VK_PARTS_FAULT=crash:<program> 
 #else
 static void test_fault(uint32_t job) { (void)job; }
 #endif
-static unsigned __stdcall pairs_main(void *a) {
+static int build_one(uint32_t record) {   // 0 when a shader is missing
+    const pair_rec *r = &g_pairs.rec[record]; int missing = 0;
+    if (r->flags & PAIR_COMPUTE) {
+        const vks_shader *cs = by_key(r->vs, VK_SHADER_STAGE_COMPUTE_BIT, &missing);
+        if (cs) vkp_prepare_compute(cs);
+    } else {
+        const vks_shader *vs = by_key(r->vs, VK_SHADER_STAGE_VERTEX_BIT, &missing), *gs = by_key(r->gs, VK_SHADER_STAGE_GEOMETRY_BIT, &missing);
+        const vks_shader *fs = by_key(r->fs, VK_SHADER_STAGE_FRAGMENT_BIT, &missing);
+        if (!missing) vkp_prepare_parts(vs, gs, fs);
+    }
+    return !missing;
+}
+static unsigned __stdcall pairs_main(void *a) {   // setup's workers
     int slot = (int)(intptr_t)a;
     SetThreadDescription(GetCurrentThread(), L"vk pipeline parts");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     for (uint32_t i; !atomic_load(&g_pairs.stop) && (i = atomic_fetch_add(&g_pairs.next, 1)) < g_pairs.limit;) {
-        const pair_rec *r = &g_pairs.rec[g_pairs.job[i]]; int missing = 0; uint64_t id = program_id(r);
+        uint64_t id = program_id(&g_pairs.rec[g_pairs.job[i]]);
         if (g_nskip && strikes(id) >= 2) { atomic_fetch_add(&g_pairs.missing, 1); atomic_fetch_add(&g_pairs.done, 1); continue; }
         if (g_pairs.mark) { atomic_store(&g_pairs.mark[slot], id); test_fault(g_pairs.job[i]); }
-        if (r->flags & PAIR_COMPUTE) {
-            const vks_shader *cs = by_key(r->vs, VK_SHADER_STAGE_COMPUTE_BIT, &missing);
-            if (cs) vkp_prepare_compute(cs);
-        } else {
-            const vks_shader *vs = by_key(r->vs, VK_SHADER_STAGE_VERTEX_BIT, &missing), *gs = by_key(r->gs, VK_SHADER_STAGE_GEOMETRY_BIT, &missing);
-            const vks_shader *fs = by_key(r->fs, VK_SHADER_STAGE_FRAGMENT_BIT, &missing);
-            if (!missing) vkp_prepare_parts(vs, gs, fs);
-        }
-        if (missing) atomic_fetch_add(&g_pairs.missing, 1);
+        if (!build_one(g_pairs.job[i])) atomic_fetch_add(&g_pairs.missing, 1);
         if (g_pairs.mark) atomic_store(&g_pairs.mark[slot], 0);
         atomic_fetch_add(&g_pairs.done, 1);
     }
-    if (atomic_fetch_sub(&g_pairs.left, 1) == 1 && !atomic_load(&g_pairs.stop) && !g_pairs.mark) {
-        VKLOG("pipeline pairs: %u programs prepared in %.2f s, %u skipped (not translated, or on this driver's skip list)", g_pairs.jobs - atomic_load(&g_pairs.missing),
-              (now_ns() - g_pairs.t0) / 1e9, atomic_load(&g_pairs.missing));
-        vkp_gpl_report();
-    }
+    atomic_fetch_sub(&g_pairs.left, 1);
     return 0;
 }
 
@@ -178,17 +180,18 @@ int vkpairs_load(void) {
     VKLOG("pipeline pairs: %u programs listed, %u with extra vertex outputs", h->records, added);
     return 1;
 }
-static uint32_t choose(const char *list) {   // the jobs: every program of the sources that list names
+static uint8_t *g_queued;   // by record: in the queue or past it
+static uint32_t choose(const char *list, int exact) {   // queues every program of the sources that list names, once each. exact: list is one whole name
     const pairs_header *h = g_pairs.file; const pair_rec *rec = g_pairs.rec;
     const uint16_t *ref = (const void *)(rec + h->records); const char *name = (const char *)(ref + h->references);
-    uint8_t *use = calloc(h->sources, 1); uint32_t sources = 0;
-    for (uint32_t i = 0; use && i < h->sources; i++, name += strlen(name) + 1) sources += use[i] = (uint8_t)wanted(name, list);
-    g_pairs.job = sources ? malloc(h->records * sizeof *g_pairs.job) : NULL;
-    for (uint32_t i = 0; g_pairs.job && i < h->records; i++)
-        for (uint32_t j = 0; j < rec[i].count; j++) if (use[ref[rec[i].first + j]]) { g_pairs.job[g_pairs.jobs++] = i; break; }
+    if (!g_pairs.job && !(g_pairs.job = malloc(h->records * sizeof *g_pairs.job))) return 0;
+    if (!g_queued && !(g_queued = calloc(h->records, 1))) return 0;
+    uint8_t *use = calloc(h->sources, 1); uint32_t sources = 0, before = g_pairs.jobs;
+    for (uint32_t i = 0; use && i < h->sources; i++, name += strlen(name) + 1) sources += use[i] = (uint8_t)(exact ? !strcmp(name, list) : wanted(name, list));
+    for (uint32_t i = 0; sources && i < h->records; i++) if (!g_queued[i])
+        for (uint32_t j = 0; j < rec[i].count; j++) if (use[ref[rec[i].first + j]]) { g_queued[i] = 1; g_pairs.job[g_pairs.jobs++] = i; break; }
     free(use);
-    VKLOG("pipeline pairs: preparing %u programs from %u sources", g_pairs.jobs, sources);
-    return g_pairs.jobs;
+    return g_pairs.jobs - before;
 }
 static int workers(void) {
 #ifdef _WIN32
@@ -196,7 +199,7 @@ static int workers(void) {
 #else
     int cpus = (int)sysconf(_SC_NPROCESSORS_ONLN);
 #endif
-    const char *t = getenv("NXRT_VK_PAIRS_THREADS"); int n = t && atoi(t) > 0 ? atoi(t) : g_pairs.mark ? cpus - 1 : cpus / 2;
+    const char *t = getenv("NXRT_VK_PAIRS_THREADS"); int n = t && atoi(t) > 0 ? atoi(t) : g_pairs.mark ? cpus - 1 : cpus / 2 > 8 ? 8 : cpus / 2;
     return n < 1 ? 1 : n > PAIRS_MAX_WORKERS ? PAIRS_MAX_WORKERS : n;
 }
 static void launch(uint32_t limit, int n) {
@@ -207,13 +210,53 @@ static void join(void) {
     for (int i = 0; i < g_pairs.nth; i++) if (g_pairs.th[i]) { WaitForSingleObject(g_pairs.th[i], INFINITE); CloseHandle(g_pairs.th[i]); g_pairs.th[i] = NULL; }
     g_pairs.nth = 0;
 }
+// Play's workers sleep until the game reads an archive
+static struct { SRWLOCK lk; CONDITION_VARIABLE wake; int on, off, busy; uint32_t at, first; uint64_t since; char early[128][64]; int nearly; } g_live;
+static unsigned __stdcall live_main(void *a) {
+    (void)a;
+    SetThreadDescription(GetCurrentThread(), L"vk pipeline parts");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    AcquireSRWLockExclusive(&g_live.lk);
+    for (;;) {
+        while (!atomic_load(&g_pairs.stop) && g_live.at == g_pairs.jobs) SleepConditionVariableSRW(&g_live.wake, &g_live.lk, INFINITE, 0);
+        if (atomic_load(&g_pairs.stop)) break;
+        uint32_t record = g_pairs.job[g_live.at++]; g_live.busy++;
+        ReleaseSRWLockExclusive(&g_live.lk);
+        if ((g_nskip && strikes(program_id(&g_pairs.rec[record])) >= 2) || !build_one(record)) atomic_fetch_add(&g_pairs.missing, 1);
+        AcquireSRWLockExclusive(&g_live.lk);
+        if (!--g_live.busy && g_live.at == g_pairs.jobs) {
+            VKLOG("pipeline pairs: %u programs ready %.0f ms after they were asked for (%u in all, %u of them not translated or on this driver's skip list)", g_pairs.jobs - g_live.first,
+                  (now_ns() - g_live.since) / 1e6, g_pairs.jobs, atomic_load(&g_pairs.missing));
+            g_live.first = g_pairs.jobs;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_live.lk);
+    return 0;
+}
+static void want_l(const char *list, int exact) {   // g_live.lk held
+    if (g_live.at == g_pairs.jobs && !g_live.busy) g_live.since = now_ns();
+    uint32_t n = choose(list, exact);
+    if (n) { VKLOG("pipeline pairs: loading %u programs of %s", n, list); WakeAllConditionVariable(&g_live.wake); }
+}
+void vkpairs_open(const char *archive) {   // the game reads this file of romfs/Archive for the first time. Any thread, also before the renderer is up
+    AcquireSRWLockExclusive(&g_live.lk);
+    if (g_live.on) want_l(archive, 1);
+    else if (!g_live.off && g_live.nearly < 128 && strlen(archive) < 64) strcpy(g_live.early[g_live.nearly++], archive);
+    ReleaseSRWLockExclusive(&g_live.lk);
+}
 void vkpairs_start(void) {
-    const char *list = getenv("NXRT_VK_PAIRS");
-    if (!vkp_parts_on() || !list || !*list || !vkpairs_load()) return;
-    skip_read();
-    if (!choose(list)) return;
-    g_pairs.t0 = now_ns();
-    launch(g_pairs.jobs, workers());
+    const char *list = getenv("NXRT_VK_PAIRS"); if (!list || !*list) list = EXECUTABLE;
+    AcquireSRWLockExclusive(&g_live.lk);
+    g_live.off = !vkp_parts_on() || !strcmp(list, "off") || !vkpairs_load();
+    if (!g_live.off) {
+        skip_read();
+        g_live.on = 1;
+        want_l(list, 0);
+        for (int i = 0; i < g_live.nearly; i++) want_l(g_live.early[i], 1);
+        g_pairs.nth = workers();
+        for (int i = 0; i < g_pairs.nth; i++) g_pairs.th[i] = (HANDLE)_beginthreadex(NULL, 0, live_main, NULL, 0, NULL);
+    }
+    ReleaseSRWLockExclusive(&g_live.lk);
 }
 
 #ifdef _WIN32
@@ -229,11 +272,11 @@ int vkpairs_prepare(void) {
     static _Atomic uint64_t none[PAIRS_MAX_WORKERS];
     g_pairs.mark = marks ? marks->slot : none;
     const char *list = getenv("NXRT_VK_PAIRS");
-    if (!choose(list && *list ? list : "all")) return 1;
+    if (!choose(list && *list ? list : "all", 0)) return 1;
+    VKLOG("pipeline parts: preparing %u programs", g_pairs.jobs);
     MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
     uint64_t total = ms.ullTotalPhys >> 20, floor_mb = env_or("NXRT_VK_RAM_FLOOR_MB", total / 16 > 1024 ? total / 16 : 1024), stall_ns = env_or("NXRT_VK_STALL_S", 300) * 1000000000ull;
     uint64_t t0 = now_ns(), saved = t0, moved = t0; uint32_t last = 0; int shown = -1, low = 0;
-    g_pairs.t0 = t0;
     uint32_t suspects = 0;   // to the front of the list
     for (uint32_t i = 0; g_nskip && i < g_pairs.jobs; i++) if (strikes(program_id(&g_pairs.rec[g_pairs.job[i]])) == 1) {
         uint32_t j = g_pairs.job[i]; g_pairs.job[i] = g_pairs.job[suspects]; g_pairs.job[suspects++] = j;
@@ -271,8 +314,9 @@ int vkpairs_prepare(void) {
 int vkpairs_prepare(void) { return 1; }
 #endif
 void vkpairs_stop(void) {
-    atomic_store(&g_pairs.stop, 1);
+    AcquireSRWLockExclusive(&g_live.lk); atomic_store(&g_pairs.stop, 1); g_live.on = 0; g_live.off = 1; ReleaseSRWLockExclusive(&g_live.lk);
+    WakeAllConditionVariable(&g_live.wake);
     join();
-    free(g_pairs.file); free(g_pairs.job); free(g_skip); g_skip = NULL; g_nskip = 0;
+    free(g_pairs.file); free(g_pairs.job); free(g_skip); free(g_queued); g_skip = NULL; g_nskip = 0; g_queued = NULL;
     memset(&g_pairs, 0, sizeof g_pairs);
 }

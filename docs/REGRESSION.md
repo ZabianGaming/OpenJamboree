@@ -179,13 +179,14 @@ job, full-queue fallback, a failed compile and queue wrap. Also run a worker-ena
 replay, a second board, and startup with worker requested but deferred pipeline creation disabled.
 
 After changing pipeline parts, the pair list reader or shader variants, build a route's parts with
-`--prepare-vulkan-parts` under validation, then replay its entry with that cache and `NXRT_VK_PAIRS` set. The entry
+`--prepare-vulkan-parts` under validation, then replay its entry with that cache. The entry
 must log no `shader part compiled in a draw` line at Raceway or Minigame Bay, and no validation error. Compare captures with
 the default path. A cut, renamed or older `pipeline-pairs.bin` must be ignored with one log line.
 After changing setup's Vulkan steps, run `launcher/prepare.py --data <scratch> --prepare-vulkan-preview` on a scratch install with an
 empty driver cache. Cancel it once and let it continue, then run it again: the third run must only take a few seconds. Replay a
 board from its output with no `NXRT_VK_*` switches. The log must show `pipeline parts prepared by setup`, no
-`is not in the shader cache` line, and only a few parts compiled in draws. Repeat the crash and hang tests in the developer guide.
+`is not in the shader cache` line, and no more than three parts compiled in draws. The longest gap after the board's archive opens
+should stay under 0.4 s on the RTX 4060 Ti (0.17 to 0.28 s on 2026-12-27). Repeat the crash and hang tests in the developer guide.
 For experimental graphics pipeline libraries, compare `NXRT_VK_GPL=1` with the normal Vulkan path
 using the same checkpoint, shader prefetch setting, and empty pipeline caches. Try both publication
 orders when a linked pipeline and a whole pipeline compete for the same key. The winner's layout must

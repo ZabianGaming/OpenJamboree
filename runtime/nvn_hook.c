@@ -125,6 +125,12 @@ void nvn_census_tick(void){
 #include "gpu.h"
 #include "nvn/host/nvn_rt_api.h"
 int g_gpu_nvn;
+/* a romfs file is read for the first time: the renderer loads the pipelines of the archives (vk_pairs.c) */
+void nvn_file_opened(const char* path){
+  extern void vkpairs_open(const char* archive);
+  static const char dir[]="/Archive/";
+  if(!strncmp(path,dir,sizeof dir-1)) vkpairs_open(path+sizeof dir-1);
+}
 static GuestFn g_hle_boot;
 static u32 g_present_slot=NVN_SLOTS;
 static void nvn_hle_thunk(CPU* RESTRICT c, u64 e){
@@ -204,6 +210,7 @@ u64 swr_nvn_slot_addr(unsigned i){ return g_nvn_lo+(u64)i*4; }
 const char* swr_nvn_log_dir(void){ static char p[1200]; if(!p[0]) snprintf(p,sizeof p,"%s%s.log",g_exedir,g_exename); return p; }
 void swr_nvn_vi_crop(int c[4]){ extern volatile i32 g_vi_crop[4]; for(int i=0;i<4;i++) c[i]=g_vi_crop[i]; }
 void* swr_nvn_cur_cpu(void){ KThread* t=kthread_cur(); return t? (void*)&t->cpu : NULL; }
+u64 swr_nvn_mapped(u64 a){ extern u64 mem_readable_run(u64 a); return mem_readable_run(a); }
 u64 swr_nvn_guest_ns(void){ extern u64 guest_ns(void); return guest_ns(); }
 void swr_nvn_symbol(u64 a, char* out, size_t n){ snprintf(out,n,"%llx",(unsigned long long)a); }
 #define RETURN_TO_HOST 0xFFFFFFFFFFFF0000ull
@@ -237,7 +244,7 @@ void nvn_request_capture(const char* path){
   if(backend && !strcmp(backend,"vulkan")){ extern void vks_shot_request(const char*); vks_shot_request(path); }
 }
 #else
-int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; }
+int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; } void nvn_file_opened(const char* path){ (void)path; }
 void nvn_window_set(void* h){ (void)h; }
 void nvn_window_resized(int w, int h){ (void)w; (void)h; }
 void nvn_shot(const char* path){ (void)path; }

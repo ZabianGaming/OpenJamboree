@@ -365,6 +365,7 @@ static void pool_fill_zero(pool_t_ *p, VkCommandBuffer cb, uint64_t off, uint64_
     while (n) { int k = win_of(p, off); uint64_t end = p->win_lo[k] + p->win_n[k], m = off + n <= end ? n : end - off; vkCmdFillBuffer(cb, p->buf[k], off - p->win_lo[k], m, 0); off += m; n -= m; }
 }
 
+uint64_t swr_nvn_mapped(uint64_t addr);   // nvn_hook.c: bytes of mapped guest memory from addr on, all of it readable; 0 when that is not certain
 // Copies the pages among [p0, p1) of pool p whose device copy is behind into cb, until budget bytes; *stop_at (optional) is where it stopped.
 // Order per run (nxnative's): take the stamp, write-protect, then read guest memory: a write after the protection faults and is seen at the next check
 static uint64_t pool_sync(pool_t_ *p, uint64_t p0, uint64_t p1, VkCommandBuffer cb, uint64_t budget, uint64_t *stop_at) {
@@ -400,7 +401,12 @@ static uint64_t pool_sync(pool_t_ *p, uint64_t p0, uint64_t p1, VkCommandBuffer 
         // keeps asking (they stay "never copied"); the background sync steps over the whole uncommitted region. VirtualQuery walks the address space's
         // regions, which the tracker's protections split finely: in gameplay it was 70 % of the render thread's time. Pages seen committed are remembered
         // (a pool's memory stays committed while the pool exists) and only a run that starts on a page not known yet is asked about
+        // The runtime's own table of the game's memory answers first: it commits whole blocks, and asking Windows took 53 ms of a board's first frame
         uint64_t known = run0; while (known < pg && p->committed[known]) known++;
+        if (known == run0) {
+            uint64_t n = swr_nvn_mapped(p->base + run0 * PAGE) / PAGE; if (n > pg - run0) n = pg - run0;
+            if (n) { memset(p->committed + run0, 1, (size_t)n); known = run0 + n; }
+        }
         MEMORY_BASIC_INFORMATION mi;
         if (known > run0) pg = known;   // the known part now, the rest in the next run
         else if (VirtualQuery((const void *)(p->base + run0 * PAGE), &mi, sizeof mi)) {

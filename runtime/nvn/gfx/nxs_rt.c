@@ -408,12 +408,27 @@ const nxs_shader *nxs_peek(const char *key) {
     ReleaseSRWLockExclusive(&g_lk);
     return r;
 }
+// A caller's own copy of a prepared shader, outside the table: quiet, and free of its lock. The pipeline workers read thousands this way
+int nxs_read(const char *key, nxs_shader *out) {
+    init();
+    return g_on && strlen(key) == 16 && (pack_read(key, out) || timed_read_files(key, out, SIZE_MAX) > 0);
+}
+void nxs_free(nxs_shader *s) {
+    if (s->json != (const char *)s->spv + s->spv_size) free((void *)s->json);
+    free((void *)s->spv); memset(s, 0, sizeof *s);
+}
+// The caller made its object from the entry: its text goes, and a later lookup would read it again
+void nxs_release(const char *key) {
+    AcquireSRWLockExclusive(&g_lk);
+    ent *e = find(key, 0);
+    if (e && e->state == E_FOUND) { nxs_free(&e->sh); e->state = E_UNKNOWN; }
+    ReleaseSRWLockExclusive(&g_lk);
+}
 void nxs_reset(void) {   // forgets every shader read; nothing may still point to one (setup, between batches)
     AcquireSRWLockExclusive(&g_lk);
     for (int i = 0; i < NB; i++) for (ent *e = g_tab[i], *n = (g_tab[i] = NULL, e); e; e = n) {
         n = e->next;
-        if (e->sh.spv && e->sh.json != (const char *)e->sh.spv + e->sh.spv_size) free((void *)e->sh.json);
-        free((void *)e->sh.spv); free(e);
+        nxs_free(&e->sh); free(e);
     }
     ReleaseSRWLockExclusive(&g_lk);
 }

@@ -166,9 +166,13 @@ With a program list beside the driver cache, pipelines are linked from parts. `N
   this driver: one line is a suspect, retried alone, and two lines are left out.
 - To test the limits: `NXRT_VK_PARTS_FAULT=crash:<n>` or `hang:<n>` (record n of the list), `NXRT_VK_STALL_S`, `NXRT_VK_RAM_FLOOR_MB`.
 - `Jamboree.exe --vulkan-device-key` prints the device and driver that the parts belong to.
-- `NXRT_VK_PAIRS` names sources to load on worker threads at launch: `all`, or beginnings of names separated by commas, such as
-  `exefs/main,chara~,bd~bd04`. It also narrows the windowless build. Without it, a part is loaded at its first draw.
-- `NXRT_VK_PAIRS_THREADS` sets the worker count (default: half the logical processors at launch, all but one in setup).
+- In play, the programs of `exefs/main` load at launch and those of each archive when the game first reads it. The log has a
+  `pipeline pairs: loading` line for each and says when they are ready.
+- `NXRT_VK_PAIRS` names other sources to load at launch: `all`, or beginnings of names separated by commas, such as
+  `exefs/main,chara~,bd~bd04`. `off` loads none, then or later. It also narrows the windowless build.
+- `NXRT_VK_PAIRS_THREADS` sets the worker count (default: half the logical processors, at most 8, in play; all but one in setup).
+- A shader's code is unloaded when nothing is being made from it (`vksh_hold`, `vksh_drop`). Hold it before using `mod` or `words`.
+- `NXRT_VK_TEX_PREFETCH=0` turns off reading prepared textures ahead of their first use.
 - `NXRT_VK_GPL_OPTIMIZE=0` keeps linked pipelines instead of replacing them with optimized builds.
 
 The log names each shader part compiled inside a draw and why it was not ready, and the periodic report counts them. During a

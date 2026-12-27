@@ -22,6 +22,9 @@ int nxs_rt_enabled(void);                     // a cache to read (the backends a
 const char *nxs_rt_cache_dir(void);
 const nxs_shader *nxs_get(const char *key);   // NULL while missing (the first time: logged, no dump: the caller has no program to dump from)
 const nxs_shader *nxs_peek(const char *key);  // the same, quiet: NULL when missing, nothing logged or marked (the pipeline prewarm)
+int nxs_read(const char *key, nxs_shader *out);   // the caller's own copy (nxs_free): 1 when it is prepared; nothing logged, marked or kept
+void nxs_free(nxs_shader *s);
+void nxs_release(const char *key);            // the entry's text is not needed any more
 // Stage i of program p (in SetShaders' order): 1 with *out set, 0 missing (logged, dumped, requested the first time), -1 no such stage
 int nxs_resolve(const prog_t *p, unsigned i, const nxs_shader **out);
 void nxs_counts_get(nxs_counts *c);
