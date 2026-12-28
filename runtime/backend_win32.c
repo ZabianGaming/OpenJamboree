@@ -238,12 +238,16 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
     if(hk==HK_F1){ ui_settings_toggle(); return 0; }
     int act=hk_action(hk);   /* F keys and the others, as set on the Hotkeys tab */
     if(act==ACT_FULLSCREEN){ set_fullscreen(!g_fullscreen); return 0; }
+    extern int g_gpu_nvn;
+    if(g_gpu_nvn && (act==ACT_RECORD || act==ACT_FASTFWD || act==ACT_FPS)){   /* not in the Vulkan renderer yet: say so instead of doing nothing */
+      char t[80]; snprintf(t,sizeof t,"%s needs the OpenGL renderer",act==ACT_RECORD? "Video recording" : act==ACT_FASTFWD? "Fast-forward" : "The FPS limit");
+      set_game_title(h,t); LOG("hotkey: %s\n",t); return 0; }
+    if(g_gpu_nvn && act==ACT_SHOT) act=ACT_CAPTURE;   /* one kind of screenshot there */
     if(act==ACT_SHOT){ g_shot_req=1; return 0; }
     if(act==ACT_RECORD){ g_rec_toggle=1; return 0; }
     if(act==ACT_FASTFWD){ if(swr_speed_cycle()) set_game_title(h,NULL); return 0; }
     if(act==ACT_SPEED1){ if(swr_speed_normal()) set_game_title(h,NULL); return 0; }
     if(act==ACT_CAPTURE){
-      extern int g_gpu_nvn;
       if(g_gpu_nvn){
         extern void nvn_request_capture(const char*);
         static unsigned seq; SYSTEMTIME t; char p[MAX_PATH];

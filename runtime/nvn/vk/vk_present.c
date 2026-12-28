@@ -14,6 +14,7 @@
 #include <string.h>
 
 void host_present_trace(const char *renderer);
+float swr_aspect_frame(int ww, int wh);   // runtime/main.c
 
 enum { PQ = 4, NFR = 3, MAXIMG = 8, TRING = 256, STAT_N = 300 };
 typedef struct { uint64_t serial, wait_value; double period; int crop[4], has_crop, flip; uint64_t t_enq, frame; char *window_shot; } pq_item;
@@ -237,7 +238,10 @@ static int present_one(const pq_item *it) {
         pw = (float)it->crop[2]; ph = (float)it->crop[3];
     }
     if (it->flip && have) { float t = v0; v0 = v1; v1 = t; }   // GL's lower-left origin: the picture is stored bottom up
-    float W = (float)g_p.ext.width, H = (float)g_p.ext.height, s = fminf(W / pw, H / ph), vw = floorf(pw * s + 0.5f), vh = floorf(ph * s + 0.5f);
+    // aspect_ratio (runtime/main.c, as gpu_gl.c screen_quad): a 16:9 picture drawn with a wider camera is stretched to the chosen shape
+    float W = (float)g_p.ext.width, H = (float)g_p.ext.height, ar = swr_aspect_frame((int)W, (int)H), sw = pw;
+    if (ar > 0 && fabsf(pw / ph - 16.0f / 9.0f) <= 0.02f) sw = ph * ar;
+    float s = fminf(W / sw, H / ph), vw = floorf(sw * s + 0.5f), vh = floorf(ph * s + 0.5f);
     VkViewport vp = {floorf((W - vw) / 2), floorf((H - vh) / 2), vw, vh, 0, 1};
     VkRect2D sc = {{(int32_t)vp.x, (int32_t)vp.y}, {(uint32_t)vw, (uint32_t)vh}};
     VkDescriptorImageInfo dii = {g_p.samp, have ? src.view : g_p.dummy_view, have ? src.layout : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};

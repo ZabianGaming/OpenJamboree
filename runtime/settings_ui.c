@@ -69,10 +69,10 @@ static const char* const hk_names[ACT_N]={"Screenshot","FPS limit on / off","Dia
   "Full resolution capture","Fast-forward","Normal speed (1x)","Pro Controller / one Joy-Con","Fullscreen"};
 static const char* const hk_help[ACT_N]={
   "Saves a screenshot of the game in the captures folder.",
-  "Switches between the 60 FPS limit and unlimited.",
+  "Switches between the 60 FPS limit and unlimited (OpenGL renderer).",
   "Writes a trace of the current frame and the game's threads to the captures folder, for bug reports.",
 #ifdef _WIN32
-  "Starts or stops a video recording (saved in the recordings folder). The game stays at 1x while recording.",
+  "Starts or stops a video recording (saved in the recordings folder, OpenGL renderer). The game stays at 1x while recording.",
 #else
   "Video recording is only available on Windows.",
 #endif

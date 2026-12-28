@@ -1,5 +1,8 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
+- Fixed widescreen on Vulkan: 16:10, 21:9, 32:9 and window shapes now show correctly, with the HUD centred.
+- On Vulkan, F3 now saves a screenshot. F4, F6 and F8 say they need OpenGL instead of doing nothing.
+- Checked Koopathlon, Bowser Kaboom Squad, Party-Planner Trek, Rhythm Kitchen and three more Minigame Bay activities on Vulkan.
 - Measured Vulkan against OpenGL on the NVIDIA test PC: steadier frames and shorter loading pauses on Vulkan, with 0.6 to 1.3 GB more memory in use.
 - The Vulkan preview now starts with Vulkan. A switch in the start screen's Graphics settings changes between Vulkan and OpenGL for the next start.
 - Graphics settings that only OpenGL uses are marked while Vulkan is selected.

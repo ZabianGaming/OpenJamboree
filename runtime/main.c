@@ -221,7 +221,8 @@ float g_opt_aspect=16.0f/9.0f; int g_opt_wide_hud=1;
    inverse) are changed, and only while the camera still looks like that, so anything unexpected is left alone. */
 static void swr_hud_camera(float h){
   u64 ga=(u64)g_swr_tune[2]|(u64)g_swr_tune[3]<<32;
-  if(!ga || !g_mem) return;
+  extern int g_identity_mem;   /* renderer=vulkan: guest addresses are host addresses and g_mem stays 0 */
+  if(!ga || (!g_mem && !g_identity_mem)) return;
   volatile float* f=(volatile float*)(g_mem+ga); volatile u32* u=(volatile u32*)(g_mem+ga);
   float m=f[48];   /* projection x scale = 1/half-width (read from it, not the rect, so a half-written camera is caught) */
   if(!(m>0) || u[120]!=3 || f[112]!=-f[113] || f[114]!=-540.0f || f[115]!=540.0f) return;

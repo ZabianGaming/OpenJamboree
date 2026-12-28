@@ -125,9 +125,9 @@ the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap 
 | Key | Action |
 | --- | --- |
 | F3 | screenshot |
-| F4 | FPS limit on / off (60 or unlimited) |
+| F4 | FPS limit on / off (60 or unlimited, OpenGL) |
 | F5 | diagnostic trace (to `captures/`, for bug reports) |
-| F6 | record an `.mp4` video (Windows) |
+| F6 | record an `.mp4` video (Windows, OpenGL) |
 | F7 | full-resolution PNG, including experimental Vulkan on Windows |
 | F8 | fast-forward: 1x, 2x, 4x (OpenGL) |
 | F9 | player 1: Pro Controller / one Joy-Con (motion minigames: the right stick tilts, O shakes; saved as `single_joycon=`) |
@@ -192,8 +192,8 @@ The preview uses Vulkan. The switch under **Settings > Graphics > Renderer** on 
 OpenGL for the next start. If the PC has no Vulkan driver, a new install picks OpenGL. The first Play with Vulkan
 prepares the game's graphics from your own files before it opens. This took about 7 minutes and 2.3 GB on the
 test desktop and can take longer on smaller PCs. Cancel if needed and press Play again to resume. After a graphics
-driver update, the next Play repeats the last step. Resolution scale, dynamic resolution, texture filtering, shadows, the FPS limit
-and the FPS counter only work with OpenGL so far. The switch turns them off while Vulkan is selected.
+driver update, the next Play repeats the last step. Resolution scale, dynamic resolution, texture filtering, shadows, the FPS limit,
+the FPS counter, video recording and fast-forward only work with OpenGL so far. The switch turns them off while Vulkan is selected.
 See the [experimental Vulkan setup instructions](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development).
 
 **From source.**

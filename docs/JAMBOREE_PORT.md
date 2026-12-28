@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-27. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-28. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -21,6 +21,7 @@ Last updated 2026-12-27. Keep this table current with every change (see `AGENTS.
 | Vulkan first-visit scenery | The optional Wiggler and Goomba Lagoon profiles restored early turn-one terrain and water. The shared shader preparation drew the minigame picker backdrop in Raceway, Goomba Lagoon and Mega Wiggler's Tree Party. Raceway preparation also drew the coin award scenery (bug 40). |
 | Vulkan first-visit pacing | On RTX 4060 Ti, a local pipeline list cut the longest Raceway entry pause from 4.13 seconds to 1.03 seconds. The texture pack that first-Play setup now prepares removed most of the remaining texture work, bringing that pause to 0.27–0.36 seconds. First visits without a pipeline history still pause for pipeline creation. See bugs 49, 54 and 64. |
 | Vulkan performance comparison | On RTX 4060 Ti, Vulkan beat OpenGL on frame pacing and loading pauses at Raceway, Lumber Tumble and Party Plaza, on first and repeat visits, and held 59.9 FPS through two 40-minute parties. It uses 0.6 to 1.3 GB more memory. Tables in [PLAN_NATIVE_GPU.md](PLAN_NATIVE_GPU.md#loading-and-performance). |
+| Vulkan offline modes | Koopathlon, Bowser Kaboom Squad, Party-Planner Trek, Rhythm Kitchen, Daily Challenge, Tag Match and Showdown Minigame Battle play on RTX 4060 Ti. Paratroopa Flight School and Toad's Item Factory draw but cannot be played on either renderer (bug 72) |
 | Vulkan missing pipelines | A draw whose pipeline is not ready no longer stops the game: it is left out for a few frames while workers build it. Draws that would stay wrong wait instead (bug 64). |
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | On by default once setup has prepared the game. Setup compiles every program's shader parts, a draw joins them, and an optimized build replaces the result later (bug 64). `NXRT_VK_GPL=0` goes back to whole pipelines. |
@@ -55,7 +56,7 @@ Last updated 2026-12-27. Keep this table current with every change (see `AGENTS.
 | Audio | audren mixer runs (DSP-ADPCM voices, BFSTM streams); a stalled output device no longer freezes the game (bug 20). Not checked by ear |
 | Background test evidence | Explicit milestone screenshots, bounded automatic captures, and cleanup for finished replays (bug 23) |
 | In-game settings (F1) | **F1** opens one settings menu, drawn by the renderer inside the game window on Windows and Linux. It reopens on the tab used last, and Q/E, Tab, L/R or a click switch tabs. Controls: right stick from the mouse or IJKL, mouse direction and sensitivity (Windows), smooth audio slowdown, and the key list. Graphics: resolution scale (25-400%), dynamic resolution and its lowest scale, texture filtering, shadows, the FPS limit (30, 60, 90, 120 or unlimited) and an FPS counter. Changes apply immediately and are saved to the `.ini`. Scales that don't fit in free video memory are refused. The owner confirmed the in-game Graphics panel (M14, M16). The Controls tab needs a check (M17), and Linux has only been compile-checked |
-| Widescreen (F1, `aspect_ratio=`) | 16:10, 21:9, 32:9 or the window's shape, changed live from F1. The 3D view widens and the HUD keeps its shape, centred (bugs 39-40). Some scenes show their edge at 32:9. Owner-confirmed in play (M21) |
+| Widescreen (F1, `aspect_ratio=`) | 16:10, 21:9, 32:9 or the window's shape, changed live from F1. The 3D view widens and the HUD keeps its shape, centred (bugs 39-40). Some scenes show their edge at 32:9. Owner-confirmed in play on OpenGL (M21). Works on Vulkan since bug 71 |
 | Local Windows playtest builds | `tools/dev/playtest-build.ps1` installs a successful build when the game is closed and stages it while the game is running |
 | Owner checks | M1-M10, M12, M13, M15, M17 and M18 pending. The owner confirmed M11 on the updated runtime, M20 (several controllers) and M21 (widescreen) (section 7) |
 
@@ -1846,6 +1847,30 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - Fix: both blocks are trimmed, or neither. The same build then logged no errors. The 12 programs with a geometry shader come from
   `exefs/main`, and one of them is in the recorded histories.
 
+### Bug 71: widescreen did not work on Vulkan (fixed)
+
+- F1 offered 21:9 and 32:9 on Vulkan, and the 3D cameras widened, but the picture stayed 16:9 on screen, so everything looked squeezed.
+- Causes: the Vulkan presenter never asked for the chosen shape, which also kept later F1 changes from the cameras. The HUD
+  camera fix (bug 40) gave up when `g_mem` was 0, which is always the case on Vulkan.
+- Fix: `vk_present.c` calls `swr_aspect_frame()` at each present and stretches a 16:9 picture to the shape, as OpenGL does.
+  The HUD code accepts the identity-mapped memory that Vulkan uses.
+- Check: window captures (`NXRT_VK_SHOT_WINDOW=1`) at 21:9 from boot, then 16:9 and 32:9 through F1. F7 saves the game's own
+  16:9 image, so it cannot show this.
+
+### Bug 72: Paratroopa Flight School and Toad's Item Factory cannot be played (open, both renderers)
+
+- Both modes ask for two Joy-Cons held by one player. The game accepts the pair and starts, and both tutorials draw correctly.
+- Flight School stops at "Spread your arms, hold the Joy-Con controllers horizontally" and the factory at its first moving blocks.
+- Cause: `svc_hid.c` always reports the pair's two motion sensors at rest. Only the single Joy-Con mode (bug 19) has motion.
+- Next: drive the left and right sensors from the two sticks, or from a real controller's motion sensor.
+
+### Bug 73: the game froze once when the opening movie was skipped (open, seen once)
+
+- Vulkan with an old validation layer from another program, `+` pressed about 23 s after launch. No image or GPU work followed.
+- `main` waited in what looks like the physics engine's "simulation finished" wait, while its worker threads were all idle.
+  This suggests a job that was never handed out. The renderer had nothing pending.
+- About 255 more skips on both renderers, 104 of them under the same layer, did not repeat it. If a player reports it, ask for the log.
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
@@ -2193,6 +2218,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-28 | Vulkan offline modes (RTX 4060 Ti, background) | Koopathlon: a full race and part of a second. Bowser Kaboom Squad: the training, one full night stage won in five rounds, results and ranks. Party-Planner Trek: one job and its minigame. Rhythm Kitchen: a full show and results. Daily Challenge: a full three-game pack. Tag Match: a full match and rewards. Showdown Minigame Battle: two rounds and part of a third. 59.2 to 60.0 FPS with validation off. Validation covered Koopathlon, the Kaboom Squad training and first round, and most of a Rhythm Kitchen show, with no errors. Showdown pauses for about 1.3 s when its underwater scene loads, against 2.4 s on OpenGL. | Widescreen fixed (bug 71). Two motion modes unplayable (bug 72). Survival is online only |
+| 2026-12-28 | Opening movie pacing (RTX 4060 Ti, background) | Five full plays on Vulkan had no pause over 0.25 s after the start. One earlier play on each renderer, run back to back, paused once a second from about 110 s, for up to 0.9 s, with the processor mostly idle. | Cause unknown, not repeated. Sound not checked by ear |
 | 2026-12-28 | Vulkan and OpenGL comparison (RTX 4060 Ti, background) | 36 matched runs at Raceway, Lumber Tumble and Party Plaza, all of which reached their goal with the right scene on screen, and two 40-minute Raceway parties per renderer with 10 to 12 minigames each. No crash. Longest first Raceway pause 303 ms on Vulkan and 1,095 ms on OpenGL (medians of three). One OpenGL party ran at about 35 FPS from minute 14, cause unknown, not repeated. | Vulkan met the targets; it uses 0.6 to 1.3 GB more memory |
 | 2026-12-27 | Renderer switch (packaged preview files, background) | Mouse, keyboard and controller actions changed the saved renderer as expected. Play chose Vulkan for a new player, OpenGL with the Vulkan driver hidden, and kept a chosen OpenGL. | Passed; owner to try it |
 | 2026-12-27 | Packaged 1.0.7-preview.28 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play prepared everything and opened the game in 353 s. The pipeline cache was saved on the first loading screen and at exit. | Packaged setup passed |
@@ -2371,6 +2398,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M21 | Widescreen (F1, Graphics) | Set Aspect ratio to 21:9 with a 21:9 window or fullscreen on an ultrawide screen (or 32:9). Do the board, characters and HUD look right, and does switching back to 16:9 (console) look normal straight away? Play a minigame or two at the wide shape: anything cut off, stretched or empty at the sides? | confirmed 2026-12-07: the owner played the widescreen branch build (with 1.0.6 local multiplayer merged in) and everything worked |
 | M22 | Minigame button icons with an Xbox pad (bug 42, issue #63) | With `pad_buttons=0` and an Xbox controller, play Thwomp the Difference, Hot Cross Blocks, Peach's Day Off and Wario's Buzzer Beater (Minigame Bay, Free Play). Does each lit dot sit on the Xbox button that picks that answer? In Lost and Pound, does the top button pick the top pad? In Two-Axis Taxi, do you steer in the direction of the button, as the controls list shows? Then press something on a Switch Pro Controller: do the dots move to the Switch positions? | pending (both layouts passed in background replays 2026-12-24) |
 | M23 | Renderer switch (Vulkan preview) | On the start screen open Settings > Graphics. Is the switch easy to read? Change it to OpenGL, press Play, then change it back. Does the game use the right renderer each time? | pending |
+| M24 | Vulkan fullscreen and movie sound | On Vulkan, press F11 to enter and leave fullscreen, try 21:9 there, and watch the opening movie. Does the picture fill the screen as it should, and does the sound match the movie? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
@@ -2383,6 +2411,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 - OpenGL: one 40-minute party dropped to about 35 FPS at minute 14, with a pause of about 170 ms three times a second and low
   processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
+- Motion for a pair of Joy-Cons, so Paratroopa Flight School and Toad's Item Factory can be played (bug 72).
+- Vulkan does not have F6 recording, F8 fast-forward or the FPS limit yet. The keys say so in the title bar.
 - Vulkan memory: 0.6 to 1.3 GB above OpenGL. Find what holds it before testing PCs with 16 GB or less.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and

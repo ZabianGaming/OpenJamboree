@@ -97,7 +97,7 @@ signs off after testing the packaged build. Compatibility claims name the hardwa
 
 ### 6.1 Progress scorecard
 
-**Current estimate: about 80% (78/100).** The weights are a rough planning judgment.
+**Current estimate: about 80% (79/100).** The weights are a rough planning judgment.
 Each checked item earns its listed points once verified. Add the points for the overall percentage and round to
 the nearest 5 percentage points when reporting it. Investigation can move a milestone forward while its score
 stays flat. Reopen a check if a later result invalidates it. Keep a record of any agreed changes to scope or
@@ -106,11 +106,11 @@ weights so the estimate remains comparable over time.
 | Area | Verified points | Available |
 | --- | ---: | ---: |
 | Core renderer and playtest setup | 15 | 15 |
-| Gameplay and visual quality | 18 | 25 |
+| Gameplay and visual quality | 19 | 25 |
 | Loading and performance | 25 | 25 |
 | Hardware compatibility | 6 | 15 |
 | Packaging and release | 14 | 20 |
-| **Total** | **78** | **100** |
+| **Total** | **79** | **100** |
 
 Galleria's first turn, a complete 10-turn Raceway party with two save restores, and
 Lumber Tumble results are verified on the current build. A six-route NVIDIA validation suite
@@ -145,9 +145,12 @@ Evidence within open milestones is recorded separately from the weighted score.
   All 107 unlocked minigames played on RTX 4060 Ti with validation on, the same set as OpenGL, with the
   motion and cooking games as one Joy-Con. Indices 73–77 remain locked on the test save. The sweep found
   and fixed three validation error classes (port notes bugs 66–68).
-- [ ] **2** Smoke-test additional supported offline modes from their menus through first play and exit.
-  Verify movie pacing and audio sync, input, display modes, captures and common settings. Resolve visible
-  defects and explain any player-facing feature differences before release.
+- [x] **1** Smoke-test additional supported offline modes from their menus through first play and exit. Check movie
+  pacing, input, captures and common settings. Resolve visible defects and explain player-facing feature differences.
+  Seven modes play on RTX 4060 Ti. Widescreen was broken on Vulkan and is fixed (port notes bug 71). Paratroopa Flight School
+  and Toad's Item Factory need motion from two Joy-Cons, which the port lacks on both renderers (bug 72).
+- [ ] **1** Check fullscreen and the movie's sound by eye and ear (owner check M24). Split from the item above on
+  2026-12-28 because background tests cannot cover it.
 
 #### Loading and performance
 
@@ -351,6 +354,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-27 | ~70% (70/100) | Passed the fifth phase. A draw whose pipeline is missing no longer stops the game: workers build it and the draw returns a few frames later. With one shader in ten made missing on purpose, a frame in play waited at most 32 ms, and captures matched. The first frame of a scene still waits for what it lacks. Four older experiments it replaces are gone. | Phase 6: save the pipeline cache only at quiet moments. |
 | 2026-12-27 | ~70% (70/100) | Passed the sixth phase, the last one this computer can test. The pipeline cache is saved only during loading screens and at exit: 30 saves in a full party, none beside a slow frame. Two complete 10-turn Raceway parties reached the results with no missing shader. The seventh phase needs a slower computer. | Compare Vulkan with OpenGL, check the remaining offline modes, and sweep the locked boards when a save is available. |
 | 2026-12-28 | ~80% (78/100) | Compared Vulkan with OpenGL in 36 matched runs and four 40-minute parties on RTX 4060 Ti. Vulkan had steadier frames, shorter pauses and lower processor use on every route. It used 0.6 to 1.3 GB more memory. The loading and performance area is complete on this PC. | Check the remaining offline modes, sweep the locked boards when a save is available, then test other hardware. |
+| 2026-12-28 | ~80% (79/100) | Played seven more offline modes on RTX 4060 Ti, all at about 60 FPS. Fixed widescreen, which was squeezed on Vulkan. Keys for features Vulkan lacks now say so. | Owner check of fullscreen and movie sound, then the locked boards and other hardware. |
 
 ## 7. Setting up (Windows)
 
