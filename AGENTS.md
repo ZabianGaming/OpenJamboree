@@ -65,8 +65,21 @@ changed, so the owner can see they're current.
 
 ## Build and test
 
-- For an owner playtest update, run `tools/dev/playtest-build.ps1` on the source checkout they want to test. It applies a
-  successful build when the game is closed and stages it when it is running. Use `-ApplyPending` after exit.
+- **One build folder per branch.** Several developments run at once, and builds installed in a shared folder overwrote
+  each other. So:
+  - `recompdata/game` (what `OpenJamboree.exe` plays) holds **`main` only**. Never install a branch build there, and
+    never a build that combines several branches.
+  - A branch's playable build goes in its own folder, `recompdata/branches/<branch>/` with `/` written as `-` (for
+    example `recompdata/branches/feat-widescreen/`). Build it from that branch's checkout with
+    `recompiler/switchrecomp.py --link --outdir <folder>`, and give it `SDL3.dll` and copies of `Jamboree.ini` and
+    `Jamboree_data/` from `recompdata/game`, so its saves stay apart from main's. Tell the owner the folder path. The
+    owner starts it with that folder's `Jamboree.exe`.
+  - When a branch is merged into `main`, delete its folder and rebuild `recompdata/game` from `main`, so main's exe is
+    the permanent one with those changes. A folder's build belongs to its branch only; after a merge, changes are
+    rebuilt from `main`, never copied from the old folder.
+- `tools/dev/playtest-build.ps1` swaps only the runtime exe (`-GameDir` picks the folder). It applies a successful
+  build when the game is closed and stages it when it is running; use `-ApplyPending` after exit. When a change
+  touches code generation (`recompiler/`, `runtime/cpu.h` or the code ABI), recompile the folder with `switchrecomp.py`.
   To build for an isolated test, use `deps/python/python.exe tools/dev/build.py <output>`.
 - Layout: `OpenJamboree.exe` and the docs at the top; `recompiler/` (switchrecomp.py, bin/ runtimes),
   `runtime/`, `launcher/` (start screen source in `app/`, setup and release scripts), `tools/` (developer build and test

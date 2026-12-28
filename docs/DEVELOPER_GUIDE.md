@@ -58,7 +58,11 @@ python3 recompiler/switchrecomp.py --build-runtime --target win64 --backend head
 A game folder holds `<Game>` (or `<Game>.exe`), which is a copy of the runtime, plus `<Game>_code.so` /
 `<Game>_code.dll` (the recompiled game), `<Game>_data/`, `<Game>.ini` and `<Game>.log`.
 
-For a local Windows playtest, run `tools/dev/playtest-build.ps1` from the source checkout you want to test.
+Playtest builds are kept one folder per branch (see "Build and test" in `AGENTS.md`): `recompdata/game` is `main`
+only, and a branch's build goes in `recompdata/branches/<branch>/` (`/` as `-`), deleted when the branch is merged
+and `recompdata/game` is rebuilt from `main`.
+
+To update only the runtime of a game folder, run `tools/dev/playtest-build.ps1` from the matching checkout.
 A successful build updates `recompdata/game/Jamboree.exe` (the game the start screen plays) when the game is
 closed and keeps the previous executable at `recompdata/game/.playtest/Jamboree.rollback.exe`. `-GameDir` takes an
 older `Recomp.exe` install too. `tools/dev/run.ps1` starts the same game by default. If the game is running, close it and run
