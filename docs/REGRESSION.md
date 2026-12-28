@@ -111,6 +111,11 @@ has one renderer and covers the same archive-relative windows, then measure with
 Use separate replay folders and keep first-run and repeat caches distinct in the report. Clear the
 setting and check that a new replay creates no host trace.
 
+For a release comparison, set `resolution=1`, `show_fps=0` and `lsfg=0` in both replays' `.ini`, run each route three times per
+renderer and cache condition, and swap the renderer order between rounds. Choose menu entries by what the capture shows: a
+fixed input schedule picked another activity on Vulkan, which loads faster. Check that a long session keeps moving, since a
+replay waiting on a practice screen still gives a steady 60 FPS. Compare with the 2026-12-28 table in `PLAN_NATIVE_GPU.md`.
+
 With `--largest-gaps 3`, check that gap timestamps are on the game log clock, including for a
 legacy Vulkan replay with a different trace clock. Use `--end-before <RomFS path>` to accept a
 window inside a minigame and reject a window that reaches results or has no later results cue.

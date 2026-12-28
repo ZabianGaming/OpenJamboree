@@ -20,7 +20,7 @@ Last updated 2026-12-27. Keep this table current with every change (see `AGENTS.
 | Vulkan longer board routes | Raceway completed a new 10-turn party with save restores at turns two and nine. It reached detailed results, awarded Party Points and unlocked Pro Rules. Goomba Lagoon returned from its first minigame to a playable turn two at High Tide. See the board sweep in section 9. |
 | Vulkan first-visit scenery | The optional Wiggler and Goomba Lagoon profiles restored early turn-one terrain and water. The shared shader preparation drew the minigame picker backdrop in Raceway, Goomba Lagoon and Mega Wiggler's Tree Party. Raceway preparation also drew the coin award scenery (bug 40). |
 | Vulkan first-visit pacing | On RTX 4060 Ti, a local pipeline list cut the longest Raceway entry pause from 4.13 seconds to 1.03 seconds. The texture pack that first-Play setup now prepares removed most of the remaining texture work, bringing that pause to 0.27–0.36 seconds. First visits without a pipeline history still pause for pipeline creation. See bugs 49, 54 and 64. |
-| Vulkan performance comparison | The shared trace now covers Raceway, Minigame Bay, Lumber Tumble and Party Plaza on RTX 4060 Ti. Fresh pipeline caches still produced several-second pauses on entry to Raceway and Minigame Bay. Both renderers drew the Party Plaza fountains and paving at the same on-foot prompt. See bugs 49, 51 and 64. |
+| Vulkan performance comparison | On RTX 4060 Ti, Vulkan beat OpenGL on frame pacing and loading pauses at Raceway, Lumber Tumble and Party Plaza, on first and repeat visits, and held 59.9 FPS through two 40-minute parties. It uses 0.6 to 1.3 GB more memory. Tables in [PLAN_NATIVE_GPU.md](PLAN_NATIVE_GPU.md#loading-and-performance). |
 | Vulkan missing pipelines | A draw whose pipeline is not ready no longer stops the game: it is left out for a few frames while workers build it. Draws that would stay wrong wait instead (bug 64). |
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | On by default once setup has prepared the game. Setup compiles every program's shader parts, a draw joins them, and an optimized build replaces the result later (bug 64). `NXRT_VK_GPL=0` goes back to whole pipelines. |
@@ -2193,6 +2193,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-28 | Vulkan and OpenGL comparison (RTX 4060 Ti, background) | 36 matched runs at Raceway, Lumber Tumble and Party Plaza, all of which reached their goal with the right scene on screen, and two 40-minute Raceway parties per renderer with 10 to 12 minigames each. No crash. Longest first Raceway pause 303 ms on Vulkan and 1,095 ms on OpenGL (medians of three). One OpenGL party ran at about 35 FPS from minute 14, cause unknown, not repeated. | Vulkan met the targets; it uses 0.6 to 1.3 GB more memory |
 | 2026-12-27 | Renderer switch (packaged preview files, background) | Mouse, keyboard and controller actions changed the saved renderer as expected. Play chose Vulkan for a new player, OpenGL with the Vulkan driver hidden, and kept a chosen OpenGL. | Passed; owner to try it |
 | 2026-12-27 | Packaged 1.0.7-preview.28 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play prepared everything and opened the game in 353 s. The pipeline cache was saved on the first loading screen and at exit. | Packaged setup passed |
 | 2026-12-27 | Two complete Raceway parties on Vulkan (RTX 4060 Ti, background) | Resumed at turn one and played all ten turns with automatic input to the results' Star Graph, about an hour each. 22 different minigames, no missing shaders, no crash. The game used 5.6 to 5.7 GB of memory at the end. The second run checked the final cache saving. | Phase 6 passed (bug 64) |
@@ -2377,9 +2378,12 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - Owner playtest of the preview on the RTX 4060 Ti desktop: first Play (about 7 minutes), then
   ordinary play. Then repeat on the Legion Go and other
   release hardware, including cancellation and OpenGL recovery (bug 63).
-- Prepare pipelines for first visits without a local history (bug 64): those entries still pause for several seconds
-  of pipeline creation on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 to 6
+- First visits on Vulkan (bug 64) now pause for about 0.1 to 0.4 s on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 to 6
   passed on the test desktop. Phase 7, frame time, waits for a slower computer.
+
+- OpenGL: one 40-minute party dropped to about 35 FPS at minute 14, with a pause of about 170 ms three times a second and low
+  processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
+- Vulkan memory: 0.6 to 1.3 GB above OpenGL. Find what holds it before testing PCs with 16 GB or less.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.

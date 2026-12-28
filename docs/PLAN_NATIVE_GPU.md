@@ -97,7 +97,7 @@ signs off after testing the packaged build. Compatibility claims name the hardwa
 
 ### 6.1 Progress scorecard
 
-**Current estimate: about 70% (70/100).** The weights are a rough planning judgment.
+**Current estimate: about 80% (78/100).** The weights are a rough planning judgment.
 Each checked item earns its listed points once verified. Add the points for the overall percentage and round to
 the nearest 5 percentage points when reporting it. Investigation can move a milestone forward while its score
 stays flat. Reopen a check if a later result invalidates it. Keep a record of any agreed changes to scope or
@@ -107,10 +107,10 @@ weights so the estimate remains comparable over time.
 | --- | ---: | ---: |
 | Core renderer and playtest setup | 15 | 15 |
 | Gameplay and visual quality | 18 | 25 |
-| Loading and performance | 17 | 25 |
+| Loading and performance | 25 | 25 |
 | Hardware compatibility | 6 | 15 |
 | Packaging and release | 14 | 20 |
-| **Total** | **70** | **100** |
+| **Total** | **78** | **100** |
 
 Galleria's first turn, a complete 10-turn Raceway party with two save restores, and
 Lumber Tumble results are verified on the current build. A six-route NVIDIA validation suite
@@ -164,14 +164,42 @@ Evidence within open milestones is recorded separately from the weighted score.
   Packaged first Play prepared 5,823 shaders from the local archives, then a background step prepared
   14,724 board and minigame shaders during play. Six routes drew correctly from that output, and only 37
   shaders the game builds at runtime were translated live, mostly at boot and the title screen.
-- [ ] **8** Compare Vulkan and OpenGL on matched routes and settings after startup. Measure sustained frame
+- [x] **8** Compare Vulkan and OpenGL on matched routes and settings after startup. Measure sustained frame
   rate, slow frames, longest loading gaps and memory across a longer session. Publish cold and warm results
   for a board, an active minigame and Party Plaza on the release test hardware.
+  Done on RTX 4060 Ti, the only test hardware available for now. Other cards are scored under hardware compatibility.
+  Vulkan met both targets on all three routes. See the results below.
 
 Use at least three comparable runs per renderer and cache condition for the release comparisons. Start with
 working targets of warm play within 10% of OpenGL's median and 95th-percentile frame times on the same device,
 and no repeatable new visible hitches on the matched routes. Use the title's intended frame rate as context
 where OpenGL fails to complete the route. Record the evidence and owner agreement for any release exception.
+
+**Results, 2026-12-28.** RTX 4060 Ti, i7-13700F, 32 GB, driver 610.88, same build, native resolution, background
+windows, renderer order swapped in round two. Three runs per cell, 36 in total. Each value is the median of the three runs.
+"First" is OpenGL with empty caches, and Vulkan straight after its one-time setup with an empty driver cache. "Repeat" is
+the second run in the same folder. Play is 30 s on the board, 9 s of Lumber Tumble and 28 s on foot in Party Plaza.
+Pauses are frames over 100 ms from 12 s after launch to the end of the run.
+
+| Route, run | 95% of frames within, OpenGL / Vulkan | Frames over 25 ms in play | Longest entry pause | Total paused | Peak memory |
+| --- | --- | --- | --- | --- | --- |
+| Raceway, first | 20.8 / 17.4 ms | 53 / 0 | 1,095 / 303 ms | 13.8 / 0.7 s | 6.2 / 7.1 GB |
+| Raceway, repeat | 19.6 / 16.9 ms | 9 / 0 | 562 / 265 ms | 3.1 / 0.4 s | 6.0 / 7.0 GB |
+| Lumber Tumble, first | 19.3 / 17.3 ms | 2 / 0 | 416 / 179 ms | 17.5 / 0.6 s | 6.3 / 6.9 GB |
+| Lumber Tumble, repeat | 19.1 / 16.9 ms | 0 / 0 | 268 / 162 ms | 2.9 / 0.3 s | 6.0 / 6.9 GB |
+| Party Plaza, first | 19.3 / 16.9 ms | 3 / 0 | 310 / 117 ms | 9.8 / 0.4 s | 5.7 / 6.3 GB |
+| Party Plaza, repeat | 19.3 / 16.9 ms | 0 / 0 | 620 / 79 ms | 1.7 / 0.1 s | 5.0 / 6.3 GB |
+
+- Median frame time was 16.6 to 16.7 ms everywhere. Only OpenGL's first Raceway visit averaged under 59 FPS (55.8).
+  The game caps both renderers at 60, so this does not measure spare GPU speed.
+- Vulkan used less processor time on every route: 0.7 to 1.1 cores against 0.9 to 1.9. Graphics card load was similar.
+- Vulkan used 0.6 to 1.3 GB more memory. Graphics memory was within about 0.1 GB.
+- Longer session: two 40-minute Raceway parties per renderer, 10 to 12 minigames each, no crash. Vulkan averaged 59.9 FPS
+  in both, with 14 and 15 pauses (about 3 s in total) and none over 270 ms. Memory peaked at 7.5 and 7.6 GB, against
+  7.1 and 7.3 GB on OpenGL.
+- One OpenGL party averaged 58.8 FPS with 93 pauses (22 s). The other fell to about 35 FPS from minute 14 to the end, with
+  a pause of about 170 ms three times a second. The cause is unknown and it did not repeat, so it is not counted against
+  OpenGL. The screen turning off is ruled out: the good party ran on past that point.
 
 #### Hardware compatibility
 
@@ -211,8 +239,8 @@ Do not add more route profiles or per-board fixes for these bugs. The design rul
 | 2. Predictable libraries | a prepared Raceway entry compiles no shader part inside a draw | **passed**: 3.0–3.8 s pause down to 0.33–0.34 s |
 | 3. Warm step in setup | a clean install completes, reports time and disk use, survives cancel and resume | **passed**: 6.8 minutes, 2.3 GB |
 | 4. Load by place | first visits under 0.4 s at Raceway, Galleria and Minigame Bay | **passed**: 0.17 to 0.28 s |
-| 5. Missing pipelines | a removed library causes no pause over 50 ms | next |
-| 6. Cache file | no save overlaps a frame over 25 ms | file split done in phase 3 |
+| 5. Missing pipelines | a removed library causes no pause over 50 ms | **passed** in play: 32 ms at most. The first frame of a scene still waits |
+| 6. Cache file | no save overlaps a frame over 25 ms | **passed**: 0 of 30 saves |
 | 7. Frame time | only if slow hardware needs it | |
 
 1. **Make every board playable and visually sound.** Sweep all seven boards with paired Vulkan
@@ -322,6 +350,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-27 | ~70% (70/100) | Passed the fourth phase. A place's parts load when the game opens its files, and three other costs in the first frame are gone. The longest first-visit pause is 0.25 to 0.26 s at Raceway, 0.17 s at Minigame Bay and 0.28 s at Galleria. | Phase 5: what a draw does when a part is missing. |
 | 2026-12-27 | ~70% (70/100) | Passed the fifth phase. A draw whose pipeline is missing no longer stops the game: workers build it and the draw returns a few frames later. With one shader in ten made missing on purpose, a frame in play waited at most 32 ms, and captures matched. The first frame of a scene still waits for what it lacks. Four older experiments it replaces are gone. | Phase 6: save the pipeline cache only at quiet moments. |
 | 2026-12-27 | ~70% (70/100) | Passed the sixth phase, the last one this computer can test. The pipeline cache is saved only during loading screens and at exit: 30 saves in a full party, none beside a slow frame. Two complete 10-turn Raceway parties reached the results with no missing shader. The seventh phase needs a slower computer. | Compare Vulkan with OpenGL, check the remaining offline modes, and sweep the locked boards when a save is available. |
+| 2026-12-28 | ~80% (78/100) | Compared Vulkan with OpenGL in 36 matched runs and four 40-minute parties on RTX 4060 Ti. Vulkan had steadier frames, shorter pauses and lower processor use on every route. It used 0.6 to 1.3 GB more memory. The loading and performance area is complete on this PC. | Check the remaining offline modes, sweep the locked boards when a save is available, then test other hardware. |
 
 ## 7. Setting up (Windows)
 
