@@ -908,6 +908,14 @@ Keyboard (runtime defaults): arrows = D-pad, WASD = left stick, X/Space = A, Z =
   frames=0, the fix reached frames=1105. The runtime's own thread-local data is 131 KB (0x20148), so a 64 KB stack
   fails whatever the graphics driver; a small test program reproduced the failed `pthread_create`.
 
+### Bug 45: RecompLauncher offered to delete a picked game folder (fixed)
+
+- Evidence (read in the code, not run): `keeps_copy` with `folders.game` = `{data}/game` made Free Up Space offer the
+  picked copy. With a folder, `--link` writes it into `game_dump=` and the game reads it from there every run.
+- Fix: `folders.game` is `{data}/dump`, which only a `.nsp`/`.xci` fills (the "Game folder" button opens `built`
+  instead). Under RecompLauncher, a build from a folder, also an "Already built" one, removes an earlier `dump/` and
+  stops with a reason if some of it stays.
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
