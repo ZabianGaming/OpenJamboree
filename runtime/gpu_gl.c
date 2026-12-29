@@ -2082,7 +2082,7 @@ int r3d_blit_gl(Surf2Dg* s, Surf2Dg* d, int dx, int dy, int dw, int dh, double s
     if(dx+w>(int)dt->w) w=(int)dt->w-dx; if(dy+h>(int)dt->h) h=(int)dt->h-dy;
     if(w<=0 || h<=0) return 0;
     if(TS(st)!=TS(dt)) return 0;
-    p_cis(st->id,GL_TEXTURE_2D,0,(GLint)TD(st,x0),(GLint)TD(st,y0),0,dt->id,GL_TEXTURE_2D,0,(GLint)TD(dt,dx),(GLint)TD(dt,dy),0,(GLsizei)TD(st,w),(GLsizei)TD(st,h),1);
+    p_cis(st->id,GL_TEXTURE_2D,0,(GLint)((float)x0*TS(st)),(GLint)((float)y0*TS(st)),0,dt->id,GL_TEXTURE_2D,0,(GLint)((float)dx*TS(dt)),(GLint)((float)dy*TS(dt)),0,(GLsizei)TD(st,w),(GLsizei)TD(st,h),1);
     dt->last_used=g_frame; dt->wgen++; dt->gpu_written=1;
     static int said; if(!said){ said=1; LOG("gpu: depth buffer %llx copied to %llx on the GPU (2D engine copy of a depth RT)\n",(unsigned long long)st->gva,(unsigned long long)d->addr); }
     return 1; }

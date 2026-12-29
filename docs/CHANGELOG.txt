@@ -1,5 +1,9 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
+- OpenGL: the clouds on the island map and other effects that read a copy of the scene's depth now show. The copy failed on every frame.
+- OpenGL: rocks and ground on the island map no longer turn plain green on NVIDIA cards. The affected shaders compile once more after the update.
+- Checked all seven boards on Vulkan, including Western Land, Mario's Rainbow Castle and King Bowser's Keep, and matched them with OpenGL.
+- All 112 minigames now reach their results on both renderers. The last five are the boss battles.
 - Fixed widescreen on Vulkan: 16:10, 21:9, 32:9 and window shapes now show correctly, with the HUD centred.
 - On Vulkan, F3 now saves a screenshot. F4, F6 and F8 say they need OpenGL instead of doing nothing.
 - Paratroopa Flight School and Toad's Item Factory can now be played: the two sticks move a pair of Joy-Cons.

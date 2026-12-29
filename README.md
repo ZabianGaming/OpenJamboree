@@ -22,7 +22,7 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Saves | created and loaded; intro skippable once a save exists |
 | Menus, Party Plaza hub, tutorial, balloon tour, mode list | works |
 | Boards | all seven load and play their first turn; Mega Wiggler's Tree Party plays further (minigame and back, autosave), 55-60 FPS. Full 10-turn parties not played through yet |
-| Minigames | 107 of 112 played to the results in Minigame Bay (the other 5 are locked on the test save) |
+| Minigames | All 112 played to the results in Minigame Bay |
 | Fast-forward | F8 cycles 1x, 2x and 4x on OpenGL, F10 goes back to 1x. Actual speed depends on the scene and hardware |
 | Hotkeys | the F1 menu's Hotkeys tab lists the function keys and changes them (also `[Hotkeys]` in `Jamboree.ini`) |
 | Motion minigames | play as one Joy-Con: press F9, then the right stick (IJKL) tilts and O shakes |

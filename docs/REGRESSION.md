@@ -255,11 +255,15 @@ validation log checker with the matching ordered RomFS landmarks, then record er
 separately from warnings. A missing landmark, validation-disabled log or unfinished
 run cannot count as a pass. Check the same routes with validation off in normal play.
 
+After OpenGL shader translator or depth copy changes, open the island map on an NVIDIA card with Western Land
+unlocked. The rocks and ground must not be plain green, the clouds must show on the horizon, and the log must have no
+"y values exceeds the boundaries" messages. Compare with Vulkan at the same spot.
+
 After sampler, texture-view or copy changes, rerun Big-Top Quiz, Chomp Wash and a few
 motion and cooking games from the Minigame Bay checkpoint with validation on, and the full
 Free Play list before claiming coverage again. Count only games that reached their results,
-score panel or a normally drawing time limit, and keep the five locked indices (73–77 on the
-test save) separate. Switch motion games to one Joy-Con with F9 first. Advance finished
+score panel or a normally drawing time limit. Indices 73–77 (the boss battles) need a save with
+them unlocked. Switch motion games to one Joy-Con with F9 first. Advance finished
 games with B: A pressed as the results menu appears starts a random minigame.
 
 For checkpoint staging, use both newer Jamboree and legacy Recomp snapshots. Verify that

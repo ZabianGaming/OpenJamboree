@@ -97,7 +97,7 @@ signs off after testing the packaged build. Compatibility claims name the hardwa
 
 ### 6.1 Progress scorecard
 
-**Current estimate: about 80% (79/100).** The weights are a rough planning judgment.
+**Current estimate: about 85% (84/100).** The weights are a rough planning judgment.
 Each checked item earns its listed points once verified. Add the points for the overall percentage and round to
 the nearest 5 percentage points when reporting it. Investigation can move a milestone forward while its score
 stays flat. Reopen a check if a later result invalidates it. Keep a record of any agreed changes to scope or
@@ -106,21 +106,21 @@ weights so the estimate remains comparable over time.
 | Area | Verified points | Available |
 | --- | ---: | ---: |
 | Core renderer and playtest setup | 15 | 15 |
-| Gameplay and visual quality | 19 | 25 |
+| Gameplay and visual quality | 24 | 25 |
 | Loading and performance | 25 | 25 |
 | Hardware compatibility | 6 | 15 |
 | Packaging and release | 14 | 20 |
-| **Total** | **79** | **100** |
+| **Total** | **84** | **100** |
 
 Galleria's first turn, a complete 10-turn Raceway party with two save restores, and
 Lumber Tumble results are verified on the current build. A six-route NVIDIA validation suite
-logged zero errors with shaders prepared only by setup. The seven-board visual check remains open.
+logged zero errors with shaders prepared only by setup. All seven boards play with their main effects on RTX 4060 Ti.
 
 Evidence within open milestones is recorded separately from the weighted score.
 
 | Open milestone | Verified so far | Still required |
 | --- | --- | --- |
-| Seven-board visual sweep | The board matrix records Galleria and Raceway evidence plus paired Mega Wiggler and Goomba Lagoon routes | Cover the remaining boards and confirm first-visit scenery and board-specific effects |
+| Seven-board visual sweep | Milestone verified on RTX 4060 Ti: a played round and the main events on every board, with OpenGL resumes from the same saves | Repeat on the release hardware. Raceway's booth windows differ between the renderers (port notes bug 78) |
 | First-run setup | First Play prepares every shader of the game, the textures and the graphics driver's pipelines before the game opens, in 6.8 minutes on the RTX 4060 Ti desktop. Nothing is left for the background. Cancelling, a driver crash, a hang and low memory were tested | Repeat on the release hardware. Time a slower PC |
 | First-visit pipeline preparation | Setup has the driver compile the shader parts of all 20,438 programs, and the game loads a place's parts as its archive opens. Without any history, the longest first-visit pause is 0.17 to 0.28 s at Raceway, Minigame Bay and Galleria, from 3.0 to 5.3 s | Verify on other GPUs, slower PCs and more minigames |
 | NVIDIA validation | Milestone verified. Six representative routes logged zero errors on the current build | Rerun the suite after renderer changes and on other vendors |
@@ -136,14 +136,14 @@ Evidence within open milestones is recorded separately from the weighted score.
 - [x] **3** Draw the Offline Data backdrop and reach the player-count menu.
 - [x] **4** Resume Raceway and render the first turn, HUD and CPU action.
 - [x] **3** Complete Lumber Tumble in Minigame Bay from practice to results.
-- [ ] **5** Smoke-test entry and playable turns on all seven boards with Vulkan. Check their main effects,
+- [x] **5** Smoke-test entry and playable turns on all seven boards with Vulkan. Check their main effects,
   including the crowd, water, shadows, menus and HUD at matching points in OpenGL. Track per-board results.
 - [x] **4** Finish a full party with a save and restart, board-to-minigame transitions, and the finale and results.
   One new 10-turn Raceway party restored at turns two and nine and reached detailed results and the Pro Rules unlock.
 - [x] **4** Cover the OpenGL Free Play baseline on Vulkan, including controller and motion games. Track locked
   or untested games by name and resolve coverage gaps before claiming parity.
   All 107 unlocked minigames played on RTX 4060 Ti with validation on, the same set as OpenGL, with the
-  motion and cooking games as one Joy-Con. Indices 73–77 remain locked on the test save. The sweep found
+  motion and cooking games as one Joy-Con. The last five, the boss battles, were played on 2026-12-29. The sweep found
   and fixed three validation error classes (port notes bugs 66–68).
 - [x] **1** Smoke-test additional supported offline modes from their menus through first play and exit. Check movie
   pacing, input, captures and common settings. Resolve visible defects and explain player-facing feature differences.
@@ -356,6 +356,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-28 | ~80% (78/100) | Compared Vulkan with OpenGL in 36 matched runs and four 40-minute parties on RTX 4060 Ti. Vulkan had steadier frames, shorter pauses and lower processor use on every route. It used 0.6 to 1.3 GB more memory. The loading and performance area is complete on this PC. | Check the remaining offline modes, sweep the locked boards when a save is available, then test other hardware. |
 | 2026-12-28 | ~80% (79/100) | Played seven more offline modes on RTX 4060 Ti, all at about 60 FPS. Fixed widescreen, which was squeezed on Vulkan. Keys for features Vulkan lacks now say so. | Owner check of fullscreen and movie sound, then the locked boards and other hardware. |
 | 2026-12-29 | ~80% (79/100) | Made Paratroopa Flight School and Toad's Item Factory playable with a pair of Joy-Cons. Fixed the opening movie, which stood still at its first picture on Vulkan: the earlier movie checks counted decoded pictures and did not look at the screen. No points change, both belong to an item already counted. | Owner check of fullscreen, movie and sound (M24) and of the new motion (M25), then the seven-board sweep (three locked boards) |
+| 2026-12-29 | ~85% (84/100) | Completed the seven-board sweep on RTX 4060 Ti with the owner's console save, which has every board unlocked: Western Land's train, the castle's tower turn, Bowser's turns and gear shift, Goomba's tide and eruption, Galleria's escalators and Wiggler's Big Move. The five boss minigames bring Free Play to 112 of 112 on both renderers. The comparison also found and fixed two OpenGL faults that Vulkan did not have. | Owner check of fullscreen and movie sound, Vulkan's extra memory, then AMD and Intel. |
 
 ## 7. Setting up (Windows)
 

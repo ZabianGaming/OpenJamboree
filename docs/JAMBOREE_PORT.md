@@ -16,7 +16,7 @@ Last updated 2026-12-28. Keep this table current with every change (see `AGENTS.
 | Title screen ("Press L+R") | renders, music plays (SM_BGM_TITLE) |
 | Title screen load | **fixed** (bug 3): no stall, balloon characters no longer black |
 | Pressing L+R at the title | **fixed** (bug 4): save is created, player-count screen, Party Plaza hub |
-| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. A six-route NVIDIA validation suite (Wiggler, Galleria and Goomba through their pickers, Raceway turn five, Lumber Tumble through results and Party Plaza) reported zero Vulkan validation errors on RTX 4060 Ti (bug 65). A Free Play sweep with validation on played all 107 unlocked minigames, including the motion and cooking games, with every capture drawn and zero validation errors on the final build (bugs 66–68). See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
+| Experimental Vulkan renderer | Title and Offline Data backdrops render. Roll 'em Raceway reached turns 1, 5 and 10 from checkpoints. Lumber Tumble reached Free Play results from a fresh development setup profile. F7 captures the source image. The Raceway development setup profile drew the turn-five item balloons with its prepared cache. A six-route NVIDIA validation suite (Wiggler, Galleria and Goomba through their pickers, Raceway turn five, Lumber Tumble through results and Party Plaza) reported zero Vulkan validation errors on RTX 4060 Ti (bug 65). A Free Play sweep with validation on played all 112 minigames, including the motion and cooking games and the boss battles, with every capture drawn and zero validation errors (bugs 66–68). All seven boards play with their main effects (section 9). See bugs 36–55 and `docs/PLAN_NATIVE_GPU.md` |
 | Vulkan longer board routes | Raceway completed a new 10-turn party with save restores at turns two and nine. It reached detailed results, awarded Party Points and unlocked Pro Rules. Goomba Lagoon returned from its first minigame to a playable turn two at High Tide. See the board sweep in section 9. |
 | Vulkan first-visit scenery | The optional Wiggler and Goomba Lagoon profiles restored early turn-one terrain and water. The shared shader preparation drew the minigame picker backdrop in Raceway, Goomba Lagoon and Mega Wiggler's Tree Party. Raceway preparation also drew the coin award scenery (bug 40). |
 | Vulkan first-visit pacing | On RTX 4060 Ti, a local pipeline list cut the longest Raceway entry pause from 4.13 seconds to 1.03 seconds. The texture pack that first-Play setup now prepares removed most of the remaining texture work, bringing that pause to 0.27–0.36 seconds. First visits without a pipeline history still pause for pipeline creation. See bugs 49, 54 and 64. |
@@ -31,7 +31,7 @@ Last updated 2026-12-28. Keep this table current with every change (see `AGENTS.
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
 | Boards | all seven load and play their first turn (section 9). Mega Wiggler's Tree Party (`bd01.nro`) plays further: intro, dice/items/board menu, HUD, CPU turns, minigame and back, autosave, 55-60 FPS. Full 10-turn parties not played through yet |
-| Minigames | **107 of 112** played from practice to the results in Minigame Bay (section 10); the other 5 are locked on the test save. Sandwiched also played inside a party, back to the board |
+| Minigames | **All 112** played from practice to the results in Minigame Bay on both renderers (section 10). Sandwiched also played inside a party, back to the board |
 | Fast-forward | The owner confirmed fast-forward works on the updated OpenGL runtime. Heavy scenes in the opening fell short of the targets |
 | Motion minigames (25) | **fixed** (bug 19): play as one Joy-Con with F9; right stick tilts, O shakes. Feel still to be checked by the owner (M10) |
 | New party | works: party rules tutorial (scroll with the D-pad), board and settings, turn order, first turn, autosave |
@@ -1899,6 +1899,33 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - Fix: with the horizontal hold type the tilt turns with the Joy-Con, as its stick and buttons already did. Upright games
   (Hammer It Home) are unchanged.
 
+### Bug 76: effects that read the scene's depth were missing on OpenGL (fixed)
+
+- The clouds on the island map's horizon never showed on OpenGL. Vulkan drew them. The log had "The y values exceeds the
+  boundaries of the corresponding image object" once per frame, of which only the first 20 are written.
+- Cause: `r3d_blit_gl` copies a depth buffer on the GPU and scaled the copy's offsets with `TD()`. That function is for
+  sizes and never returns less than 1, so offset 0 became 1 and a full-size copy ran off the edge. The driver rejected
+  every copy, at every resolution scale, and the effects read an empty depth buffer.
+- Fix: the offsets are scaled without the minimum. No rejected calls in the same route afterwards.
+- The player's name was drawn as black boxes in 5 map captures before the fix and in none of about 70 after it. The
+  cause was not traced separately.
+
+### Bug 77: rocks and ground plain green on OpenGL with NVIDIA (fixed)
+
+- On the island map, the rocks around Western Land and the ground above Raceway were flat (0,1,0) on driver 610.88.
+  `main` had it too. Vulkan was right, and so was OpenGL with `SWR_NO_SEP=1`.
+- Found with an F5 trace (the first green draw), then by returning intermediate values from that pixel shader. Its hue tint sorts
+  the colour channels with a comparison result: `fma(g >= b ? 1.0 : 0.0, b - g, g)` should give `b`. Both inputs were right and the result
+  was wrong, only when the shader was compiled as a separable program. That is a driver compiler error.
+- Fix: the translator writes float comparison results as `float(cond)` instead of `cond ? 1.0 : 0` (FSET, ISET and PSET,
+  `bool_result` in `shader.c`). Of the equivalent forms tried, the constant and float ternaries stayed green;
+  `float(cond)` and a bit mask were right. The shaders that change compile once more on each player's PC.
+
+### Bug 78: Raceway's race control windows differ between the renderers (open)
+
+- The windows of the booth by the start line are glassy grey on Vulkan and black on OpenGL, in every capture. Which one matches the
+  console is not known (owner check M26).
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
@@ -2246,6 +2273,9 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-29 | Seven-board sweep from the owner's console save (RTX 4060 Ti, background) | The 1.1.0 console save loaded unchanged, with every board, minigame and character unlocked. Western Land, Mario's Rainbow Castle and King Bowser's Keep played on Vulkan with validation, in one session of about an hour with no errors, then resumed on both renderers. Without validation Vulkan held 59.7 FPS with no pause over 45 ms on the resumes. Raceway, Wiggler, Goomba and Galleria were played again on the same build: 59.8 to 59.9 FPS, longest pause 42 to 234 ms. | Sweep complete on this GPU |
+| 2026-12-29 | Island map on OpenGL (RTX 4060 Ti, driver 610.88, background) | Rocks and ground were plain green and the horizon clouds were missing, also with the `main` build. After the fixes the map matches Vulkan and the log has no rejected calls. The three boards resumed at 58.6 to 59.6 FPS. | Fixed (bugs 76, 77) |
+| 2026-12-29 | Boss battles in Free Play (RTX 4060 Ti, background) | The five minigames that were locked until now reached their results on Vulkan and OpenGL. | Passed |
 | 2026-12-29 | Joy-Con pair motion (RTX 4060 Ti, background, bug 72) | Vulkan: a full Sky Battle with flapping, turning and results at 59.9 FPS. Factory area 1 stage 1 cleared with the final build at 59.7 FPS; the controls of areas 2, 3, 4 and 7 worked, and areas 5, 6, 8 and 9 were only looked at. OpenGL: the whole Flight School practice. The factory was not run on OpenGL. | playable; feel to be checked by the owner (M25) |
 | 2026-12-29 | Movies on Vulkan (RTX 4060 Ti, background, bug 74) | Captures showed the opening movie moving, and the Flight School previews after a skip. The same 80 s of the movie, with captures running: 56.3 FPS on Vulkan and 56.0 on OpenGL. 20 starts in a row decoded normally. | fixed; sound not checked by ear |
 | 2026-12-29 | One Joy-Con motion (Vulkan, background, bug 75) | Tilt-a-Golf: right, left and away tilted the board the way the stick points. Hammer It Home: O swings the hammer. | fixed |
@@ -2431,6 +2461,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M23 | Renderer switch (Vulkan preview) | On the start screen open Settings > Graphics. Is the switch easy to read? Change it to OpenGL, press Play, then change it back. Does the game use the right renderer each time? | pending |
 | M24 | Vulkan fullscreen and movie sound | On Vulkan, press F11 to enter and leave fullscreen, try 21:9 there, and watch the opening movie. Does the picture fill the screen as it should, and does the sound match the movie? | pending |
 | M25 | Two Joy-Con modes | In Paratroopa Flight School, are flapping (ZL + ZR), diving, climbing and turning comfortable? In Toad's Item Factory, can you move, spin and shake what you mean to? A controller is easier than the keyboard. | pending |
+| M26 | Raceway booth windows (bug 78) | On the console, play Roll 'em Raceway and look at the windows of the orange booth beside the start line. Are they grey glass you can partly see through (Vulkan) or plain black (OpenGL)? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
@@ -2450,17 +2481,13 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.
 
-- Vulkan Free Play: the 107 unlocked minigames are covered (section 10). Repeat a shorter set after renderer
-  changes and on AMD and Intel. The five locked games need a save with them unlocked.
-- Vulkan: sweep all seven boards for playable turns and matching OpenGL visuals. Fix blockers
-  and conspicuous graphics issues, and extend Minigame Bay and offline mode coverage.
-  The 10-turn Raceway save-and-resume route reached results. Continue ordinary rank
-  progression to unlock more boards. The shared five-slot checkpoint covers four
-  unique boards. Capture isolated checkpoints for Western Land, Mario's Rainbow Castle, and
-  King Bowser's Keep to extend the sweep. Check the restored scene before using a save captured
-  at the Raceway ceremony. The game can restore an earlier board turn from that autosave.
-  Use the preview's automatic first-Play preparation on the remaining board routes and preview hardware.
-  The prepared picker backdrop draws on the tested Raceway, Goomba Lagoon and Wiggler routes.
+- Vulkan Free Play: all 112 minigames are covered (section 10). Repeat a shorter set after renderer
+  changes and on AMD and Intel.
+- Vulkan boards: all seven are covered on RTX 4060 Ti (section 9). Repeat them on the release hardware. Local checkpoints now cover
+  every board; the one for the three rank-locked boards comes from the owner's console save. Check the restored scene before using a save captured
+  at the Raceway ceremony: the game can restore an earlier board turn from that autosave.
+- Raceway's booth windows (bug 78): find why the renderers differ once the console's look is known.
+- Boss Rush in Minigame Bay opens on Vulkan. Play it to its end; the boss battles in it were played one by one.
 - Start packaged AMD and Intel checks as hardware becomes available. Expand NVIDIA validation
   on the board and minigame routes and verify renderer recovery where applicable.
 - Record non-blocking load and frame-pacing findings during coverage runs. Revisit earlier
@@ -2529,13 +2556,13 @@ and events that were not visible during a replay stay pending.
 
 | Board | Vulkan coverage | OpenGL comparison and remaining checks |
 | --- | --- | --- |
-| Mega Wiggler's Tree Party | Turn-one CPU action, Lucky Space roulette, Koopa crossing Wiggler, and Mario's dice prompt | The ground was black during early cold Vulkan gameplay and recovered by Mario's turn. The setup-generated shader profile drew the ground on the first CPU turn. Both renderers showed Wiggler's Big Move in runs from the same initial checkpoint. Prepared Vulkan drew the first-turn picker and played into turn two. OpenGL restored the resulting checkpoint. Automatic first Play in the packaged preview drew the first-turn board and picker from an empty shader cache. See bugs 40 and 53. |
-| Rainbow Galleria | Waluigi's first turn completed and CPU play followed on both renderers | Cold Vulkan played through a Lucky Space roulette. Much of the board was black at the first dice prompt. The archive-prepared repeat drew the floor, paths and fountain at that prompt. Other board effects remain pending. See bug 52. |
-| Goomba Lagoon | Both renderers reached first-turn CPU movement and turn-two High Tide. Vulkan played the first board minigame and returned to a playable turn two | Cold Vulkan showed black water and missing scenery during early movement. The setup-generated cache drew the water during the first CPU turn under validation. The High Tide state is verified on both renderers, and shared shader preparation restored the Vulkan turn-two picker backdrop. Capture the tide-change animation itself. See bug 40. |
-| Roll 'em Raceway | Turns 1, 5 and 10 from checkpoints. A new Vulkan party restored turns 2 and 9 and finished all 10 turns through detailed results and the Pro Rules unlock. Late-turn Domination and Cookie Cutters replays also reached results | Archive preparation drew the coin-award scenery. The updated archive-only Vulkan setup drew the four-player picker backdrop. A targeted shader-pair test also restored the 1-vs-3 variant. Crowd and item balloons still need a matched check. See bugs 17, 40 and 62. |
-| Western Land | Pending | Check a played turn and the train event |
-| Mario's Rainbow Castle | Pending | Check a played turn and the tower transition |
-| King Bowser's Keep | Pending | Check a played turn and the board's opening event |
+| Mega Wiggler's Tree Party | Turn-one CPU action, Lucky Space roulette, Koopa crossing Wiggler, and Mario's dice prompt | The ground was black during early cold Vulkan gameplay and recovered by Mario's turn. The setup-generated shader profile drew the ground on the first CPU turn. Both renderers showed Wiggler's Big Move in runs from the same initial checkpoint. Prepared Vulkan drew the first-turn picker and played into turn two. OpenGL restored the resulting checkpoint. Automatic first Play in the packaged preview drew the first-turn board and picker from an empty shader cache. A full round, two more turns and Wiggler's Big Move played on the 2026-12-29 build. See bugs 40 and 53. |
+| Rainbow Galleria | Waluigi's first turn completed and CPU play followed on both renderers | Cold Vulkan played through a Lucky Space roulette. Much of the board was black at the first dice prompt. The archive-prepared repeat drew the floor, paths and fountain at that prompt. A full round with its minigame, the escalators, the shop and the stamp machine played on the 2026-12-29 build. The flash sale (every five turns) was not reached. See bug 52. |
+| Goomba Lagoon | Both renderers reached first-turn CPU movement and turn-two High Tide. Vulkan played the first board minigame and returned to a playable turn two | Cold Vulkan showed black water and missing scenery during early movement. The setup-generated cache drew the water during the first CPU turn under validation. The High Tide state is verified on both renderers, and shared shader preparation restored the Vulkan turn-two picker backdrop. The changing tide and two volcano eruptions played on the 2026-12-29 build. See bug 40. |
+| Roll 'em Raceway | Turns 1, 5 and 10 from checkpoints. A new Vulkan party restored turns 2 and 9 and finished all 10 turns through detailed results and the Pro Rules unlock. Late-turn Domination and Cookie Cutters replays also reached results | Archive preparation drew the coin-award scenery. The updated archive-only Vulkan setup drew the four-player picker backdrop. A targeted shader-pair test also restored the 1-vs-3 variant. The crowd and item balloons match OpenGL from the turn-five checkpoint; the booth windows differ (bug 78). See bugs 17, 40 and 62. |
+| Western Land | New party to turn four with two minigames. Mario boarded Steamer at the station, rode the loop and got off. No validation errors | OpenGL resumed the turn-four save and matched the board, HUD and Jamboree Buddy scene |
+| Mario's Rainbow Castle | New party through turn two. The tower turned to Impostor Bowser's side on turn one and the board went to night. No validation errors | OpenGL resumed the turn-two save and matched the night board, shops and dice |
+| King Bowser's Keep | New party to turn three: opening scene, gear shift, item battle and Impostor Bowser's own turn. No validation errors | OpenGL resumed the turn-three save and matched Bowser's scene |
 
 ### OpenGL background smoke tests
 
@@ -2578,7 +2605,9 @@ Vulkan Free Play sweep, 2026-12-24, RTX 4060 Ti, background mode with validation
 (the 20,547-shader set from packaged setup and the background step), CPUs on Easy and the same "All" list
 and save as the OpenGL sweep below:
 
-- **Played: 107 of 112, the same set as OpenGL.** Indices 73–77 are still locked ("?") on the test save.
+- **Played: 107 of 112, the same set as OpenGL.** Indices 73–77 were locked ("?") on that save. They were played on 2026-12-29
+  from the owner's console save, on both renderers and to their results, with validation on for Vulkan and no errors: Dragoneel Slayers,
+  Mega Stingby Stompers, Mega Rocky Wrench Wreckers, Boss Sumo Bro Blitzers and Bowser Crashers.
 - 100 reached the results menu. Noggin Knock (88) and Coin Conveyor (94) reached their results stage and the
   driver returned to the list. Five hit the 5.5-minute limit while still drawing normally: Sled to the Edge
   (22) after its results, Luigi Rescue Operation (64, the unsolved room puzzle, as on OpenGL), Waluigi's
@@ -2606,7 +2635,7 @@ at `_work/save-library/evidence/mg/NNN` now keeps representative frames for each
 sequences for Hot Cross Blocks (6), Luigi Rescue Operation (64) and Jr.'s Jauntlet (72).
 Index = position in the 14 x 8 list.
 
-- **Played to the results: 107 of 112.** The other 5 (indices 73-77) are still locked ("?") on the test save.
+- **Played to the results: 107 of 112.** The other 5 (indices 73-77) were locked ("?") on that save and were played on 2026-12-29 (above).
 - **Pro Controller, 82 games:** every one reached its results menu (or, for 1-player challenges, its score screen)
   with nothing missing or broken in the captures. Luigi Rescue Operation (64) hit the script's 5.5 minute limit:
   it's a room-by-room puzzle the idle test player never solves, and it rendered normally throughout.
