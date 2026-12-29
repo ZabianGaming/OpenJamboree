@@ -212,6 +212,17 @@ def write_marker(marker, data):
     os.replace(tmp, marker)
 
 
+def drop_unpacked(folder, dump):
+    """RecompLauncher takes dump/ (its folders.game) to mean the picked copy can be deleted. A build from a folder
+    reads that folder, so what an earlier .nsp/.xci unpacked has to go, unless the folder is dump/ or inside it."""
+    if not folder or os.environ.get('RECOMPLAUNCHER') != '1' or not os.path.exists(dump): return
+    if os.path.join(os.path.realpath(folder), '').startswith(os.path.join(os.path.realpath(dump), '')): return
+    shutil.rmtree(dump, ignore_errors=True)
+    if os.path.exists(dump):
+        fail('Setup could not remove %s, left from an earlier .nsp/.xci. Close anything using it, or delete that folder '
+             'yourself, then set up again.' % dump)
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -356,6 +367,7 @@ def main():
 
     same_copy = old.get('source') == source and os.path.isfile(main_bin)
     if same_copy and old.get('code') == code_key and old.get('build') == BUILD_VERSION and os.path.isfile(module):
+        drop_unpacked(folder, dump)
         if old.get('runtime') == rt_hash and os.path.isfile(exe):
             if old.get('release') != release():
                 old['release'] = release(); write_marker(marker, old)
@@ -400,6 +412,7 @@ def main():
         if not os.path.isfile(f): fail('The build left no %s.' % os.path.basename(f))
     if WIN and os.path.isfile(os.path.join(DEPS, 'lib', 'SDL3.dll')):
         shutil.copy2(os.path.join(DEPS, 'lib', 'SDL3.dll'), os.path.join(games, 'SDL3.dll'))
+    drop_unpacked(folder, dump)
 
     write_marker(marker, {'source': source, 'main_sha256': h, 'version': ver, 'code': code_key, 'runtime': rt_hash,
                           'build': BUILD_VERSION, 'release': release()})

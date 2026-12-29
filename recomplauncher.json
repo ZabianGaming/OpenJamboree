@@ -213,13 +213,14 @@
     }
   ],
   "folders": {
-    "game": [{ "path": "{data}/game" }],
+    "game": [{ "path": "{data}/dump" }],
+    "built": [{ "path": "{data}/game" }],
     "logs": [{ "path": "{data}/game" }],
     "saves": [{ "path": "{data}/game/Jamboree_data/save" }]
   },
   "saves": ["{data}/game/Jamboree_data/save", "{data}/game/Jamboree.ini"],
   "actions": [
     { "id": "saves", "label": "Saves", "help": "Where your saves are kept.", "open": "saves" },
-    { "id": "game", "label": "Game folder", "help": "The built game, with its .ini and log.", "open": "game" }
+    { "id": "game", "label": "Game folder", "help": "The built game, with its .ini and log.", "open": "built" }
   ]
 }
