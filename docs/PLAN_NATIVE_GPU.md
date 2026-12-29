@@ -148,7 +148,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 - [x] **1** Smoke-test additional supported offline modes from their menus through first play and exit. Check movie
   pacing, input, captures and common settings. Resolve visible defects and explain player-facing feature differences.
   Seven modes play on RTX 4060 Ti. Widescreen was broken on Vulkan and is fixed (port notes bug 71). Paratroopa Flight School
-  and Toad's Item Factory need motion from two Joy-Cons, which the port lacks on both renderers (bug 72).
+  and Toad's Item Factory now have motion from two Joy-Cons (bug 72). The opening movie stood still on Vulkan and is fixed (bug 74).
 - [ ] **1** Check fullscreen and the movie's sound by eye and ear (owner check M24). Split from the item above on
   2026-12-28 because background tests cannot cover it.
 
@@ -355,6 +355,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-27 | ~70% (70/100) | Passed the sixth phase, the last one this computer can test. The pipeline cache is saved only during loading screens and at exit: 30 saves in a full party, none beside a slow frame. Two complete 10-turn Raceway parties reached the results with no missing shader. The seventh phase needs a slower computer. | Compare Vulkan with OpenGL, check the remaining offline modes, and sweep the locked boards when a save is available. |
 | 2026-12-28 | ~80% (78/100) | Compared Vulkan with OpenGL in 36 matched runs and four 40-minute parties on RTX 4060 Ti. Vulkan had steadier frames, shorter pauses and lower processor use on every route. It used 0.6 to 1.3 GB more memory. The loading and performance area is complete on this PC. | Check the remaining offline modes, sweep the locked boards when a save is available, then test other hardware. |
 | 2026-12-28 | ~80% (79/100) | Played seven more offline modes on RTX 4060 Ti, all at about 60 FPS. Fixed widescreen, which was squeezed on Vulkan. Keys for features Vulkan lacks now say so. | Owner check of fullscreen and movie sound, then the locked boards and other hardware. |
+| 2026-12-29 | ~80% (79/100) | Made Paratroopa Flight School and Toad's Item Factory playable with a pair of Joy-Cons. Fixed the opening movie, which stood still at its first picture on Vulkan: the earlier movie checks counted decoded pictures and did not look at the screen. No points change, both belong to an item already counted. | Owner check of fullscreen, movie and sound (M24) and of the new motion (M25), then the seven-board sweep (three locked boards) |
 
 ## 7. Setting up (Windows)
 

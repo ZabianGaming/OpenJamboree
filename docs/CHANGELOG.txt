@@ -2,6 +2,10 @@ OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4
 
 - Fixed widescreen on Vulkan: 16:10, 21:9, 32:9 and window shapes now show correctly, with the HUD centred.
 - On Vulkan, F3 now saves a screenshot. F4, F6 and F8 say they need OpenGL instead of doing nothing.
+- Paratroopa Flight School and Toad's Item Factory can now be played: the two sticks move a pair of Joy-Cons.
+- The opening movie and the Flight School previews now move on Vulkan. They stood still at the first picture.
+- Movies no longer break after a skipped opening movie, on both renderers.
+- One Joy-Con motion games: the right stick now tilts the way it points when the Joy-Con is held sideways.
 - Checked Koopathlon, Bowser Kaboom Squad, Party-Planner Trek, Rhythm Kitchen and three more Minigame Bay activities on Vulkan.
 - Measured Vulkan against OpenGL on the NVIDIA test PC: steadier frames and shorter loading pauses on Vulkan, with 0.6 to 1.3 GB more memory in use.
 - The Vulkan preview now starts with Vulkan. A switch in the start screen's Graphics settings changes between Vulkan and OpenGL for the next start.

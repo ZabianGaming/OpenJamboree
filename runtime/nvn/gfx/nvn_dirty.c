@@ -180,10 +180,32 @@ void nvn_dirty_add_range(const void *mem, size_t size) {
     pthread_mutex_unlock(&g_slot_mu);
 }
 // Pool destruction: first restore still-protected pages to writable (the pool memory may be reused for something else once returned to the game), then mark invalid
+// Video surfaces (nvn_dirty.h). A game has a handful; the table is read without a lock on every use of an uploaded texture, so entries are never moved
+enum { VIDEO_N = 32 };
+static struct { _Atomic uintptr_t mem; uintptr_t size; _Atomic uint64_t gen; } g_video[VIDEO_N]; static _Atomic int g_nvideo; static _Atomic uint64_t g_pictures;
+void nvn_video_add(const void *mem, size_t size) {
+    pthread_mutex_lock(&g_slot_mu);
+    int n = atomic_load(&g_nvideo), k = -1;
+    for (int i = 0; i < n; i++) { uintptr_t m = atomic_load(&g_video[i].mem); if (m == (uintptr_t)mem) { k = -2; break; } if (!m && k < 0) k = i; }
+    if (k == -1 && n < VIDEO_N) k = n;
+    if (k >= 0) { g_video[k].size = size; atomic_store(&g_video[k].gen, atomic_fetch_add(&g_pictures, 1) + 1); atomic_store(&g_video[k].mem, (uintptr_t)mem); if (k == n) atomic_store(&g_nvideo, n + 1); }
+    pthread_mutex_unlock(&g_slot_mu);
+}
+void nvn_video_written(const void *mem, size_t size) {
+    int n = atomic_load(&g_nvideo); uintptr_t a = (uintptr_t)mem;
+    for (int i = 0; i < n; i++) { uintptr_t m = atomic_load(&g_video[i].mem); if (m && m < a + size && a < m + g_video[i].size) atomic_store(&g_video[i].gen, atomic_fetch_add(&g_pictures, 1) + 1); }
+}
+uint64_t nvn_video_gen(const void *mem) {
+    int n = atomic_load(&g_nvideo);
+    for (int i = 0; i < n; i++) if (atomic_load(&g_video[i].mem) == (uintptr_t)mem) return atomic_load(&g_video[i].gen);
+    return 0;
+}
+
 void nvn_dirty_remove_range(const void *mem) {
     pthread_mutex_lock(&g_slot_mu);
     range_t *r = NULL; int n = atomic_load(&g_nr);
     for (int i = 0; i < n && !r; i++) if (live_at(i) && rg(i)->mem == (uintptr_t)mem) r = rg(i);   // Match by the pool's exact start: an adjacent pool sharing a page may have the same rounded base
+    if (r) for (int i = 0, k = atomic_load(&g_nvideo); i < k; i++) { uintptr_t m = atomic_load(&g_video[i].mem); if (m >= r->mem && m < r->end) atomic_store(&g_video[i].mem, 0); }
     if (r) { prep_write((void *)r->base, r->end - r->base); atomic_store_explicit(&r->live, 0, memory_order_release); atomic_fetch_sub(&g_live, 1); }
     pthread_mutex_unlock(&g_slot_mu);
 }

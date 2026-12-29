@@ -126,6 +126,10 @@ void nvn_census_tick(void){
 #include "nvn/host/nvn_rt_api.h"
 int g_gpu_nvn;
 /* a romfs file is read for the first time: the renderer loads the pipelines of the archives (vk_pairs.c) */
+/* the video hardware writes a picture into guest memory. Before (done=0) the pages the renderer watches are opened in one
+   go instead of by a page fault each, after it (done=1) the renderer knows there is a new picture */
+void nvn_video_picture(void* p, u64 n, int done){ extern void dm_guest_write_prepare(void*,size_t), nvn_video_written(const void*,size_t);
+  if(!g_gpu_nvn || !p || !n) return; if(done) nvn_video_written(p,(size_t)n); else dm_guest_write_prepare(p,(size_t)n); }
 void nvn_file_opened(const char* path){
   extern void vkpairs_open(const char* archive);
   static const char dir[]="/Archive/";
@@ -246,7 +250,7 @@ void nvn_request_capture(const char* path){
   if(backend && !strcmp(backend,"vulkan")){ extern void vks_shot_request(const char*); vks_shot_request(path); }
 }
 #else
-int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; } void nvn_file_opened(const char* path){ (void)path; } void nvn_closing(void){}
+int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; } void nvn_file_opened(const char* path){ (void)path; } void nvn_video_picture(void* p, u64 n, int done){ (void)p; (void)n; (void)done; } void nvn_closing(void){}
 void nvn_window_set(void* h){ (void)h; }
 void nvn_window_resized(int w, int h){ (void)w; (void)h; }
 void nvn_shot(const char* path){ (void)path; }

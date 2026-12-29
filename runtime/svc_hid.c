@@ -25,6 +25,11 @@ void hid_set_single(int on);
    tilts it up to about 60 degrees, the right stick button shakes it */
 static int g_single; static u32 g_no1_style=1; static u64 g_hold_type=0;   /* NpadJoyHoldType: 0 vertical, 1 horizontal */
 static float g_mo_p, g_mo_r; static u64 g_mo_t;
+/* a pair of Joy-Cons, one in each hand (Paratroopa Flight School, Toad's Item Factory: the game allows only pairs):
+   each stick moves the Joy-Con of its side, and each stick button swings or shakes it (joy_pair below) */
+typedef struct { float to[3], x[3], v[3], R[9], ang[3], flap, dir, knob; u64 t; } JoyMotion;   /* x: pitch, roll, yaw in radians */
+static JoyMotion g_joy[WIN_PAD_PLAYERS][2];
+static int g_face_down;   /* the game wants the sticks to face the floor */
 
 static void lifo_push(u8* lifo, u32 esize, const void* state, u32 ssize, u64 samp){
   /* lifo header: unused, buffer_count, tail, count. entries: {u64 sampling_number; state}. the entry's sampling
@@ -52,6 +57,62 @@ static void npad_setup(u8* base, int idx, u32 style, u32 devtype){
   u32 fattr=0; memcpy(e+HO_HidNpadInternalState_applet_footer_ui_attribute,&fattr,4);
   u8 ftype= idx==8? 4 : 3; e[HO_HidNpadInternalState_applet_footer_ui_type]=ftype;   /* handheld / pro controller */
 }
+
+/* the game mapped one of its .nro modules. Super Mario Party Jamboree's Flight School (pp*.nro) has the player hold
+   the pair with the sticks facing the floor, everything else with the sticks up */
+void hid_module_mapped(const char* name){
+  int down= g_title_id==0x0100965017338000ull && strstr(name,"/pp")!=NULL;
+  if(down!=g_face_down){ g_face_down=down; LOG("hid: a pair of Joy-Cons is held with the sticks facing %s\n",down? "the floor" : "up"); }
+}
+
+/* one Joy-Con of a pair. The stick forward tips its front end down. To the side it lowers that side when the sticks face the
+   floor (an arm held out like a wing), or turns the Joy-Con like a knob when they face up. Its stick button beats the
+   wing (ZL/ZR do it too), or shakes the Joy-Con. The state is a real movement: the angular velocity is the turn since the last sample */
+static void joy_pair(JoyMotion* m, u8* six, const PadState* p, int right, u64 now){
+  const float pi=3.14159265f, side= right? -1.f : 1.f;
+  float sx=(float)(right? p->rx : p->lx)/32767.f, sy=(float)(right? p->ry : p->ly)/32767.f;
+  float dt= m->t? (float)((double)(now-m->t)/1e9) : 0; int first= !m->t || dt>.5f; m->t=now;
+  if(dt<1e-4f) dt=1e-4f; if(dt>.1f) dt=.1f;
+  float to[3]={-sy*(g_face_down? 1.05f : .85f), g_face_down? pi+sx*1.05f : 0, 0}, shake=0;
+  if(!g_face_down){ /* turning like a knob: up to a quarter turn to each side, and on as long as the stick goes round */
+    float mag=sqrtf(sx*sx+sy*sy), a=atan2f(sx,sy);
+    if(mag<.3f) m->dir=9.f;   /* let go */
+    else { if(m->dir>8.f) m->knob=atan2f(sx,fabsf(sy)); else { float d=a-m->dir; m->knob+= d>pi? d-2*pi : d<-pi? d+2*pi : d; } m->dir=a; }
+    if(m->dir>8.f){ float n=2*pi*roundf(m->to[2]/(2*pi)); m->to[2]-=n; m->x[2]-=n; }   /* whole turns need no way back */
+    else to[2]=-m->knob*(mag<1.f? mag : 1.f); }
+  int swing= (p->buttons>>(right? 5 : 4)&1) || (g_face_down && (p->buttons>>(right? 9 : 8)&1));
+  if(g_face_down){
+    if(swing || m->flap>0){ /* a started beat always finishes, so a short press is one beat of the wing */
+      m->flap+=dt/.8f; if(m->flap>=1.f) m->flap= swing? m->flap-1.f : 0;
+      /* the game counts a beat only when the hand turns fast enough both up and down, mostly by tipping the Joy-Con, and
+         stops the wings when the arms go up in a V, so they lift only a little */
+      float up= m->flap<=0? 0 : m->flap<.5f? 1.f : -1.f; to[0]-=up*1.25f; to[1]+=side*up*.2f; } }
+  else { m->flap=0; if(swing) shake=(float)sin(fmod((double)now/1e9*3.0,1.0)*2*3.14159265); }
+  if(first){ memcpy(m->x,to,sizeof to); memcpy(m->to,to,sizeof to); memset(m->v,0,sizeof m->v); }
+  /* letting go of a stick or key turns the Joy-Con back at an easy pace (the factory's blocks throw the ball when they
+     move fast); pushing it, also from one side to the other, is as fast as the push */
+  if(!g_face_down) for(int i=0;i<3;i++){ float o=m->to[i], c=(i==2? 1.f : .6f)*dt; if(o*to[i]>=0 && fabsf(to[i])<fabsf(o)-c) to[i]= o>0? o-c : o+c; }
+  memcpy(m->to,to,sizeof to); to[0]+=shake*.5f; to[2]+=shake*.5f;
+  const float om=16.f, k=expf(-dt*om);   /* critically damped, so the speed never jumps */
+  for(int i=0;i<3;i++){ float c=m->x[i]-to[i], q=(m->v[i]+om*c)*dt; m->x[i]=to[i]+(c+q)*k; m->v[i]=(m->v[i]-om*q)*k; }
+  float cp=cosf(m->x[0]), sp=sinf(m->x[0]), cr=cosf(m->x[1]), sr=sinf(m->x[1]), cy=cosf(m->x[2]), sy2=sinf(m->x[2]);
+  /* Rz(yaw) * Rx(pitch) * Ry(roll): the sensor's axes in the world are the columns */
+  float R[9]={cy*cr-sy2*sp*sr,-sy2*cp,cy*sr+sy2*sp*cr, sy2*cr+cy*sp*sr,cy*cp,sy2*sr-cy*sp*cr, -cp*sr,sp,cp*cr};
+  float w[3]={0,0,0};   /* turns per second in the sensor's frame, from (old transposed) * new */
+  if(!first){ const float* O=m->R; float d[9];
+    for(int i=0;i<3;i++) for(int j=0;j<3;j++) d[i*3+j]=O[i]*R[j]+O[3+i]*R[3+j]+O[6+i]*R[6+j];
+    w[0]=(d[7]-d[5])/(4*pi*dt); w[1]=(d[2]-d[6])/(4*pi*dt); w[2]=(d[3]-d[1])/(4*pi*dt); }
+  memcpy(m->R,R,sizeof R); for(int i=0;i<3;i++) m->ang[i]+=w[i]*dt;
+  float acc[3]={-R[6]+1.2f*shake,-R[7],-R[8]+2.5f*shake};   /* gravity (0,0,-1) in the sensor's frame */
+  float dir[9]={R[0],R[3],R[6], R[1],R[4],R[7], R[2],R[5],R[8]};   /* the state holds the axes as rows */
+  memcpy(six+HO_HidSixAxisSensorState_acceleration,acc,12); memcpy(six+HO_HidSixAxisSensorState_acceleration+12,w,12);
+  memcpy(six+HO_HidSixAxisSensorState_acceleration+24,m->ang,12); memcpy(six+HO_HidSixAxisSensorState_direction,dir,36);
+}
+
+static void pair_push(u8* e, const u8* rest, int player, int pair, const PadState* p, u64 now){
+  for(int k=0;k<2;k++){ u8 six[HS_HidSixAxisSensorState]; memcpy(six,rest,sizeof six);
+    if(pair) joy_pair(&g_joy[player][k],six,p,k,now);
+    lifo_push(e+(k? HO_HidNpadInternalState_joy_dual_right_six_axis_sensor_lifo : HO_HidNpadInternalState_joy_dual_left_six_axis_sensor_lifo),HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp); } }
 
 /* a connected controller's NpadCommonState; returns its buttons with the stick directions */
 static u64 pad_common_state(const PadState* p, u8 st[0x28]){
@@ -135,24 +196,27 @@ void hid_update(void){
   float dir[9]={1,0,0, 0,1,0, 0,0,1}; memcpy(six+HO_HidSixAxisSensorState_direction,dir,36);
   u32 sattr=1; memcpy(six+HO_HidSixAxisSensorState_attributes,&sattr,4);
   lifo_push(e0+HO_HidNpadInternalState_full_key_six_axis_sensor_lifo,HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp);
-  lifo_push(e0+HO_HidNpadInternalState_joy_dual_left_six_axis_sensor_lifo,HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp);
-  lifo_push(e0+HO_HidNpadInternalState_joy_dual_right_six_axis_sensor_lifo,HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp);
-  for(int i=1;i<WIN_PAD_PLAYERS;i++) if(g_npad_on>>i&1){ u8* e=b+HO_HidSharedMemory_npad+i*HS_HidNpadSharedMemoryEntry;   /* players 2-8: at rest */
+  u64 mnow=plat_ns(); int pairs= !(g_style_supported&1) && (g_style_supported&(1u<<2));   /* extra_setup's rule */
+  pair_push(e0,six,0,g_no1_style==(1u<<2),&g_pad,mnow);
+  for(int i=1;i<WIN_PAD_PLAYERS;i++) if(g_npad_on>>i&1){ u8* e=b+HO_HidSharedMemory_npad+i*HS_HidNpadSharedMemoryEntry;   /* players 2-8 */
     lifo_push(e+HO_HidNpadInternalState_full_key_six_axis_sensor_lifo,HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp);
-    lifo_push(e+HO_HidNpadInternalState_joy_dual_left_six_axis_sensor_lifo,HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp);
-    lifo_push(e+HO_HidNpadInternalState_joy_dual_right_six_axis_sensor_lifo,HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp); }
+    pair_push(e,six,i,pairs,&g_pad_player[i],mnow); }
   if(!(g_no1_style&((1u<<3)|(1u<<4)))) lifo_push(eh+HO_HidNpadInternalState_handheld_six_axis_sensor_lifo,HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp);   /* one entry per sample: single mode pushes the moving one below */
   if(g_no1_style&((1u<<3)|(1u<<4))){
     u64 now=plat_ns(); float dt= g_mo_t? (float)((double)(now-g_mo_t)/1e9) : 1.f/60.f; g_mo_t=now; if(dt<1e-4f) dt=1e-4f; if(dt>.1f) dt=.1f;
-    float tp=-(float)g_pad.ry/32767.f*1.05f, tr=(float)g_pad.rx/32767.f*1.05f, k=1.f-expf(-dt*14.f);
+    /* held sideways, the Joy-Con is turned a quarter, so the tilt turns with it like the stick above: right stays right on screen */
+    float sx=(float)g_pad.rx/32767.f, sy=(float)g_pad.ry/32767.f;
+    if(g_hold_type==1){ float t=sx; int rj=(g_no1_style>>4)&1; sx= rj? -sy : sy; sy= rj? t : -t; }
+    float tp=-sy*1.05f, tr=sx*1.05f, k=1.f-expf(-dt*14.f);
     float np=g_mo_p+(tp-g_mo_p)*k, nr=g_mo_r+(tr-g_mo_r)*k, wp=(np-g_mo_p)/dt, wr=(nr-g_mo_r)/dt; g_mo_p=np; g_mo_r=nr;
     float cp=cosf(np), sp=sinf(np), cr=cosf(nr), sr=sinf(nr);
-    float R[9]={cr,0,sr, sp*sr,cp,-sp*cr, -cp*sr,sp,cp*cr};   /* Rx(pitch) * Ry(roll), rows */
+    float R[9]={cr,0,sr, sp*sr,cp,-sp*cr, -cp*sr,sp,cp*cr};   /* Rx(pitch) * Ry(roll): the sensor's axes are the columns */
+    float dir2[9]={R[0],R[3],R[6], R[1],R[4],R[7], R[2],R[5],R[8]};   /* the state holds them as rows */
     float acc2[3]={-R[6],-R[7],-R[8]};   /* gravity (0,0,-1) in the sensor's frame: R^T * g */
     if(g_pad.buttons&(1ull<<5)){ float ph=(float)((double)now/1e9*2*3.14159265*9.0); acc2[2]+=2.5f*sinf(ph); acc2[0]+=1.2f*cosf(ph); wp+=9.f*cosf(ph); }
     float w[3]={wp/6.2831853f,wr/6.2831853f,0}, ang[3]={np/6.2831853f,nr/6.2831853f,0};
     memcpy(six+HO_HidSixAxisSensorState_acceleration,acc2,12); memcpy(six+HO_HidSixAxisSensorState_acceleration+12,w,12);
-    memcpy(six+HO_HidSixAxisSensorState_acceleration+24,ang,12); memcpy(six+HO_HidSixAxisSensorState_direction,R,36);
+    memcpy(six+HO_HidSixAxisSensorState_acceleration+24,ang,12); memcpy(six+HO_HidSixAxisSensorState_direction,dir2,36);
     int right=(g_no1_style>>4)&1;
     lifo_push(e0+(right? HO_HidNpadInternalState_joy_right_six_axis_sensor_lifo : HO_HidNpadInternalState_joy_left_six_axis_sensor_lifo),HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp);
     lifo_push(eh+HO_HidNpadInternalState_handheld_six_axis_sensor_lifo,HS_HidSixAxisSensorStateAtomicStorage,six,sizeof six,g_samp); }
@@ -186,7 +250,7 @@ static int hid_disp(SvcObj* o, IpcCtx* c){
     case 55: case 59: out64(c,0); return 0;                                        /* GetXpadIds: none */
     case 58: case 62: out_copy_h(c,h_new(&kshmem_new(0x1000,"hid lifo")->o)); return 0;
     case 68: out8(c,1); return 0;                                                  /* IsSixAxisSensorFusionEnabled */
-    case 82: out8(c,g_no1_style&((1u<<3)|(1u<<4))? 0 : 1); return 0;                /* IsSixAxisSensorAtRest: a single Joy-Con is in the player's hand */
+    case 82: out8(c,g_no1_style&((1u<<2)|(1u<<3)|(1u<<4))? 0 : 1); return 0;       /* IsSixAxisSensorAtRest: Joy-Cons are in the player's hands */
     case 69: case 70: case 71: case 72: case 73: case 74: case 75: case 76: case 77: case 78: case 79: case 80: case 81: case 83: case 84: case 85: case 86: case 87: case 88: case 89:
       if(c->cmd==71||c->cmd==73||c->cmd==79||c->cmd==84||c->cmd==86||c->cmd==88){ out32(c,0); out32(c,0); } return 0;
     case 100: g_style_supported=in32(c,0); no1_setup(); return 0;                  /* SetSupportedNpadStyleSet */

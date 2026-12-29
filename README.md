@@ -26,6 +26,8 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Fast-forward | F8 cycles 1x, 2x and 4x on OpenGL, F10 goes back to 1x. Actual speed depends on the scene and hardware |
 | Hotkeys | the F1 menu's Hotkeys tab lists the function keys and changes them (also `[Hotkeys]` in `Jamboree.ini`) |
 | Motion minigames | play as one Joy-Con: press F9, then the right stick (IJKL) tilts and O shakes |
+| Paratroopa Flight School | the two sticks (WASD and IJKL) are your arms: both forward dives, both back climbs, both to a side turns. Hold ZL + ZR (1 and 3) or both stick buttons (U and O) to flap |
+| Toad's Item Factory | each stick moves the Joy-Con of its side: forward or sideways moves blocks, going round spins them, and its button (U or O) shakes it for wind |
 | Dialogs, text, dice counters, character previews | render (they were clipped away before) |
 | Party Plaza flyover | continuous paving and softer fountain highlights on Windows OpenGL |
 | Experimental Vulkan on Windows | Rainbow Galleria reaches turn one with the fountain Toad, Boo and the nearby planter shaded. See the [Vulkan roadmap](docs/PLAN_NATIVE_GPU.md) for remaining coverage. |

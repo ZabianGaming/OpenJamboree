@@ -17,7 +17,7 @@ u64 nvmap_addr(u32 h); u64 nvmap_addr_by_id(u32 id);
 u32 syncpt_read(u32 id); void syncpt_incr(u32 id); u32 syncpt_alloc(void);
 
 /* ------------------------------------------------------------ IOVA (what the video engines see through the SMMU) */
-typedef struct { u32 iova, size; u64 addr; u32 h; } IoMap;
+typedef struct { u32 iova, size; u64 addr; u32 h; int maps; u64 used; } IoMap;
 
 static IoMap g_iom[1024]; static int g_niom; static u32 g_iova_next=0x10000000u; static PMutex g_hlk; static int g_hinit;
 
@@ -41,12 +41,28 @@ void vp9_note_file(const char* path){
 
 static u32 iova_map(u32 h){
   u64 a=nvmap_addr(h); if(!a) a=nvmap_addr_by_id(h); if(!a) return 0;
-  for(int i=0;i<g_niom;i++) if(g_iom[i].h==h && g_iom[i].addr==a) return g_iom[i].iova;
   extern u32 nvmap_size(u32 h); u32 sz=nvmap_size(h); if(!sz) sz=0x100000;
-  if(g_niom>=1024) return 0;
-  u32 base=g_iova_next; g_iova_next+=(sz+0xFFFFu)&~0xFFFFu; g_iova_next+=0x10000u;
-  g_iom[g_niom].iova=base; g_iom[g_niom].size=sz; g_iom[g_niom].addr=a; g_iom[g_niom].h=h; g_niom++;
-  return base; }
+  static u64 clock;
+  for(int i=0;i<g_niom;i++) if(g_iom[i].h==h && g_iom[i].addr==a && g_iom[i].size==sz){ IoMap* m=&g_iom[i]; m->maps++; m->used=++clock; return m->iova; }
+  /* the movie player makes a new handle for every picture and frees it after use: a buffer goes with its handle. An
+     unmapped one stays readable until its place is needed, the longest unused one first */
+  extern int nv_native_alive(u32 h); int n=0;
+  for(int i=0;i<g_niom;i++) if(nv_native_alive(g_iom[i].h)) g_iom[n++]=g_iom[i];
+  g_niom=n;
+  u32 span=((sz+0xFFFFu)&~0xFFFFu)+0x10000u; u64 base; const u64 lo=0x10000000u, hi=0xF0000000u;
+  for(;;){
+    int full= g_niom>=1024, wrapped=0; base=g_iova_next;   /* the addresses go round below 4 GB, past the buffers in use */
+    for(int i=0;i<g_niom && !full;i++){ IoMap* o=&g_iom[i];
+      if(base+span>hi){ if(wrapped++) full=1; base=lo; i=-1; }
+      else if(base<(u64)o->iova+o->size && o->iova<base+span){ base=((u64)o->iova+o->size+0x1FFFFu)&~0xFFFFull; i=-1; } }
+    if(!full && base+span<=hi) break;
+    int old=-1; for(int i=0;i<g_niom;i++) if(g_iom[i].maps<=0 && (old<0 || g_iom[i].used<g_iom[old].used)) old=i;
+    if(old<0){ static int said; if(!said){ said=1; LOG("video: no room for a %u byte buffer of the video hardware (%d in use)\n",sz,g_niom); } return 0; }
+    g_iom[old]=g_iom[--g_niom]; }
+  g_iova_next=(u32)(base+span); g_iom[g_niom++]=(IoMap){(u32)base,sz,a,h,1,++clock};
+  return (u32)base; }
+
+static void iova_unmap(u32 h){ for(int i=0;i<g_niom;i++) if(g_iom[i].h==h && g_iom[i].maps>0){ g_iom[i].maps--; return; } }
 
 /* 40-bit iova (engines get it >>8) -> host pointer */
 static u8* iova_ptr(u64 iova, u64 len){
@@ -287,6 +303,7 @@ static void vic_rgba_row(u8* row, const u8* y_plane, const u8* uv, u32 width, in
 }
 
 static void vic_put(u8* base, u64 off, const u8* src, u32 n, u64 lim){ if(off+n<=lim) memcpy(base+off,src,n); }
+void nvn_video_picture(void* p, u64 n, int done);   /* nvn_hook.c */
 void gpu_note_ext_write(const void* p, u64 len);   /* textures over a VIC output are checked again on their next use */
 
 static void vic_execute(u32* r){
@@ -306,32 +323,35 @@ static void vic_execute(u32* r){
   if(!cs){ fmt=0x44; sw=fw; sh=fh; }
   if(getenv("SWR_VIC_FMT")) fmt=(u32)strtoul(getenv("SWR_VIC_FMT"),0,0);
   u32 w=fw<sw? fw : sw, h=fh<sh? fh : sh;
-  { static int said; if(said<3){ said++; LOG("video: VIC config %016llx: format %x, %s (block height %u), surface %ux%u, picture %ux%u\n",(unsigned long long)cfg,fmt,blk? "block linear" : "pitch linear",1u<<bh,sw,sh,fw,fh); } }
+  { static int said; static u32 size; if(said<3 || (size!=(sw<<16|sh) && said<12)){ said++; size=sw<<16|sh; LOG("video: VIC config %016llx: format %x, %s (block height %u), surface %ux%u, picture %ux%u\n",(unsigned long long)cfg,fmt,blk? "block linear" : "pitch linear",1u<<bh,sw,sh,fw,fh); } }
   if(fmt==0x1F || fmt==0x20){
-    u32 pitch=sw*4; u64 lim= blk? (u64)pitch*(((sh+(8u<<bh)-1)/(8u<<bh))*(8u<<bh)) : (u64)pitch*sh;
+    u32 pitch=sw*4; u64 lim= blk? (u64)((pitch+63)&~63u)*(((sh+(8u<<bh)-1)/(8u<<bh))*(8u<<bh)) : (u64)pitch*sh;
     u8* py=iova_ptr(ly,lim); if(!py){ py=iova_ptr(ly,(u64)pitch*h); lim=(u64)pitch*h; }
     if(!py){ static int said; if(said<4){ said++; LOG("video: VIC output at iova %llx not mapped\n",(unsigned long long)ly); } return; }
+    nvn_video_picture(py,lim,0);
     static u8* row; static u32 rcap; if(rcap<pitch){ row=realloc(row,pitch); rcap=pitch; }
     for(u32 y=0;y<h;y++){
       const u8* Y=fy+(u64)y*fw; const u8* UV=fuv+(u64)(y/2)*fw;
       vic_rgba_row(row,Y,UV,w,fmt==0x1F);
       if(!blk) vic_put(py,(u64)y*pitch,row,w*4,lim);
       else for(u32 xb=0;xb<w*4;xb+=16){ u32 n=w*4-xb<16? w*4-xb : 16; vic_put(py,bl_offset(xb,y,0,pitch,sh,bh,0),row+xb,n,lim); } }
-    gpu_note_ext_write(py,lim);
+    nvn_video_picture(py,lim,1); gpu_note_ext_write(py,lim);
     { static int said; if(said<2){ said++; LOG("video: VIC wrote a %ux%u RGBA picture at iova %llx\n",w,h,(unsigned long long)ly); } }
     return; }
   /* NV12. pitch linear rows are 256 aligned */
   u32 pitch= blk? sw : (sw+255)&~255u;
   u64 ylim=(u64)pitch*sh, clim=(u64)pitch*((sh+1)/2);
-  if(blk){ u32 gy=8u<<bh; ylim=(u64)pitch*((sh+gy-1)/gy*gy); clim=(u64)pitch*(((sh+1)/2+gy-1)/gy*gy); }
+  if(blk){ u32 gy=8u<<bh; u64 row=(pitch+63)&~63u; ylim=row*((sh+gy-1)/gy*gy); clim=row*(((sh+1)/2+gy-1)/gy*gy); }
   u8* py=iova_ptr(ly,ylim); u8* pc= lc? iova_ptr(lc,clim) : NULL;
   if(!py){ static int said; if(said<4){ said++; LOG("video: VIC output luma at iova %llx not mapped\n",(unsigned long long)ly); } return; }
+  nvn_video_picture(py,ylim,0); if(pc) nvn_video_picture(pc,clim,0);
   for(u32 y=0;y<h;y++){ const u8* s=fy+(u64)y*fw;
     if(!blk) vic_put(py,(u64)y*pitch,s,w,ylim);
     else for(u32 x=0;x<w;x+=16){ u32 n=w-x<16? w-x : 16; vic_put(py,bl_offset(x,y,0,pitch,sh,bh,0),s+x,n,ylim); } }
   if(pc) for(u32 y=0;y<h/2;y++){ const u8* s=fuv+(u64)y*fw;
     if(!blk) vic_put(pc,(u64)y*pitch,s,w,clim);
     else for(u32 x=0;x<w;x+=16){ u32 n=w-x<16? w-x : 16; vic_put(pc,bl_offset(x,y,0,pitch,(sh+1)/2,bh,0),s+x,n,clim); } }
+  nvn_video_picture(py,ylim,1); if(pc) nvn_video_picture(pc,clim,1);
   gpu_note_ext_write(py,ylim); if(pc) gpu_note_ext_write(pc,clim);
   { static int said; if(said<2){ said++; LOG("video: VIC wrote a %ux%u NV12 picture (luma iova %llx, chroma %llx, pitch %u)\n",w,h,(unsigned long long)ly,(unsigned long long)lc,pitch); } } }
 
@@ -388,7 +408,7 @@ u32 host1x_ioctl(int is_vic, u32 cmd, u8* d, u32 n){
     case 0x03: { u32 v=0; memcpy(d+4,&v,4); break; }                    /* GET_WAITBASE */
     case 0x07: break;                                                   /* SET_SUBMIT_TIMEOUT */
     case 0x09: { u32 ne=rd32(d,0); for(u32 i=0;i<ne && 12+i*8+8<=n;i++){ u32 h=rd32(d,12+i*8); u32 io=iova_map(h); memcpy(d+12+i*8+4,&io,4); } break; }   /* MAP_BUFFER */
-    case 0x0A: break;                                                   /* UNMAP_BUFFER: we leave the iova mapped */
+    case 0x0A: { u32 ne=rd32(d,0); for(u32 i=0;i<ne && 12+i*8+8<=n;i++) iova_unmap(rd32(d,12+i*8)); break; }   /* UNMAP_BUFFER */
     default: { static int said; if(said<8){ said++; LOG("video: %s ioctl %08x not handled\n",is_vic? "vic" : "nvdec",cmd); } break; }
   }
   else { static int said; if(said<8){ said++; LOG("video: %s ioctl %08x not handled\n",is_vic? "vic" : "nvdec",cmd); } }

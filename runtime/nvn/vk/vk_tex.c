@@ -501,12 +501,14 @@ static void cb_put(VkCommandBuffer cb, int once) { if (once) vk_once_end(cb); }
 
 // Uploads a storage-backed image when its pages were written since its last upload (nxnative's order: stamp, protect, then read). Caller holds g_lk
 static void refresh(vkt_image *im, const tex_t *t) {
+    uint64_t video = nvn_video_gen(t->mem);   // its pictures are counted instead of watching its pages
+    if (video && im->content && im->stamp == video) return;
     if (!im->span) im->span = nvn_dirty_span(t->mem, (size_t)t->L.size);
-    if (im->content && im->span && !nvn_dirty_since_span(im->span, t->mem, (size_t)t->L.size, im->stamp)) return;
+    if (!video && im->content && im->span && !nvn_dirty_since_span(im->span, t->mem, (size_t)t->L.size, im->stamp)) return;
     int once; VkCommandBuffer cb = cb_get(&once);
     if (!cb) return;
-    uint64_t st = nvn_dirty_now();
-    if (im->span) nvn_dirty_protect_span(im->span, t->mem, (size_t)t->L.size);
+    uint64_t st = video ? video : nvn_dirty_now();
+    if (im->span && !video) nvn_dirty_protect_span(im->span, t->mem, (size_t)t->L.size);
     int first = !im->content;
     uint64_t t0 = now_ns();
     if (upload(im, t, cb) >= 0) { im->stamp = st; if (first) atomic_fetch_add(&s_uploads, 1); else atomic_fetch_add(&s_reuploads, 1);

@@ -1,4 +1,4 @@
-// from nxnative dm/gfx/nvn/nvn_dirty.h (MIT, (c) seedds). Unchanged.
+// from nxnative dm/gfx/nvn/nvn_dirty.h (MIT, (c) seedds). OpenJamboree added the video surfaces at the end.
 // Write-protect dirty-page tracking for guest memory (nvn_dirty.c)
 #pragma once
 #include <stddef.h>
@@ -17,3 +17,9 @@ int nvn_dirty_since_span(const void *span, const void *addr, size_t len, uint64_
 void nvn_dirty_stats(uint64_t *faults, uint64_t *preps);           // Cumulative: number of page faults triggered by game writes, number of pages unprotected before host writes
 void nvn_dirty_mp_stats(uint64_t *calls, uint64_t *pages, uint64_t *ns);   // Cumulative: this module's mprotect call count, pages covered, time spent
 void nvn_dirty_slot_stats(int *live, int *used_slots, uint64_t *adds_total); // Currently live slots, slot table high-water mark, total number of registrations
+
+// Video surfaces: texture storage the video hardware (runtime/host1x.c) writes whole pictures into. It says when a picture is done, so their pages are not watched:
+// that cost a page fault for each of the 2,160 pages of a 1080p picture, and an upload could start while a picture was half written
+void nvn_video_add(const void *mem, size_t size);                  // from nvnTextureGetNvRmSurfaceNVX; gone with its pool (nvn_dirty_remove_range)
+void nvn_video_written(const void *mem, size_t size);              // a picture is complete
+uint64_t nvn_video_gen(const void *mem);                           // number of the last picture, 0 = not a video surface

@@ -2411,7 +2411,10 @@ NXRT_API void adapter_nvnTextureGetNvRmSurfaceNVX(NxwGuestCpu *cpu) {
     o[0] = w; o[1] = h; memcpy(o + 2, &cf, 8);
     o[4] = linear ? 1 : 3; o[5] = pitch; o[6] = hmem; o[7] = t->pool ? (uint32_t)t->off : 0;
     o[8] = linear ? 0 : 0xFE; o[9] = linear ? 0 : t->L.tileH; o[13] = 0x80000000u; memcpy(o + 14, &size, 8);
-    static int nl; if (nl++ < 6) LOG("nvn: NvRm surface of texture %ux%u format %#x: %s, pitch %u, nvmap %u + %#llx, block height %u, %#llx bytes",
+    /* The video hardware writes the pictures into the texture's storage, which the backend reads only once for a texture the
+       GPU is meant to fill: the movie stood still at its first picture. From here on each picture is uploaded (nvn_dirty.h) */
+    if (t->mem) { nvn_video_add(t->mem, t->L.size); gfx_tex_cpu_written(t); }
+    static int nl; static uint32_t seen; if (nl < 6 || (seen != (w << 16 | h) && nl < 20)) nl++, seen = w << 16 | h, LOG("nvn: NvRm surface of texture %ux%u format %#x: %s, pitch %u, nvmap %u + %#llx, block height %u, %#llx bytes",
                                      w, h, t->d.format, linear ? "pitch" : "block linear", pitch, hmem, (unsigned long long)(t->pool ? t->off : 0), linear ? 0 : t->L.tileH, (unsigned long long)size);
     x[0] = size;
 }
@@ -2421,5 +2424,6 @@ NXRT_API void adapter_nvnTextureGetNvRmSurfaceNVX(NxwGuestCpu *cpu) {
 NXRT_API void adapter_nvnSyncGetNvRmSyncNVX(NxwGuestCpu *cpu) {
     uint64_t *x = cpu->x; const NVNsync *s = (const NVNsync *)(uintptr_t)x[0];
     if (s && ((const sync_t *)s)->fenced) h_nvnSyncWait(s, 1000000000ull);
+    aq_drain();   // a frame submitted after the fence may still show this picture: it is uploaded while the frame is translated, and torn if the next picture is written meanwhile
     x[0] = 1;
 }

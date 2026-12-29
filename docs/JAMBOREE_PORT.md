@@ -21,7 +21,7 @@ Last updated 2026-12-28. Keep this table current with every change (see `AGENTS.
 | Vulkan first-visit scenery | The optional Wiggler and Goomba Lagoon profiles restored early turn-one terrain and water. The shared shader preparation drew the minigame picker backdrop in Raceway, Goomba Lagoon and Mega Wiggler's Tree Party. Raceway preparation also drew the coin award scenery (bug 40). |
 | Vulkan first-visit pacing | On RTX 4060 Ti, a local pipeline list cut the longest Raceway entry pause from 4.13 seconds to 1.03 seconds. The texture pack that first-Play setup now prepares removed most of the remaining texture work, bringing that pause to 0.27–0.36 seconds. First visits without a pipeline history still pause for pipeline creation. See bugs 49, 54 and 64. |
 | Vulkan performance comparison | On RTX 4060 Ti, Vulkan beat OpenGL on frame pacing and loading pauses at Raceway, Lumber Tumble and Party Plaza, on first and repeat visits, and held 59.9 FPS through two 40-minute parties. It uses 0.6 to 1.3 GB more memory. Tables in [PLAN_NATIVE_GPU.md](PLAN_NATIVE_GPU.md#loading-and-performance). |
-| Vulkan offline modes | Koopathlon, Bowser Kaboom Squad, Party-Planner Trek, Rhythm Kitchen, Daily Challenge, Tag Match and Showdown Minigame Battle play on RTX 4060 Ti. Paratroopa Flight School and Toad's Item Factory draw but cannot be played on either renderer (bug 72) |
+| Vulkan offline modes | Koopathlon, Bowser Kaboom Squad, Party-Planner Trek, Rhythm Kitchen, Daily Challenge, Tag Match and Showdown Minigame Battle play on RTX 4060 Ti. Paratroopa Flight School and Toad's Item Factory play with a pair of Joy-Cons (bug 72) |
 | Vulkan missing pipelines | A draw whose pipeline is not ready no longer stops the game: it is left out for a few frames while workers build it. Draws that would stay wrong wait instead (bug 64). |
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | On by default once setup has prepared the game. Setup compiles every program's shader parts, a draw joins them, and an optimized build replaces the result later (bug 64). `NXRT_VK_GPL=0` goes back to whole pipelines. |
@@ -1857,19 +1857,47 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - Check: window captures (`NXRT_VK_SHOT_WINDOW=1`) at 21:9 from boot, then 16:9 and 32:9 through F1. F7 saves the game's own
   16:9 image, so it cannot show this.
 
-### Bug 72: Paratroopa Flight School and Toad's Item Factory cannot be played (open, both renderers)
+### Bug 72: Paratroopa Flight School and Toad's Item Factory could not be played (fixed, both renderers)
 
-- Both modes ask for two Joy-Cons held by one player. The game accepts the pair and starts, and both tutorials draw correctly.
-- Flight School stops at "Spread your arms, hold the Joy-Con controllers horizontally" and the factory at its first moving blocks.
-- Cause: `svc_hid.c` always reports the pair's two motion sensors at rest. Only the single Joy-Con mode (bug 19) has motion.
-- Next: drive the left and right sensors from the two sticks, or from a real controller's motion sensor.
+- Both modes ask for two Joy-Cons held by one player. Flight School stopped at "Spread your arms, hold the Joy-Con
+  controllers horizontally" and the factory at its first moving blocks.
+- Cause: `svc_hid.c` always reported the pair's two motion sensors at rest.
+- Fix: when the game allows only pairs, each stick moves the Joy-Con of its side (`joy_pair`). The state is a real movement:
+  the angular velocity is the turn since the last sample. The orientation matrix holds the sensor's axes as rows, checked by
+  running the game's own gravity removal: only that order leaves nothing over at rest. The one Joy-Con mode had it the other
+  way round and is corrected too.
+- Flight School (`pp*.nro`, noticed in `ro_map`) is held with the sticks facing the floor, the factory with them up.
+- A wing beat needs both hands to turn faster than 0.5 turns a second down and 0.2 up. Lifting the arms high at the same time
+  is read as the game's V pose, which stops the wings, so a beat mostly tips the Joy-Cons.
+- The factory adds up the angular velocity of each frame, so its blocks move less for the same push when the game runs well
+  below 60 FPS (seen at 29 FPS with validation on). Letting go returns slowly, because fast blocks throw the ball.
+- Its area list shows only area 1 at first. Areas 2 to 9 were opened for the test by changing the area number in memory.
 
 ### Bug 73: the game froze once when the opening movie was skipped (open, seen once)
 
 - Vulkan with an old validation layer from another program, `+` pressed about 23 s after launch. No image or GPU work followed.
 - `main` waited in what looks like the physics engine's "simulation finished" wait, while its worker threads were all idle.
   This suggests a job that was never handed out. The renderer had nothing pending.
+- 2026-12-29: one start with a diagnostic build stopped decoding the opening movie after 120 pictures, while the rest of the game
+  went on. The movie's threads were idle, again as if a wake-up was lost. 25 later starts decoded normally. Cause unknown.
 - About 255 more skips on both renderers, 104 of them under the same layer, did not repeat it. If a player reports it, ask for the log.
+
+### Bug 74: movies stood still on Vulkan (fixed)
+
+- The opening movie and the Flight School mode previews stayed at their first picture. Subtitles went on.
+- Cause: the video hardware (`host1x.c`) writes each picture into the texture's storage, but the Vulkan layer read that storage
+  only once. The earlier movie checks counted decoded pictures, so they missed it.
+- Fix: a texture whose surface the movie player asks for (`nvnTextureGetNvRmSurfaceNVX`) becomes a video surface
+  (`nvn_dirty.h`): each finished picture is counted and uploaded. Watching its pages instead cost about 1,600 page faults a frame
+  and 45 FPS. The player's next picture also waits until submitted frames that show the old one are translated.
+- Related, both renderers: after a skipped opening movie, later movies were noise ("video: VIC output at iova 0 not mapped"). The
+  table of 1,024 video buffers filled up after about 17 s of movie. Buffers now leave the table with their handle.
+
+### Bug 75: one Joy-Con tilted a quarter turn off when held sideways (fixed)
+
+- In Tilt-a-Golf, stick right tilted the board away from the player instead of to the right.
+- Fix: with the horizontal hold type the tilt turns with the Joy-Con, as its stick and buttons already did. Upright games
+  (Hammer It Home) are unchanged.
 
 ## 3. Features added
 
@@ -2218,8 +2246,11 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-29 | Joy-Con pair motion (RTX 4060 Ti, background, bug 72) | Vulkan: a full Sky Battle with flapping, turning and results at 59.9 FPS. Factory area 1 stage 1 cleared with the final build at 59.7 FPS; the controls of areas 2, 3, 4 and 7 worked, and areas 5, 6, 8 and 9 were only looked at. OpenGL: the whole Flight School practice. The factory was not run on OpenGL. | playable; feel to be checked by the owner (M25) |
+| 2026-12-29 | Movies on Vulkan (RTX 4060 Ti, background, bug 74) | Captures showed the opening movie moving, and the Flight School previews after a skip. The same 80 s of the movie, with captures running: 56.3 FPS on Vulkan and 56.0 on OpenGL. 20 starts in a row decoded normally. | fixed; sound not checked by ear |
+| 2026-12-29 | One Joy-Con motion (Vulkan, background, bug 75) | Tilt-a-Golf: right, left and away tilted the board the way the stick points. Hammer It Home: O swings the hammer. | fixed |
 | 2026-12-28 | Vulkan offline modes (RTX 4060 Ti, background) | Koopathlon: a full race and part of a second. Bowser Kaboom Squad: the training, one full night stage won in five rounds, results and ranks. Party-Planner Trek: one job and its minigame. Rhythm Kitchen: a full show and results. Daily Challenge: a full three-game pack. Tag Match: a full match and rewards. Showdown Minigame Battle: two rounds and part of a third. 59.2 to 60.0 FPS with validation off. Validation covered Koopathlon, the Kaboom Squad training and first round, and most of a Rhythm Kitchen show, with no errors. Showdown pauses for about 1.3 s when its underwater scene loads, against 2.4 s on OpenGL. | Widescreen fixed (bug 71). Two motion modes unplayable (bug 72). Survival is online only |
-| 2026-12-28 | Opening movie pacing (RTX 4060 Ti, background) | Five full plays on Vulkan had no pause over 0.25 s after the start. One earlier play on each renderer, run back to back, paused once a second from about 110 s, for up to 0.9 s, with the processor mostly idle. | Cause unknown, not repeated. Sound not checked by ear |
+| 2026-12-28 | Opening movie pacing (RTX 4060 Ti, background). Counted pictures only: on Vulkan the movie stood still (bug 74) | Five full plays on Vulkan had no pause over 0.25 s after the start. One earlier play on each renderer, run back to back, paused once a second from about 110 s, for up to 0.9 s, with the processor mostly idle. | Cause unknown, not repeated. Sound not checked by ear |
 | 2026-12-28 | Vulkan and OpenGL comparison (RTX 4060 Ti, background) | 36 matched runs at Raceway, Lumber Tumble and Party Plaza, all of which reached their goal with the right scene on screen, and two 40-minute Raceway parties per renderer with 10 to 12 minigames each. No crash. Longest first Raceway pause 303 ms on Vulkan and 1,095 ms on OpenGL (medians of three). One OpenGL party ran at about 35 FPS from minute 14, cause unknown, not repeated. | Vulkan met the targets; it uses 0.6 to 1.3 GB more memory |
 | 2026-12-27 | Renderer switch (packaged preview files, background) | Mouse, keyboard and controller actions changed the saved renderer as expected. Play chose Vulkan for a new player, OpenGL with the Vulkan driver hidden, and kept a chosen OpenGL. | Passed; owner to try it |
 | 2026-12-27 | Packaged 1.0.7-preview.28 (RTX 4060 Ti, background) | Unpacked beside an already recompiled game. First Play prepared everything and opened the game in 353 s. The pipeline cache was saved on the first loading screen and at exit. | Packaged setup passed |
@@ -2399,6 +2430,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M22 | Minigame button icons with an Xbox pad (bug 42, issue #63) | With `pad_buttons=0` and an Xbox controller, play Thwomp the Difference, Hot Cross Blocks, Peach's Day Off and Wario's Buzzer Beater (Minigame Bay, Free Play). Does each lit dot sit on the Xbox button that picks that answer? In Lost and Pound, does the top button pick the top pad? In Two-Axis Taxi, do you steer in the direction of the button, as the controls list shows? Then press something on a Switch Pro Controller: do the dots move to the Switch positions? | pending (both layouts passed in background replays 2026-12-24) |
 | M23 | Renderer switch (Vulkan preview) | On the start screen open Settings > Graphics. Is the switch easy to read? Change it to OpenGL, press Play, then change it back. Does the game use the right renderer each time? | pending |
 | M24 | Vulkan fullscreen and movie sound | On Vulkan, press F11 to enter and leave fullscreen, try 21:9 there, and watch the opening movie. Does the picture fill the screen as it should, and does the sound match the movie? | pending |
+| M25 | Two Joy-Con modes | In Paratroopa Flight School, are flapping (ZL + ZR), diving, climbing and turning comfortable? In Toad's Item Factory, can you move, spin and shake what you mean to? A controller is easier than the keyboard. | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
@@ -2411,7 +2443,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 
 - OpenGL: one 40-minute party dropped to about 35 FPS at minute 14, with a pause of about 170 ms three times a second and low
   processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
-- Motion for a pair of Joy-Cons, so Paratroopa Flight School and Toad's Item Factory can be played (bug 72).
+- Joy-Con pair motion (bug 72): use a real controller's motion sensor when it has one. Koopa Paratroopa Taxi, Free Flight and factory area 10 were not tried.
 - Vulkan does not have F6 recording, F8 fast-forward or the FPS limit yet. The keys say so in the title bar.
 - Vulkan memory: 0.6 to 1.3 GB above OpenGL. Find what holds it before testing PCs with 16 GB or less.
 

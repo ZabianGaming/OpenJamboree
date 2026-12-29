@@ -590,6 +590,8 @@ typedef struct { u64 base, size; } RoMap;
 
 static RoMap g_ro[64]; static PMutex g_ro_lk;
 
+void hid_module_mapped(const char* name);   /* svc_hid.c */
+
 static u64 ro_map(u64 nro, u64 nro_size, u64 bss, u64 bss_size){
   if(nro_size<0x80 || (nro|nro_size|bss_size)&0xFFF) return 0;
   const u8* h=GP(nro); if(memcmp(h+0x10,"NRO0",4)) return 0;
@@ -610,6 +612,7 @@ static u64 ro_map(u64 nro, u64 nro_size, u64 bss, u64 bss_size){
   pm_lock(&g_ro_lk); for(int i=0;i<64;i++) if(!g_ro[i].base){ g_ro[i].base=base; g_ro[i].size=tot; break; } pm_unlock(&g_ro_lk);
   LOG("ro: module %02x%02x%02x%02x... mapped at %llx (%.1f MB, %s)\n",h[0x40],h[0x41],h[0x42],h[0x43],(unsigned long long)base,tot/1048576.0,
       base==(mi? mi->base : 0)? "recompiled" : "interpreted, not in the recompiled code");
+  if(mi) hid_module_mapped(mi->name);
   return base; }
 
 static int ro_disp(SvcObj* o, IpcCtx* c){
