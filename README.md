@@ -189,10 +189,10 @@ likely to want:
 ## Developers
 
 An opt-in Windows Vulkan preview package includes the shader and texture helpers. It requires a Vulkan-capable
-driver, the .NET 10 Runtime (x64), and the Microsoft Visual C++ Redistributable (x64).
+driver, the .NET 10 Runtime (x64), and the Microsoft Visual C++ Redistributable (x64). Setup says which one is missing.
 The preview uses Vulkan. The switch under **Settings > Graphics > Renderer** on the start screen changes between Vulkan and
 OpenGL for the next start. If the PC has no Vulkan driver, a new install picks OpenGL. The first Play with Vulkan
-prepares the game's graphics from your own files before it opens. This took about 7 minutes and 2.8 GB on the
+prepares the game's graphics from your own files before it opens. This took about 8 minutes and 3.3 GB on the
 test desktop and can take longer on smaller PCs. Cancel if needed and press Play again to resume. After a graphics
 driver update, the next Play repeats the last step. Resolution scale, dynamic resolution, texture filtering, shadows, the FPS limit,
 the FPS counter, video recording and fast-forward only work with OpenGL so far. The switch turns them off while Vulkan is selected.

@@ -99,7 +99,8 @@ Vulkan setup uses bundled Python 3.14, the shader translator, .NET 10 and SPIRV-
 Windows Vulkan preview carries the same helpers under `deps/vulkan`.
 
 Preview first Play prepares the whole game with `launcher/prepare.py --data <install> --prepare-vulkan-preview`. Each step is
-skipped when it is current, so a cancelled run continues:
+skipped when it is current, so a cancelled run continues. Before translating it checks that .NET 10 and `spirv-opt` run
+(`missing_vulkan_need`, bug 80):
 
 | Step | Tool | Result under `<data>/game` |
 | --- | --- | --- |

@@ -47,6 +47,20 @@ class VulkanPreviewSetupTests(unittest.TestCase):
             (archive / name).touch()
         self.build = {'source': {'folder': str(self.source)}}
         self.version = '1.0.7-preview.21'
+        need = patch.object(prepare, 'missing_vulkan_need', return_value=None)
+        self.need = need.start()
+        self.addCleanup(need.stop)
+
+    def test_a_missing_runtime_is_named_before_any_work(self):
+        self.need.return_value = 'Vulkan needs the .NET 10 Runtime'
+        with patch.object(prepare, 'start_vulkan_textures') as textures, self.assertRaises(SystemExit):
+            self.prepare(self.build_shaders)
+        textures.assert_not_called()
+        self.assertFalse(self.receipt.exists())
+        self.need.return_value = None
+        self.prepare(self.build_shaders).assert_called_once()
+        self.need.return_value = 'only checked when shaders are made'
+        self.prepare(self.build_shaders).assert_not_called()
 
     def prepare(self, action, version=None):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -162,6 +176,30 @@ class VulkanPreviewSetupTests(unittest.TestCase):
                 prepare.prepare_vulkan_preview(str(self.data), str(self.game), self.build)
         shaders.assert_not_called()
         self.assertIn('Game files are missing', output.getvalue())
+
+
+class VulkanNeedTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dotnet = Path(temp.name) / 'dotnet' / ('dotnet.exe' if prepare.WIN else 'dotnet')
+        self.dotnet.parent.mkdir()
+
+    def need(self, works):
+        env = {'ProgramFiles': str(self.dotnet.parent.parent), 'PATH': 'before'}
+        with patch.dict(prepare.os.environ, env, clear=True), patch.object(prepare.shutil, 'which', return_value=None),                 patch.object(prepare, 'works', side_effect=works):
+            return prepare.missing_vulkan_need(), prepare.os.environ['PATH']
+
+    def test_no_runtime_or_one_too_old(self):
+        self.assertIn('.NET 10', self.need(lambda args: True)[0])
+        self.dotnet.touch()
+        self.assertIn('.NET 10', self.need(lambda args: False)[0])
+
+    def test_a_runtime_outside_the_path_is_used(self):
+        self.dotnet.touch()
+        need, path = self.need(lambda args: True)
+        self.assertIsNone(need)
+        self.assertEqual(path, str(self.dotnet.parent) + prepare.os.pathsep + 'before')
 
 
 class VulkanPartsTests(unittest.TestCase):

@@ -285,6 +285,34 @@ def shader_jobs(cpus=None, ram=None):
     return max(1, min(12, (cpus or 1) // 2, int((ram or 8) // 2)))
 
 
+def works(args):
+    """True when the program starts and ends well: a missing runtime or DLL makes it fail"""
+    try:
+        return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120,
+                              creationflags=subprocess.CREATE_NO_WINDOW if WIN else 0).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def missing_vulkan_need():
+    """What has to be installed before the shaders can be prepared, as a message for the player, or None. A .NET that is
+    installed but not on this program's PATH (it was installed while the start screen was open) is added to it."""
+    xlate = os.path.join(HERE, 'tools', 'nxshader', 'xlate_bin', 'dmsh_xlate.dll')
+    found = [shutil.which('dotnet')] + [os.path.join(os.environ[v], *sub, 'dotnet' + ('.exe' if WIN else ''))
+                                        for v, sub in (('DOTNET_ROOT', ()), ('ProgramFiles', ('dotnet',))) if os.environ.get(v)]
+    dotnet = next((d for d in found if d and os.path.isfile(d) and works([d, xlate, '--source-sha'])), None)
+    if not dotnet:
+        return ('Vulkan needs the .NET 10 Runtime (x64) from Microsoft: https://dotnet.microsoft.com/download/dotnet/10.0. '
+                'Install it and press Play again, or choose OpenGL in Settings > Graphics.')
+    if dotnet != found[0]:
+        os.environ['PATH'] = os.path.dirname(dotnet) + os.pathsep + os.environ.get('PATH', '')
+    opt = os.path.join(HERE, 'deps', 'vulkan', 'spirv-opt.exe')
+    if WIN and os.path.isfile(opt) and not works([opt, '--version']):
+        return ('Vulkan needs the Microsoft Visual C++ Redistributable (x64): https://aka.ms/vs/17/release/vc_redist.x64.exe. '
+                'Install it and press Play again, or choose OpenGL in Settings > Graphics.')
+    return None
+
+
 def prepare_vulkan_shaders(root, games, scale):
     """translates every shader of the game: the archives' and the executable's"""
     script = os.path.join(HERE, 'tools', 'nxshader', 'nxs_archive.py')
@@ -501,8 +529,12 @@ def prepare_vulkan_preview(data, games, build):
     vk = os.path.dirname(receipt)
     version = release()
     chain = current_chain(vk)
+    translate = not chain or not receipt_matches(receipt, [version, chain, 'all'])
+    if translate:
+        need = missing_vulkan_need()
+        if need: fail(need)
     job = start_vulkan_textures(root, games)   # runs beside the shader batches: one helper process, below normal priority
-    if not chain or not receipt_matches(receipt, [version, chain, 'all']):
+    if translate:
         progress(0, 'Preparing Vulkan shaders for first play')
         try:
             prepare_vulkan_shaders(root, games, (0.01, 0.75))
@@ -653,6 +685,9 @@ def main():
         progress(1.0, 'Updated the game runtime')
         return
     check_launcher(a.data, True)
+    if WIN and os.path.isdir(os.path.join(DEPS, 'vulkan')):   # a Vulkan package: say it before the long build, not after it
+        need = missing_vulkan_need()
+        if need: say('Note: ' + need)
     try: os.remove(os.path.join(games, VULKAN_PREVIEW_RECEIPT))
     except FileNotFoundError: pass
     if os.path.isfile(marker): os.remove(marker)   # a build cut short must never look finished

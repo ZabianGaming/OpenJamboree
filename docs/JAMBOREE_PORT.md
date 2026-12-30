@@ -26,7 +26,7 @@ Last updated 2026-12-28. Keep this table current with every change (see `AGENTS.
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | On by default once setup has prepared the game. Setup compiles every program's shader parts, a draw joins them, and an optimized build replaces the result later (bug 64). `NXRT_VK_GPL=0` goes back to whole pipelines. |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
-| Windows Vulkan preview package | First Play prepares every shader of the game, the textures and the graphics driver's pipelines, then opens the game: about 7 minutes on the RTX 4060 Ti desktop, 2.8 GB. It can be cancelled and continues at the next Play. A new graphics card or driver only repeats the last step, one to two minutes. Clean recompilation, upgrade and Undo passed on earlier previews. Graphics settings can switch to OpenGL after a Vulkan startup failure (bug 63). |
+| Windows Vulkan preview package | First Play prepares every shader of the game, the textures and the graphics driver's pipelines, then opens the game: about 8 minutes on the RTX 4060 Ti desktop, 2.7 GB of files that take about 3.3 GB on disk. It can be cancelled and continues at the next Play. A new graphics card or driver only repeats the last step, one to two minutes. A clean setup and first Play passed on preview.33; upgrade and Undo passed on earlier previews. Graphics settings can switch to OpenGL after a Vulkan startup failure (bug 63). |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
@@ -1944,6 +1944,14 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - **Result:** 3,811 MB on that board and 3,833 MB after 4.5 minutes of play, against 3,412 and 3,584 MB on OpenGL. All parts were found, at 59.9 FPS with
   no pause over 44 ms. Ten minigames with validation logged no errors. The cost is disk space: the parts take 978 MB, up from 535.
 
+### Bug 80: Vulkan setup did not say that .NET was missing (fixed)
+
+A clean first Play in a test environment without .NET on the PATH built the game's code for 17 minutes and then stopped with
+`[WinError 2] The system cannot find the file specified`. The shader translator needs the .NET 10 Runtime, and `spirv-opt` needs the
+Visual C++ Redistributable. `missing_vulkan_need` in `launcher/prepare.py` now runs both before the first shader step and names
+the missing one with its download page. The same note appears before the long code build. A .NET that is installed but
+not on the PATH is found and used, which covers installing it while the start screen is open.
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
@@ -2291,6 +2299,8 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-30 | Boss Rush (Vulkan, packaged preview.33, RTX 4060 Ti, background) | Played from a copy of the owner's console save. The first try lost to Boss Sumo Bro on time and returned to the beach. The second beat all five bosses and showed the MVP, the results table and the achievement. 59.6 FPS over 37 minutes with the screenshots included, longest pause 285 ms, no missing shader, 5,090 of 5,091 pipeline parts prepared by setup. | Passed |
+| 2026-12-30 | Clean setup and first Play from packaged 1.0.7-preview.33 (RTX 4060 Ti, background) | Empty folder, nothing reused: the compiler download and the code build took 17 minutes, then the first Play opened the game in 481 s and drew the opening. The next Play opened in 1.1 s. Vulkan's files are 2.7 GB in 69,000 files, mostly the translator's kept results, and took about 3.3 GB of disk, plus 0.55 GB in the graphics driver's own cache. Without .NET on the PATH the first try stopped with an unclear message (bug 80). | Passed; message fixed |
 | 2026-12-30 | Vulkan memory (RTX 4060 Ti, background, bug 79) | Western Land turn 4 from the same save on both renderers: working set 5,068 MB before and 3,811 MB after the fixes, OpenGL 3,412 MB. 4.5 minutes of play held 59.9 FPS on Vulkan, longest pause 44 ms, and 58.4 FPS on OpenGL with cold caches. Minigames 40 to 49 reached their results with validation on and no errors. Setup from cold took 79 to 104 s for its last step. Killed at 45% and started again it finished in 53 s, and play found every part. A crash caused on purpose was retried and lost nothing. |
 | 2026-12-29 | Seven-board sweep from the owner's console save (RTX 4060 Ti, background) | The 1.1.0 console save loaded unchanged, with every board, minigame and character unlocked. Western Land, Mario's Rainbow Castle and King Bowser's Keep played on Vulkan with validation, in one session of about an hour with no errors, then resumed on both renderers. Without validation Vulkan held 59.7 FPS with no pause over 45 ms on the resumes. Raceway, Wiggler, Goomba and Galleria were played again on the same build: 59.8 to 59.9 FPS, longest pause 42 to 234 ms. | Sweep complete on this GPU |
 | 2026-12-29 | Island map on OpenGL (RTX 4060 Ti, driver 610.88, background) | Rocks and ground were plain green and the horizon clouds were missing, also with the `main` build. After the fixes the map matches Vulkan and the log has no rejected calls. The three boards resumed at 58.6 to 59.6 FPS. | Fixed (bugs 76, 77) |
@@ -2488,6 +2498,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - Owner playtest of the preview on the RTX 4060 Ti desktop: first Play (about 7 minutes), then
   ordinary play. Then repeat on the Legion Go and other
   release hardware, including cancellation and OpenGL recovery (bug 63).
+- The clean-install test needs a machine without .NET and the Visual C++ Redistributable to see both messages for real (bug 80).
 - First visits on Vulkan (bug 64) now pause for about 0.1 to 0.4 s on RTX 4060 Ti. Follow [MKW_RECOMP_STUDY.md](MKW_RECOMP_STUDY.md). Phases 1 to 6
   passed on the test desktop. Phase 7, frame time, waits for a slower computer.
 
@@ -2506,7 +2517,6 @@ tracks the rough percentage after each major iteration.
   every board; the one for the three rank-locked boards comes from the owner's console save. Check the restored scene before using a save captured
   at the Raceway ceremony: the game can restore an earlier board turn from that autosave.
 - Raceway's booth windows (bug 78): find why the renderers differ once the console's look is known.
-- Boss Rush in Minigame Bay opens on Vulkan. Play it to its end; the boss battles in it were played one by one.
 - Start packaged AMD and Intel checks as hardware becomes available. Expand NVIDIA validation
   on the board and minigame routes and verify renderer recovery where applicable.
 - Record non-blocking load and frame-pacing findings during coverage runs. Revisit earlier
