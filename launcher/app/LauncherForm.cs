@@ -297,8 +297,8 @@ public sealed class LauncherForm : Form
         }
 
         // lower left: the game files
-        string st = built != null ? $"Game files ready (game code {built.Value.version})  ›" : running != null ? $"Setting up: {progText ?? "starting"}  ›" : "Game files not set up yet  ›";
-        Ui.Dot(g, x + 5, H - 24, 4, built != null ? Ui.Good : running != null ? Ui.Accent : Ui.Warn);
+        string st = running != null ? $"Setting up: {progText ?? "starting"}  ›" : built != null ? $"Game files ready (game code {built.Value.version})  ›" : "Game files not set up yet  ›";
+        Ui.Dot(g, x + 5, H - 24, 4, running != null ? Ui.Accent : built != null ? Ui.Good : Ui.Warn);
         Link(g, "status", x + 16, H - 35, st, () => Go(Page.Files), 14, Ui.Text2);
 
         // upper right: an update
@@ -351,7 +351,8 @@ public sealed class LauncherForm : Form
         var sr = new RectangleF(x, 158, cw, 58);
         Ui.Fill(g, sr, Ui.Card, 8); Ui.Stroke(g, sr, Ui.Edge, 8, 1);
         Ui.Dot(g, sr.X + 18, sr.Y + 29, 5, built != null ? Ui.Good : Ui.Warn);
-        string st = built != null ? $"Ready to play · game code {built.Value.version} · built from {built.Value.source}"
+        string st = built != null ? (Busy ? "The game is built" : "Ready to play") + $" · game code {built.Value.version} · built from {built.Value.source}"
+                  : Paths.UsesVulkan(Array.Empty<string>()) ? "Not set up yet · the first setup takes 25 minutes or more and about 18 GB of space"
                                   : "Not set up yet · the first build takes 10 to 30 minutes and about 15 GB of space";
         Ui.TextIn(g, st, Ui.F(15), Ui.Text, new RectangleF(sr.X + 34, sr.Y, sr.Width - 48, sr.Height));
 
@@ -500,10 +501,23 @@ public sealed class LauncherForm : Form
             progColor = Ui.Bad;
             showLog = true;
         }
+        else if ((code == 0 || cancelled) && VulkanLeft()) {   // the setup's last part: the game itself is ready
+            progText = cancelled ? "Stopped. The game is built. Press Play to finish preparing Vulkan."
+                                 : "The game is built, but Vulkan isn’t ready. Press Play to retry or switch to OpenGL.";
+            progColor = cancelled ? Ui.Text2 : Ui.Warn;
+            showLog |= !cancelled;
+        }
         else if (code == 0) { prog = 1; progText = "Ready to play."; progColor = Ui.Good; }
         else if (cancelled) { progText = "Stopped. Press Set up to continue; finished parts are kept."; progColor = Ui.Text2; }
         else { progText = lastLines.Count > 0 ? lastLines[^1] : "The setup stopped with code " + code + "."; progColor = Ui.Bad; showLog = true; }
         Invalidate();
+    }
+
+    static bool VulkanLeft()
+    {
+        if (Paths.Built == null || Paths.Stale) return false;
+        Paths.ChooseRenderer();
+        return Paths.NeedsVulkanShaders(Array.Empty<string>());
     }
 
     // started by the Recomp Launcher, which installs and updates OpenJamboree itself: no update check of our own
@@ -527,7 +541,7 @@ public sealed class LauncherForm : Form
             new Opt("Audio", "audio_slowdown", "Smooth audio slowdown", "When the PC can't keep up, slow the sound down smoothly instead of crackling.", "1", OnOff),
         },
         (Paths.IsVulkanPreview ? new[] {
-            new Opt("Graphics", "renderer", "Renderer", "What draws the game. Applies the next time it starts. The first Play with Vulkan prepares the graphics, which takes several minutes.",
+            new Opt("Graphics", "renderer", "Renderer", "What draws the game. Applies the next time it starts. After a change to Vulkan, the next Play prepares the graphics, which takes several minutes.",
                     Paths.DefaultRenderer, new[] { ("opengl", "OpenGL"), ("vulkan", "Vulkan") }, Switch: true),
         } : Array.Empty<Opt>()).Concat(new[] {
             new Opt("Graphics", "resolution", "Resolution scale", "Internal 3D resolution. Above 100% is sharper and needs a faster graphics card. Also F1 in game.", "1",

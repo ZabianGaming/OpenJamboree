@@ -61,6 +61,7 @@ def older_than_supported(version):
     except (AttributeError, ValueError): return False
 # bump when what the build makes changes in a way the file hashes below don't see
 BUILD_VERSION = 1
+BUILD_SHARE = 0.68   # the game's part of the bar when setup prepares Vulkan too: 17 of 25 minutes on the test PC
 
 
 def release():
@@ -102,8 +103,12 @@ def open_setup_log(data, a, name='setup'):
     log_line('game: %s%s' % (game, ' (%d bytes)' % os.path.getsize(a.game) if a.game and os.path.isfile(a.game) else ''))
 
 
+_range = (0.0, 1.0)   # the part of the whole bar the running step fills
+
+
 def progress(f, text):
     global _last_step
+    f = _range[0] + (_range[1] - _range[0]) * max(0.0, min(1.0, f))
     print('progress %.3f %s' % (max(0.0, min(1.0, f)), text), flush=True)
     if text != _last_step: _last_step = text; log_line('step: ' + text)
 
@@ -303,13 +308,13 @@ def missing_vulkan_need():
     dotnet = next((d for d in found if d and os.path.isfile(d) and works([d, xlate, '--source-sha'])), None)
     if not dotnet:
         return ('Vulkan needs the .NET 10 Runtime (x64) from Microsoft: https://dotnet.microsoft.com/download/dotnet/10.0. '
-                'Install it and press Play again, or choose OpenGL in Settings > Graphics.')
+                'Install it and try again, or choose OpenGL in Settings > Graphics.')
     if dotnet != found[0]:
         os.environ['PATH'] = os.path.dirname(dotnet) + os.pathsep + os.environ.get('PATH', '')
     opt = os.path.join(HERE, 'deps', 'vulkan', 'spirv-opt.exe')
     if WIN and os.path.isfile(opt) and not works([opt, '--version']):
         return ('Vulkan needs the Microsoft Visual C++ Redistributable (x64): https://aka.ms/vs/17/release/vc_redist.x64.exe. '
-                'Install it and press Play again, or choose OpenGL in Settings > Graphics.')
+                'Install it and try again, or choose OpenGL in Settings > Graphics.')
     return None
 
 
@@ -459,10 +464,10 @@ def list_shader_programs(root, games):
                     '--cache', os.path.dirname(os.path.join(games, VULKAN_PREVIEW_RECEIPT)))
 
 
-def vulkan_device(games):
+def vulkan_device(games, exe=None):
     """the graphics card and driver the game will use, as one word, or None"""
     try:
-        p = subprocess.run([os.path.join(games, GAME + '.exe'), '--vulkan-device-key'], cwd=games, stdout=subprocess.PIPE,
+        p = subprocess.run([exe or os.path.join(games, GAME + '.exe'), '--vulkan-device-key'], cwd=games, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', timeout=60,
                            creationflags=subprocess.CREATE_NO_WINDOW if WIN else 0)
     except (OSError, subprocess.TimeoutExpired):
@@ -561,6 +566,36 @@ def prepare_vulkan_preview(data, games, build):
     if WIN:
         prepare_vulkan_parts(games, chain, (0.80, 0.99))
     progress(1.0, 'Vulkan graphics ready')
+
+
+def wants_vulkan(games, runtime):
+    """whether the next Play will use Vulkan, as the start screen decides it (Paths.UsesVulkan and ChooseRenderer): only in a
+    Vulkan preview, by the player's choice, else by whether the PC has a usable card. runtime: the release's own copy, so
+    that this can be asked before the game is built"""
+    if not WIN or not re.fullmatch(r'v?\d+(\.\d+)+-preview\.\d+', release(), re.I):
+        return False
+    for line in read_lines(os.path.join(games, GAME + '.ini')):
+        key, eq, value = line.partition('=')
+        if eq and key.strip() == 'renderer' and value.strip():
+            return value.strip() == 'vulkan'
+    with tempfile.TemporaryDirectory(prefix='openjamboree_', ignore_cleanup_errors=True) as folder:   # it writes a log beside itself
+        try: exe = shutil.copy2(runtime, folder)
+        except OSError: return False
+        return vulkan_device(folder, exe) is not None
+
+
+def add_vulkan(data, games, build, start):
+    """The Vulkan part of a setup whose game is built: it fills the bar from start on. It never fails the setup. What is
+    missing is prepared at the next Play, which also shows why it could not be."""
+    global _range
+    _range = (start, 1.0)
+    try:
+        prepare_vulkan_preview(data, games, build)
+    except (SystemExit, Exception) as error:
+        if not isinstance(error, SystemExit): say('Preparing Vulkan failed: %s' % error)
+        say('The game is built, but Vulkan is not ready. Play tries again.')
+    finally:
+        _range = (0.0, 1.0)
 
 
 def main():
@@ -667,6 +702,7 @@ def main():
     main_bin = os.path.join(root, 'exefs', 'main')
     code_key = tree_key([os.path.join(RECOMPILER, f) for f in ('switchrecomp.py', 'codegen.py', 'a64.py', 'nxloader.py')]
                         + [os.path.join(HERE, 'runtime', f) for f in os.listdir(os.path.join(HERE, 'runtime')) if f.endswith('.h')])
+    slow = old_launcher(a.data, os.environ)   # it stops setup after 5 minutes: Play prepares Vulkan then
     if not os.path.isfile(runtime): fail('The game runtime is missing (%s): use a release package.' % os.path.relpath(runtime, HERE))
     rt_hash = sha256(runtime)
 
@@ -675,6 +711,7 @@ def main():
         if old.get('runtime') == rt_hash and os.path.isfile(exe):
             if old.get('release') != release():
                 old['release'] = release(); write_marker(marker, old)
+            if not slow and wants_vulkan(games, runtime): add_vulkan(data, games, old, 0.0)
             progress(1.0, 'Already built')
             return
         # only the runtime is new (a release that changed nothing in the game code): put it in, no recompile
@@ -682,12 +719,18 @@ def main():
         old['runtime'] = rt_hash
         old['release'] = release()
         write_marker(marker, old)
+        if not slow and wants_vulkan(games, runtime): add_vulkan(data, games, old, 0.0)
         progress(1.0, 'Updated the game runtime')
         return
     check_launcher(a.data, True)
-    if WIN and os.path.isdir(os.path.join(DEPS, 'vulkan')):   # a Vulkan package: say it before the long build, not after it
+    vulkan = wants_vulkan(games, runtime)
+    if vulkan:   # before the long build, not after it
         need = missing_vulkan_need()
-        if need: say('Note: ' + need)
+        if need and os.environ.get('RECOMPLAUNCHER') == '1' and os.environ.get('OPENJAMBOREE_START_SCREEN') != '1':
+            say('Note: ' + need)   # no renderer setting to change there
+        elif need: fail(need)
+    global _range
+    if vulkan: _range = (0.0, BUILD_SHARE)
     try: os.remove(os.path.join(games, VULKAN_PREVIEW_RECEIPT))
     except FileNotFoundError: pass
     if os.path.isfile(marker): os.remove(marker)   # a build cut short must never look finished
@@ -723,8 +766,11 @@ def main():
     if WIN and os.path.isfile(os.path.join(DEPS, 'lib', 'SDL3.dll')):
         shutil.copy2(os.path.join(DEPS, 'lib', 'SDL3.dll'), os.path.join(games, 'SDL3.dll'))
 
-    write_marker(marker, {'source': source, 'main_sha256': h, 'version': ver, 'code': code_key, 'runtime': rt_hash,
-                          'build': BUILD_VERSION, 'release': release()})
+    # from here on the game is ready: stopping during the Vulkan part keeps it
+    made = {'source': source, 'main_sha256': h, 'version': ver, 'code': code_key, 'runtime': rt_hash,
+            'build': BUILD_VERSION, 'release': release()}
+    write_marker(marker, made)
+    if vulkan: add_vulkan(data, games, made, BUILD_SHARE)
     progress(1.0, 'Ready')
 
 

@@ -178,6 +178,121 @@ class VulkanPreviewSetupTests(unittest.TestCase):
         self.assertIn('Game files are missing', output.getvalue())
 
 
+class SetupWithVulkanTests(unittest.TestCase):
+    """the setup step as a whole, with the build and the Vulkan part replaced"""
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.data, self.copy = root / 'data', root / 'copy'
+        self.game = self.data / 'game'
+        self.marker = self.game / 'openjamboree_build.json'
+        (self.copy / 'exefs').mkdir(parents=True)
+        (self.copy / 'romfs').mkdir()
+        (self.copy / 'exefs' / 'main').write_bytes(b'main')
+        for path in ('runtime_win64_win32.exe', 'runtime_linux_x11'):
+            (root / 'recompiler' / 'bin').mkdir(parents=True, exist_ok=True)
+            (root / 'recompiler' / 'bin' / path).write_bytes(b'runtime')
+        self.out = io.StringIO()
+        self.vulkan = Mock()
+        self.wants = Mock(return_value=True)
+        self.need = Mock(return_value=None)
+        for name, value in (('RECOMPILER', str(root / 'recompiler')), ('tree_key', lambda paths: 'code'), ('run', self.build),
+                            ('compiler', lambda: 'gcc'), ('gamepads', lambda: None), ('DEPS', str(root / 'deps')),
+                            ('known_code', lambda *a: '1.1.0'), ('release', lambda: '1.0.7-preview.35'),
+                            ('prepare_vulkan_preview', self.vulkan), ('wants_vulkan', self.wants), ('missing_vulkan_need', self.need)):
+            p = patch.object(prepare, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.builds = 0
+
+    def build(self, *args, **kwargs):
+        self.builds += 1
+        for name in ('Jamboree.exe', 'Jamboree_code.dll', 'Jamboree', 'Jamboree_code.so'):
+            (self.game / name).write_bytes(b'runtime')
+        prepare.progress(kwargs['scale'][1], 'Building')
+
+    def setup(self, env=None):
+        argv = ['prepare.py', '--data', str(self.data), '--game', str(self.copy)]
+        self.out = io.StringIO()
+        with patch.object(prepare.sys, 'argv', argv), patch.dict(prepare.os.environ, env or {}), contextlib.redirect_stdout(self.out):
+            try: prepare.main()
+            finally:
+                if prepare._setup_log: prepare._setup_log.close(); prepare._setup_log = None
+        lines = [l.split(' ', 2) for l in self.out.getvalue().splitlines() if l.startswith('progress ')]
+        return [float(l[1]) for l in lines]
+
+    def test_one_setup_builds_the_game_and_prepares_vulkan(self):
+        def prepared(data, games, build):
+            self.assertTrue(self.marker.is_file())   # stopping now keeps the game
+            prepare.progress(0, 'Vulkan')
+            prepare.progress(1, 'Vulkan ready')
+        self.vulkan.side_effect = prepared
+        bar = self.setup()
+        self.assertEqual(self.builds, 1)
+        self.vulkan.assert_called_once()
+        self.assertEqual(bar, sorted(bar))   # one bar that never goes back
+        self.assertIn(prepare.BUILD_SHARE, bar)
+        self.assertEqual(bar[-1], 1)
+
+    def test_opengl_uses_the_whole_bar_for_the_build(self):
+        self.wants.return_value = False
+        self.assertIn(0.97, self.setup())
+        self.vulkan.assert_not_called()
+
+    def test_a_vulkan_failure_keeps_the_game_and_the_next_setup_goes_on(self):
+        for error in (SystemExit(1), OSError('disk full')):
+            self.vulkan.side_effect = error
+            self.setup()
+            self.assertTrue(self.marker.is_file())
+            self.assertIn('Vulkan is not ready', self.out.getvalue())
+        self.assertIn('disk full', self.out.getvalue())
+        self.assertEqual(self.builds, 1)
+        self.assertEqual(self.vulkan.call_count, 2)
+        self.assertEqual(prepare._range, (0.0, 1.0))
+
+    def test_an_update_of_the_runtime_prepares_vulkan_too(self):
+        self.setup()
+        (Path(prepare.RECOMPILER) / 'bin' / ('runtime_win64_win32.exe' if prepare.WIN else 'runtime_linux_x11')).write_bytes(b'newer')
+        self.setup()
+        self.assertEqual(self.builds, 1)
+        self.assertEqual(self.vulkan.call_count, 2)
+
+    def test_a_missing_runtime_stops_before_the_build(self):
+        self.need.return_value = 'Vulkan needs the .NET 10 Runtime'
+        with self.assertRaises(SystemExit):
+            self.setup()
+        self.assertEqual(self.builds, 0)
+        self.setup({'RECOMPLAUNCHER': '1', 'RECOMPLAUNCHER_VERSION': '0.90.0-beta.68'})   # no way to pick OpenGL there
+        self.assertEqual(self.builds, 1)
+
+    def test_a_recomplauncher_with_a_time_limit_leaves_vulkan_to_play(self):
+        self.setup()
+        self.vulkan.reset_mock()
+        self.setup({'RECOMPLAUNCHER': '1', 'RECOMPLAUNCHER_VERSION': '0.90.0-beta.67'})
+        self.vulkan.assert_not_called()
+
+
+@unittest.skipUnless(prepare.WIN, 'the Vulkan preview is for Windows')
+class WantsVulkanTests(unittest.TestCase):
+    def wants(self, ini=None, device='card', release='1.0.7-preview.35'):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = Path(folder) / 'runtime.exe'
+            runtime.touch()
+            if ini is not None: (Path(folder) / 'Jamboree.ini').write_text(ini, encoding='utf-8')
+            with patch.object(prepare, 'release', return_value=release), patch.object(prepare, 'vulkan_device', return_value=device):
+                return prepare.wants_vulkan(folder, str(runtime))
+
+    def test_follows_the_package_the_choice_and_the_card(self):
+        self.assertTrue(self.wants())
+        self.assertFalse(self.wants(device=None))
+        self.assertFalse(self.wants('[Graphics]\nrenderer=opengl\n'))
+        self.assertTrue(self.wants('[Graphics]\n; renderer=opengl\nrenderer = vulkan\n', device=None))
+        self.assertTrue(self.wants('[Display]\nfullscreen=1\n'))
+        for other in ('1.0.7', 'dev'):
+            self.assertFalse(self.wants(release=other))
+
+
 class VulkanNeedTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
