@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-28. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2026-12-30. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -1952,6 +1952,18 @@ Visual C++ Redistributable. `missing_vulkan_need` in `launcher/prepare.py` now r
 the missing one with its download page. Setup also checks before the long code build and stops there, except when RecompLauncher runs it, where it is a note. A .NET that is installed but
 not on the PATH is found and used, which covers installing it while the start screen is open.
 
+### Bug 81: the F1 menu was invisible on Vulkan (fixed)
+
+- F1 opened the menu and it took the keys, but only the OpenGL renderer drew it. The FPS counter had the same gap, and the FPS limit did nothing.
+  Earlier Vulkan checks changed F1 settings from scripts and read the log, so they did not notice.
+- Fix: `vk_present.c` draws the menu, its dim and the counter over the picture in the window's own pass. `settings_ui.c` makes both images for both renderers.
+  Settings that Vulkan does not have read "OpenGL only" in the menu.
+- FPS limit: `swr_frame_hz` (`nvn_glue.c`) sets the pace of the game's presents, of its simulated screen and of the window. 30 keeps 60 game steps a second and shows
+  every other image. OpenGL also leaves the hidden images' draws out, which can lose something the game draws only once, so Vulkan does not.
+- Check (RTX 4060 Ti, background): window captures show the menu and counter at 1280x720, 1920x1080 and 784x601, with no validation error while the limit, the vsync
+  mode and the window size changed. The opening tour was at the same place 28 and 45 s after its music started at 30, 60, 120 and unlimited, so the game
+  keeps its speed. The counter read 28, 57, 89 and 95 FPS there. The previous build ran the same scene at the same rate at 60.
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
@@ -2029,6 +2041,8 @@ not on the PATH is found and used, which covers installing it while the start sc
     registry and log (`NVIDIA GeForce RTX 4060 Ti/PCIe/SSE2, 4.6.0 NVIDIA 610.88`, `Windows 11 26H2 (build 26300)`)
     without opening the browser.
 
+- FPS limit and FPS counter on Vulkan (`fps_limit=`, `show_fps=`, F1, F4; bug 81). Above 60 or unlimited, the window changes from vsync to the
+  newest finished image (mailbox), so the screen's rate does not hold the game back. `NXRT_VK_PRESENT=fifo|mailbox|immediate` fixes the mode for tests.
 - Hotkeys tab in the F1 menu (`settings_ui.c`): the function key actions (screenshot, FPS limit, trace, record,
   full resolution capture, fast-forward, normal speed, Pro Controller / one Joy-Con, fullscreen), each with its key.
   Enter or A waits for a new key (Esc cancels, Backspace leaves it unbound), Left / Right step through the keys, and a
@@ -2299,6 +2313,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-30 | F1 menu, FPS limit and counter on Vulkan (RTX 4060 Ti, background) | The menu had never been drawn on Vulkan. It now shows, also while the window is resized, and marks the OpenGL only settings. The opening tour ran at the same game speed at 30, 60, 120 and unlimited, with 28, 57, 89 and 95 FPS on the counter. No validation errors. OpenGL still reads 60 and 30 with the shared counter. 120 is not reached in that scene. | Fixed (bug 81), owner check M27 |
 | 2026-12-30 | One-step setup, packaged 1.0.7-preview.35 (RTX 4060 Ti, background) | Empty folder and empty driver cache: the game was built after 938 s and everything was done after 1,353 s, with one progress bar that never went back. Play then opened in 1.5 s with all 2,182 parts from setup. The Vulkan part was stopped after 2 minutes: the game was kept, setup continued in 229 s and Play opened in 0.9 s. A change of release took one step of 23 s before Play. With OpenGL chosen, setup skipped Vulkan. Run through the command line; the start screen's own messages were compiled and its pages drawn, but not clicked through. | Passed |
 | 2026-12-30 | Boss Rush (Vulkan, packaged preview.33, RTX 4060 Ti, background) | Played from a copy of the owner's console save. The first try lost to Boss Sumo Bro on time and returned to the beach. The second beat all five bosses and showed the MVP, the results table and the achievement. 59.6 FPS over 37 minutes with the screenshots included, longest pause 285 ms, no missing shader, 5,090 of 5,091 pipeline parts prepared by setup. | Passed |
 | 2026-12-30 | Clean setup and first Play from packaged 1.0.7-preview.33 (RTX 4060 Ti, background) | Empty folder, nothing reused: the compiler download and the code build took 17 minutes, then the first Play opened the game in 481 s and drew the opening. The next Play opened in 1.1 s. Vulkan's files take 2.8 GB on disk in 69,000 files, mostly the translator's kept results, plus 0.55 GB in the graphics driver's own cache. Without .NET on the PATH the first try stopped with an unclear message (bug 80). | Passed; message fixed |
@@ -2492,6 +2507,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M24 | Vulkan fullscreen and movie sound | On Vulkan, press F11 to enter and leave fullscreen, try 21:9 there, and watch the opening movie. Does the picture fill the screen as it should, and does the sound match the movie? | pending |
 | M25 | Two Joy-Con modes | In Paratroopa Flight School, are flapping (ZL + ZR), diving, climbing and turning comfortable? In Toad's Item Factory, can you move, spin and shake what you mean to? A controller is easier than the keyboard. | pending |
 | M26 | Raceway booth windows (bug 78) | On the console, play Roll 'em Raceway and look at the windows of the orange booth beside the start line. Are they grey glass you can partly see through (Vulkan) or plain black (OpenGL)? | pending |
+| M27 | F1 menu and FPS limit on Vulkan | On Vulkan, press F1 in a window and in fullscreen. Is the menu sharp, and do the mouse and the controller work in it? Turn on the FPS counter and try 30, 60, 120 and unlimited. Does the game keep its speed without tearing? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
@@ -2506,7 +2522,10 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - OpenGL: one 40-minute party dropped to about 35 FPS at minute 14, with a pause of about 170 ms three times a second and low
   processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
 - Joy-Con pair motion (bug 72): use a real controller's motion sensor when it has one. Koopa Paratroopa Taxi, Free Flight and factory area 10 were not tried.
-- Vulkan does not have F6 recording, F8 fast-forward or the FPS limit yet. The keys say so in the title bar.
+- Vulkan does not have F6 recording, F8 fast-forward, resolution scale, dynamic resolution, texture filtering or the shadow option yet. The keys
+  say so in the title bar, and F1 and the start screen mark the settings.
+- Vulkan's 30 FPS limit shows every other image but still draws them all. If the Legion Go needs the lighter load, leave draws out safely (bug 81).
+- The opening board tour averaged 54 to 58 FPS on Vulkan and 59.8 on OpenGL, on the previous build too. Find its uneven frames (95th percentile 21 to 25 ms).
 - Vulkan memory is 0.25 to 0.4 GB above OpenGL (bug 79). Measure it again on a PC with 16 GB or less, where Windows sets the limits.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and

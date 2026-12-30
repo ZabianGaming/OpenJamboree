@@ -633,8 +633,8 @@ public sealed class LauncherForm : Form
         if (!File.Exists(Paths.Ini)) Ui.Text_(g, "Settings are saved once the game is set up or a value is changed.", Ui.F(13.5f), Ui.Text3, x + 214, H - 72);
     }
 
-    /// <summary>The renderer switch leaves the rest of the Graphics tab to OpenGL: runtime/nvn reads none of those settings.</summary>
-    static bool GlOnly(Opt o) => !o.Switch && Tabs[1].Contains(o) && Paths.UsesVulkan(Array.Empty<string>());
+    /// <summary>Graphics settings only OpenGL has: runtime/nvn reads the FPS limit and the FPS counter, none of the others yet.</summary>
+    static bool GlOnly(Opt o) => !o.Switch && o.Key is not ("fps_limit" or "show_fps") && Tabs[1].Contains(o) && Paths.UsesVulkan(Array.Empty<string>());
 
     /// <summary>Two values as a switch, each named on its own side.</summary>
     static void Switch(Graphics g, Opt o, int idx, RectangleF vr)

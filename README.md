@@ -127,7 +127,7 @@ the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap 
 | Key | Action |
 | --- | --- |
 | F3 | screenshot |
-| F4 | FPS limit on / off (60 or unlimited, OpenGL) |
+| F4 | FPS limit on / off (60 or unlimited) |
 | F5 | diagnostic trace (to `captures/`, for bug reports) |
 | F6 | record an `.mp4` video (Windows, OpenGL) |
 | F7 | full-resolution PNG, including experimental Vulkan on Windows |
@@ -194,8 +194,8 @@ The preview uses Vulkan. The switch under **Settings > Graphics > Renderer** on 
 OpenGL for the next start. If the PC has no Vulkan driver, a new install picks OpenGL. With Vulkan, **Set up** builds the game and
 then prepares its graphics from your own files, in one go: about 23 minutes on the test desktop, 7 of them and 2.8 GB for Vulkan. It
 can take longer on smaller PCs. If you cancel during the Vulkan part, **Play** or **Set up** continues it. Changing to Vulkan later prepares it at
-the next Play. After a graphics driver update, the next Play repeats the last step. Resolution scale, dynamic resolution, texture filtering, shadows, the FPS limit,
-the FPS counter, video recording and fast-forward only work with OpenGL so far. The switch turns them off while Vulkan is selected.
+the next Play. After a graphics driver update, the next Play repeats the last step. Resolution scale, dynamic resolution, texture filtering, shadows,
+video recording and fast-forward only work with OpenGL so far. The switch turns them off while Vulkan is selected.
 See the [experimental Vulkan setup instructions](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development).
 
 **From source.**

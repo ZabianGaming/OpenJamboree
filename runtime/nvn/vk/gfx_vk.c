@@ -103,7 +103,7 @@ static BOOL CALLBACK start(PINIT_ONCE o, PVOID p, PVOID *c) {
     if ((e = getenv("NXRT_VK_VALIDATION"))) validation = atoi(e) != 0;
     g_frame_timing = (e = getenv("SWR_LOAD_TIMING")) && atoi(e);
     int headless = (e = getenv("NXRT_VK_HEADLESS")) && atoi(e);
-    int mode = VKP_FIFO;
+    int mode = VKP_AUTO;   // by the FPS limit
     if ((e = getenv("NXRT_VK_PRESENT"))) mode = !strcmp(e, "mailbox") ? VKP_MAILBOX : !strcmp(e, "immediate") ? VKP_IMMEDIATE : VKP_FIFO;
     int w = 1280, h = 720;
     if ((e = getenv("NXRT_VK_WINDOW"))) sscanf(e, "%dx%d", &w, &h);
@@ -244,6 +244,10 @@ uint64_t gfx_present(const tex_t *t, double period_s, const int crop[4]) {
     up(); frame_tick();
     uint64_t start = frame_phase_begin();
     if (t && t->serial) vkt_resolve(t);   // a texture presented without being drawn into this run still has an image to show
+    // fps_limit=30: every other picture stays off the screen and the game keeps its 60 steps a second. All of its work still runs: leaving draws out as
+    // OpenGL does would lose what the game draws only once
+    static int hidden; { extern int g_opt_fps; hidden = g_opt_fps == 30 && !hidden; if (g_opt_fps == 30) period_s *= 2; }
+    if (hidden) { vks_flush(); vkc_start(); vkc_gate(g_frame); frame_phase_end(FT_PRESENT, start); return 0; }
     char window_shot[1200];
     vks_shot_present(t, g_frame, crop, window_shot, sizeof window_shot);
     vkc_start();

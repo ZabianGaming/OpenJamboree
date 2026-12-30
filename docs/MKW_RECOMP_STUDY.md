@@ -367,6 +367,8 @@ Two complete 10-turn Raceway parties played themselves in the background, from t
    recording problem comes from much larger frames. Measure the Legion Go first.
 4. **Skip carefully.** Jamboree draws many menus and one-time targets. Port all three answers from section 2.5 together. The
    skip alone would trade a pause for missing pictures.
+5. **An FPS limit.** His game's own frame interval sets the pace, and players choose vsync, mailbox or immediate. Ours keeps the limit OpenGL
+   already has and picks vsync up to 60 and mailbox above. As in his port, the menu is drawn in the window's own pass, not into the game's picture.
 
 ## 6. Plan
 

@@ -2,7 +2,7 @@
 
 Branch `feat/vulkan-nvn`, draft PR #52. Port notes: bug 36 in `docs/JAMBOREE_PORT.md`. The code comments in
 `runtime/nvn_hook.c`, `runtime/nvn/` and `tools/build_nvn.py` refer to this file (upstream's version of it didn't
-ship; this one replaces it). Last updated 2026-12-27.
+ship; this one replaces it). Last updated 2026-12-30.
 
 ## 1. Goal
 
@@ -272,8 +272,8 @@ Do not add more route profiles or per-board fixes for these bugs. The design rul
    remaining non-blocking Raceway waits and other narrow optimization trials after ordinary
    gameplay and visual coverage are in place. Verify the release candidate and get owner sign-off
    before changing the default renderer. (Owner decision, 2026-12-27: the preview package already starts with Vulkan. The standard
-   package has no Vulkan and keeps OpenGL.) Resolution scale, dynamic resolution, texture filtering, the shadow option, the FPS limit
-   and the FPS counter do nothing on Vulkan yet. Decide which of them a release needs.
+   package has no Vulkan and keeps OpenGL.) Resolution scale, dynamic resolution, texture filtering and the shadow option
+   do nothing on Vulkan yet. The FPS limit and the FPS counter work since 2026-12-30. Decide which of them a release needs.
 
 #### Milestone batches
 
@@ -361,6 +361,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-30 | ~85% (84/100) | Brought Vulkan's extra memory down from 1.6 GB to 0.25 to 0.4 GB on Western Land: a debugging recorder is off by default, the prepared pipeline parts load in small groups, and two transfer rings are smaller. No points change, since the comparison was already counted. | Owner check of fullscreen and movie sound (M24), a first Play from the new preview, then AMD, Intel and a PC with 16 GB or less. |
 | 2026-12-30 | ~85% (84/100) | Ran a clean setup and first Play from the preview.33 package and played Boss Rush in it to its end. Setup now names a missing .NET or Visual C++ runtime. No points change: the clean install and the offline modes were already counted. | Owner check of fullscreen and movie sound (M24), then AMD, Intel and a PC with 16 GB or less. |
 | 2026-12-30 | ~85% (84/100) | Joined the Vulkan preparation to the setup step, so a new player waits once and the first Play opens at once. Cancelling, continuing, an update and OpenGL were checked with the package. No points change: the clean install was already counted. | Owner check of fullscreen and movie sound (M24), then AMD, Intel and a PC with 16 GB or less. |
+| 2026-12-30 | ~85% (84/100) | Drew the F1 menu, which had been invisible on Vulkan, and added the FPS limit and FPS counter. The game keeps its speed at 30, 60, 120 and unlimited. No points change: the scorecard has no item for these settings. | Owner check of fullscreen and movie sound (M24) and of the menu (M27), then AMD, Intel and a PC with 16 GB or less. |
 
 ## 7. Setting up (Windows)
 

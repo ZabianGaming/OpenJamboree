@@ -1,4 +1,4 @@
-// Presentation: a swapchain on the SDL3 window (FIFO by default, mailbox or immediate on request) and a present thread that shows each game
+// Presentation: a swapchain on the SDL3 window (FIFO, mailbox when the FPS limit is above 60, or what NXRT_VK_PRESENT names) and a present thread that shows each game
 // present at the game's pace, scaled to the window with the aspect kept (resolution independent). gfx_present / gfx_present_ext end here.
 #pragma once
 #include "vk_internal.h"
@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-enum { VKP_FIFO = 0, VKP_MAILBOX = 1, VKP_IMMEDIATE = 2 };
+enum { VKP_AUTO = -1, VKP_FIFO = 0, VKP_MAILBOX = 1, VKP_IMMEDIATE = 2 };
 // What a present shows: the image's view in the layout it rests in between submissions, its size, whether its content is sRGB-encoded in a UNORM view
 typedef struct { VkImageView view; VkImageLayout layout; uint32_t w, h; } vkp_source;
 typedef int (*vkp_resolve_fn)(uint64_t serial, vkp_source *out);   // 1 = the serial has a host image with content (vk_tex.c)

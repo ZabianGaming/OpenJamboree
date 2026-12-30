@@ -1,5 +1,8 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
+- The F1 settings menu now shows on Vulkan. It opened and took the keys, but nothing was drawn.
+- The FPS limit (F1, F4) and the FPS counter now work on Vulkan: 30, 60, 90, 120 or unlimited.
+- The F1 menu marks the graphics settings that only work with OpenGL while Vulkan is running.
 - Vulkan preview: Set up now builds the game and prepares Vulkan in one go, so the first Play opens at once. There used to be a second wait of about 8 minutes at the first Play. Updates do the same in their setup step.
 - Vulkan setup now says when the .NET 10 Runtime or the Visual C++ Redistributable is missing and where to get it, before the long build starts. It used to stop with "cannot find the file specified".
 - Played Boss Rush to its end on Vulkan, and checked a clean setup and first Play from the preview package.

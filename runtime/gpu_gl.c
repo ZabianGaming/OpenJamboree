@@ -3763,38 +3763,23 @@ static void screen_quad(GLuint tex, const float* xf, int tw, int th){
   glTexParameteri(GL_TEXTURE_2D,0x8A48,0x8A49); }   /* restore DECODE for when the game samples it */
 
 static u64 g_window_swaps;
-/* FPS counter (F1 settings panel, show_fps= in the ini): game frames per second and the average frame time, drawn in the
-   window's top-left corner after the game image. it isn't in F3/F7 captures or F6 recordings, which read the game
-   image. a 5x7 pixel font in a small texture, blitted with integer scaling */
-static const char g_fps_chars[]="0123456789.FPSms -";
-static const u8 g_fps_font[][7]={
-  {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},
-  {31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},
-  {0,0,0,0,0,12,12},{31,16,16,30,16,16,16},{30,17,17,30,16,16,16},{15,16,16,14,1,1,30},{0,0,26,21,21,17,17},
-  {0,0,14,16,14,1,30},{0,0,0,0,0,0,0},{0,0,0,31,0,0,0}};
-static GLuint g_fps_tex, g_fps_fbo; static int g_fps_w, g_fps_h, g_fps_n, g_fps_ok; static u64 g_fps_t, g_fps_f;
+/* FPS counter (F1 settings panel, show_fps= in the ini), drawn in the window's top-left corner after the game image. it isn't
+   in F3/F7 captures or F6 recordings, which read the game image. settings_ui.c makes the picture for both renderers */
+extern int ui_fps_frame(unsigned long long shown, int wh, const u8** px, int* w, int* h, int* scale, int* changed);
+static GLuint g_fps_tex, g_fps_fbo; static int g_fps_w, g_fps_h, g_fps_n, g_fps_ok;
 static void fps_draw(void){
-  u64 now=plat_ns();
-  if(!g_fps_tex || now-g_fps_t>=500000000ull){
-    /* counts images put on screen, not game frames: fps_limit=30 skips every other one, frame generation adds some */
-    double fps= g_fps_t && now>g_fps_t? (double)(g_window_swaps-g_fps_f)*1e9/(double)(now-g_fps_t) : 0;
-    g_fps_t=now; g_fps_f=g_window_swaps; g_fps_ok= fps>0;
-    char txt[32]; if(fps>0) snprintf(txt,sizeof txt,"%d FPS  %.1f ms",(int)(fps+0.5),1000.0/fps); else snprintf(txt,sizeof txt,"-- FPS");
-    int n=(int)strlen(txt), W=n*6+5, H=13;
-    u32* img=calloc((size_t)W*H,4); if(!img) return;
-    u32 col= fps>=55 || fps==0? 0xFF60FF60u : fps>=28? 0xFF40E0FFu : 0xFF5050FFu;   /* ABGR: green, yellow, red */
-    for(int i=0;i<W*H;i++) img[i]=0xFF101010u;
-    for(int c=0;c<n;c++){ const char* p=strchr(g_fps_chars,txt[c]); if(!p || !*p) continue; const u8* g=g_fps_font[p-g_fps_chars];
-      for(int y=0;y<7;y++) for(int x=0;x<5;x++) if(g[y]>>(4-x)&1) img[(H-1-(3+y))*W+3+c*6+x]=col; }   /* rows bottom up */
+  int ww,wh; backend_window_size(&ww,&wh); const u8* px; int k,ch; g_fps_ok=ui_fps_frame(g_window_swaps,wh,&px,&g_fps_w,&g_fps_h,&k,&ch)==2;
+  if(ch || !g_fps_tex){
     if(!g_fps_tex){ glGenTextures(1,&g_fps_tex); glGenFramebuffers(1,&g_fps_fbo); }
-    glBindTexture(GL_TEXTURE_2D,g_fps_tex); glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,W,H,0,GL_RGBA,GL_UNSIGNED_BYTE,img);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1); glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+    glBindTexture(GL_TEXTURE_2D,g_fps_tex); glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,g_fps_w,g_fps_h,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,g_fps_fbo); glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,g_fps_tex,0);
-    free(img); g_fps_w=W; g_fps_h=H; g_fps_n++; }
-  int ww,wh; backend_window_size(&ww,&wh); int k=wh/270; if(k<2) k=2; if(k>6) k=6; int m=k*3;
+    g_fps_n++; }
+  int m=k*3;
   glDisable(GL_SCISSOR_TEST); glDisable(GL_FRAMEBUFFER_SRGB); glColorMaski(0,1,1,1,1);
   glBindFramebuffer(GL_READ_FRAMEBUFFER,g_fps_fbo); glReadBuffer(GL_COLOR_ATTACHMENT0); glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
-  glBlitFramebuffer(0,0,g_fps_w,g_fps_h,m,wh-m-g_fps_h*k,m+g_fps_w*k,wh-m,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+  glBlitFramebuffer(0,0,g_fps_w,g_fps_h,m,wh-m,m+g_fps_w*k,wh-m-g_fps_h*k,GL_COLOR_BUFFER_BIT,GL_NEAREST);   /* rows are top down */
   { /* SWR_TEST_FPS_DUMP=1 (tests): the window's top-left corner as drawn, to captures/fps_overlay.ppm (a desktop capture
        of the GL window comes out black) */
     static int dump=-1, last_n; if(dump<0) dump=getenv("SWR_TEST_FPS_DUMP")!=NULL;

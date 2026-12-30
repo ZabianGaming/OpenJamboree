@@ -4,6 +4,7 @@
 // are blended bilinearly; our own, after the idea of contrast-adaptive sharpening. Used only when the window is larger than the picture.
 // Mode 1: the test pattern shown until the replay draws frames: colour bars, a 16:9 grid that shows the letterboxing, and a bar that moves one step per
 // game present (so the window visibly runs at the game's pace)
+// Modes 3 and 4: the runtime's own pictures over the game's (vk_present.c overlay_quad), premultiplied: a texture pixel for pixel, or an even dim (misc.y)
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 o;
 layout(set = 0, binding = 0) uniform sampler2D src;
@@ -21,6 +22,8 @@ vec3 sharpened(ivec2 q, ivec2 lo, ivec2 hi, float peak) {
 
 void main() {
     if (pc.misc.x < 0.5) { o = vec4(texture(src, uv).rgb, 1.0); return; }
+    if (pc.misc.x > 3.5) { o = vec4(0.0, 0.0, 0.0, pc.misc.y); return; }
+    if (pc.misc.x > 2.5) { o = texelFetch(src, ivec2(uv * vec2(textureSize(src, 0))), 0); return; }
     if (pc.misc.x > 1.5) {
         vec2 ts = vec2(textureSize(src, 0));
         ivec2 lo = ivec2(floor(min(pc.rect.xy, pc.rect.zw) * ts)), hi = ivec2(ceil(max(pc.rect.xy, pc.rect.zw) * ts)) - 1;   // the crop, either way up

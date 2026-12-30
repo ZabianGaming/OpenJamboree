@@ -1461,15 +1461,26 @@ static void frame_request(const char *what, int idx) {
 // on its own timer) is never blocked. The grid does not drift. A backend with a display of its own (gfx_link_active) paces the acquires instead
 static SRWLOCK g_disp_lk = SRWLOCK_INIT;
 static uint64_t g_vs_t0, g_vs_k, g_free_at[4], g_vs_skipped; static _Atomic uint64_t g_acq_wait_ns; static int g_shown = -1;
-static uint64_t vsync_at(uint64_t k) { return g_vs_t0 + k * 1000000000ull / 60; }
+unsigned swr_frame_hz(void);   // runtime/nvn_glue.c: 60, or the FPS limit when it is higher, or 0 for none
+static unsigned g_vs_hz = 60;
+static uint64_t vsync_at(uint64_t k) { return g_vs_t0 + k * 1000000000ull / g_vs_hz; }
 // Schedules the present of texture idx made at `now`: returns the time it is shown; *skipped = vsyncs before it that showed nothing new (tests drive it with their own clock)
 uint64_t nxrt_nvn_display(uint64_t now, int interval, int idx, unsigned *skipped) {
     AcquireSRWLockExclusive(&g_disp_lk);
     uint64_t k = 0; *skipped = 0;
+    unsigned hz = swr_frame_hz();
+    if (!hz) {   // no limit: shown at once
+        if (g_shown >= 0 && g_shown != idx && g_shown < 4) g_free_at[g_shown] = now;
+        if (idx >= 0 && idx < 4) g_free_at[idx] = UINT64_MAX;
+        g_shown = idx; g_vs_t0 = 0;
+        ReleaseSRWLockExclusive(&g_disp_lk);
+        return now;
+    }
+    if (hz != g_vs_hz) { g_vs_hz = hz; g_vs_t0 = 0; }   // another limit: a new grid from here
     if (!g_vs_t0) g_vs_t0 = now;
     else {
         uint64_t earliest = g_vs_k + (uint64_t)(interval > 0 ? interval : 1);
-        k = (now - g_vs_t0) * 60 / 1000000000ull;
+        k = (now - g_vs_t0) * g_vs_hz / 1000000000ull;
         if (vsync_at(k) < now) k++;
         if (k > earliest) *skipped = (unsigned)(k - earliest);
         else k = earliest;
@@ -1488,7 +1499,7 @@ uint64_t nxrt_nvn_texture_busy_until(int idx) {
 }
 extern int vdec_playing(void);
 static int present_itv(const win_t *o) { return o->interval > 0 && !vdec_playing() ? o->interval : 1; }   // vsyncs per frame (the game's present interval)
-static uint64_t present_period(const win_t *o) { return (uint64_t)present_itv(o) * 1000000000ull / 60; }
+static uint64_t present_period(const win_t *o) { return swr_frame_hz() ? (uint64_t)present_itv(o) * 1000000000ull / swr_frame_hz() : 0; }
 NVN(nvnWindowAcquireTexture, NVNwindowAcquireTextureResult, NVNwindow *w, NVNsync *s, int *idx) {
     win_t *o = (win_t *)w; TRS0();
     *idx = o->ntex ? o->next++ % o->ntex : 0;

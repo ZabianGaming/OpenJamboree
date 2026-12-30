@@ -239,8 +239,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l){
     int act=hk_action(hk);   /* F keys and the others, as set on the Hotkeys tab */
     if(act==ACT_FULLSCREEN){ set_fullscreen(!g_fullscreen); return 0; }
     extern int g_gpu_nvn;
-    if(g_gpu_nvn && (act==ACT_RECORD || act==ACT_FASTFWD || act==ACT_FPS)){   /* not in the Vulkan renderer yet: say so instead of doing nothing */
-      char t[80]; snprintf(t,sizeof t,"%s needs the OpenGL renderer",act==ACT_RECORD? "Video recording" : act==ACT_FASTFWD? "Fast-forward" : "The FPS limit");
+    if(g_gpu_nvn && (act==ACT_RECORD || act==ACT_FASTFWD)){   /* not in the Vulkan renderer yet: say so instead of doing nothing */
+      char t[80]; snprintf(t,sizeof t,"%s needs the OpenGL renderer",act==ACT_RECORD? "Video recording" : "Fast-forward");
       set_game_title(h,t); LOG("hotkey: %s\n",t); return 0; }
     if(g_gpu_nvn && act==ACT_SHOT) act=ACT_CAPTURE;   /* one kind of screenshot there */
     if(act==ACT_SHOT){ g_shot_req=1; return 0; }
