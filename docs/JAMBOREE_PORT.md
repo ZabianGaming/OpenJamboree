@@ -1964,6 +1964,22 @@ not on the PATH is found and used, which covers installing it while the start sc
   mode and the window size changed. The opening tour was at the same place 28 and 45 s after its music started at 30, 60, 120 and unlimited, so the game
   keeps its speed. The counter read 28, 57, 89 and 95 FPS there. The previous build ran the same scene at the same rate at 60.
 
+### Bug 82: movies hitched once a second and showed the wrong pictures (fixed, both renderers)
+
+- The opening tour is a 1920x1080, 60 FPS movie with a key frame every 60 pictures. Long frames of 28 to 58 ms came once a second on Vulkan and OpenGL.
+- Cause: `host1x.c` decoded each picture inside the game's submit call. A key frame took 25 to 40 ms, longer than a 16.7 ms frame, and the step that
+  converts pictures for the game (VIC) waited for the same lock.
+- A second fault: VIC converted the picture decoded last, not the one the game named. In a trace some pictures were shown two or three times, others never,
+  and they came about three pictures (50 ms) early against the sound.
+- Fix: H.264 decodes on a thread of its own, as the console's decoder works beside the game. The player already works a few pictures ahead, which covers
+  key frames. Each picture belongs to the surface its job named (the job number travels through the decoder as the timestamp), and VIC waits only for that
+  picture. At the end of a movie the last pictures are flushed out of the decoder.
+- Check (RTX 4060 Ti, background, 50 s of the tour): Vulkan went from 57.5 to 58.1 FPS with 82 to 111 frames over 25 ms to 60.0 FPS with none (longest 19 ms).
+  OpenGL went from 59.8 FPS with 66 to 60.0 with none (longest 25 ms). Without an FPS limit Vulkan went from 95 to 194 FPS.
+  Every picture VIC converted was the one asked for: a whole opening movie to its last picture with no validation error, a skipped one, and the three Flight School previews.
+- The once-a-second pauses noted on 2026-12-28 (up to 0.9 s) may have had the same cause. That was not shown.
+- VP9 movies, which Jamboree does not have, still decode inside the submit.
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
@@ -2313,6 +2329,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-30 | Opening movie and Flight School previews (RTX 4060 Ti, background, both renderers) | The hitch once a second is gone: 60.0 FPS over 50 s in two runs on each renderer, longest frame 19 ms on Vulkan and 25 ms on OpenGL. The movie ended on its last picture, a skip worked, and all three previews played. Sound against picture not checked by ear. | Fixed (bug 82), owner check M24 |
 | 2026-12-30 | F1 menu, FPS limit and counter on Vulkan (RTX 4060 Ti, background) | The menu had never been drawn on Vulkan. It now shows, also while the window is resized, and marks the OpenGL only settings. The opening tour ran at the same game speed at 30, 60, 120 and unlimited, with 28, 57, 89 and 95 FPS on the counter. No validation errors. OpenGL still reads 60 and 30 with the shared counter. 120 is not reached in that scene. | Fixed (bug 81), owner check M27 |
 | 2026-12-30 | One-step setup, packaged 1.0.7-preview.35 (RTX 4060 Ti, background) | Empty folder and empty driver cache: the game was built after 938 s and everything was done after 1,353 s, with one progress bar that never went back. Play then opened in 1.5 s with all 2,182 parts from setup. The Vulkan part was stopped after 2 minutes: the game was kept, setup continued in 229 s and Play opened in 0.9 s. A change of release took one step of 23 s before Play. With OpenGL chosen, setup skipped Vulkan. Run through the command line; the start screen's own messages were compiled and its pages drawn, but not clicked through. | Passed |
 | 2026-12-30 | Boss Rush (Vulkan, packaged preview.33, RTX 4060 Ti, background) | Played from a copy of the owner's console save. The first try lost to Boss Sumo Bro on time and returned to the beach. The second beat all five bosses and showed the MVP, the results table and the achievement. 59.6 FPS over 37 minutes with the screenshots included, longest pause 285 ms, no missing shader, 5,090 of 5,091 pipeline parts prepared by setup. | Passed |
@@ -2504,7 +2521,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M21 | Widescreen (F1, Graphics) | Set Aspect ratio to 21:9 with a 21:9 window or fullscreen on an ultrawide screen (or 32:9). Do the board, characters and HUD look right, and does switching back to 16:9 (console) look normal straight away? Play a minigame or two at the wide shape: anything cut off, stretched or empty at the sides? | confirmed 2026-12-07: the owner played the widescreen branch build (with 1.0.6 local multiplayer merged in) and everything worked |
 | M22 | Minigame button icons with an Xbox pad (bug 42, issue #63) | With `pad_buttons=0` and an Xbox controller, play Thwomp the Difference, Hot Cross Blocks, Peach's Day Off and Wario's Buzzer Beater (Minigame Bay, Free Play). Does each lit dot sit on the Xbox button that picks that answer? In Lost and Pound, does the top button pick the top pad? In Two-Axis Taxi, do you steer in the direction of the button, as the controls list shows? Then press something on a Switch Pro Controller: do the dots move to the Switch positions? | pending (both layouts passed in background replays 2026-12-24) |
 | M23 | Renderer switch (Vulkan preview) | On the start screen open Settings > Graphics. Is the switch easy to read? Change it to OpenGL, press Play, then change it back. Does the game use the right renderer each time? | pending |
-| M24 | Vulkan fullscreen and movie sound | On Vulkan, press F11 to enter and leave fullscreen, try 21:9 there, and watch the opening movie. Does the picture fill the screen as it should, and does the sound match the movie? | pending |
+| M24 | Vulkan fullscreen and movie sound | On Vulkan, press F11 to enter and leave fullscreen, try 21:9 there, and watch the opening movie. Does the picture fill the screen as it should, and does the sound match the movie? Pictures now come about 50 ms later than before, in step with what the game asks for (bug 82). | pending |
 | M25 | Two Joy-Con modes | In Paratroopa Flight School, are flapping (ZL + ZR), diving, climbing and turning comfortable? In Toad's Item Factory, can you move, spin and shake what you mean to? A controller is easier than the keyboard. | pending |
 | M26 | Raceway booth windows (bug 78) | On the console, play Roll 'em Raceway and look at the windows of the orange booth beside the start line. Are they grey glass you can partly see through (Vulkan) or plain black (OpenGL)? | pending |
 | M27 | F1 menu and FPS limit on Vulkan | On Vulkan, press F1 in a window and in fullscreen. Is the menu sharp, and do the mouse and the controller work in it? Turn on the FPS counter and try 30, 60, 120 and unlimited. Does the game keep its speed without tearing? | pending |
@@ -2525,7 +2542,6 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - Vulkan does not have F6 recording, F8 fast-forward, resolution scale, dynamic resolution, texture filtering or the shadow option yet. The keys
   say so in the title bar, and F1 and the start screen mark the settings.
 - Vulkan's 30 FPS limit shows every other image but still draws them all. If the Legion Go needs the lighter load, leave draws out safely (bug 81).
-- The opening board tour averaged 54 to 58 FPS on Vulkan and 59.8 on OpenGL, on the previous build too. Find its uneven frames (95th percentile 21 to 25 ms).
 - Vulkan memory is 0.25 to 0.4 GB above OpenGL (bug 79). Measure it again on a PC with 16 GB or less, where Windows sets the limits.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and

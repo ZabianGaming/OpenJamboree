@@ -496,7 +496,9 @@ A to bring up the dice. A should also confirm Items when that row is selected. I
 X/Space, C, V, and Z for the guest A, X, Y, and B inputs.
 
 For the opening movie, leave it playing past the first forest flyover. Compare warm-cache present
-rates over the same movie interval with `SWR_SLOW_FRAME_MS=50`. In a board replay, enter and exit
+rates over the same movie interval with `SWR_SLOW_FRAME_MS=50`. With `SWR_TRACE_PRESENTS=1`, no present in `host-presents.csv` should
+come more than 25 ms after the one before once the movie runs; one a second means key frames hold the game up again (bug 82).
+After a change to `host1x.c`, also let the movie end, skip it once, and switch between the three previews in Flight School's mode list. In a board replay, enter and exit
 Look Around repeatedly, move the camera across multiple spaces, and check for a freeze or abnormal exit.
 
 ## Cold board-entry timing

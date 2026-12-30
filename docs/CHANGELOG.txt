@@ -1,5 +1,6 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
+- Movies play smoothly on both renderers. The opening movie hitched once a second, and some of its pictures were repeated or skipped.
 - The F1 settings menu now shows on Vulkan. It opened and took the keys, but nothing was drawn.
 - The FPS limit (F1, F4) and the FPS counter now work on Vulkan: 30, 60, 90, 120 or unlimited.
 - The F1 menu marks the graphics settings that only work with OpenGL while Vulkan is running.
