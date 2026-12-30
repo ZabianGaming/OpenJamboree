@@ -98,7 +98,12 @@ returned folder to `run.ps1 -GameDir` and `finish-replay.ps1 -GameDir`.
 Vulkan setup uses bundled Python 3.14, the shader translator, .NET 10 and SPIRV-Tools. Run it while the game is closed. The
 Windows Vulkan preview carries the same helpers under `deps/vulkan`.
 
-Preview first Play prepares the whole game with `launcher/prepare.py --data <install> --prepare-vulkan-preview`. Each step is
+The normal setup step of a preview goes on to this by itself once the game is built (`add_vulkan` in `launcher/prepare.py`), also when only the
+runtime or the release changed. It does so when the `.ini` says Vulkan, or names no renderer and the PC has a usable card (`wants_vulkan`, which
+asks a copy of the release's runtime so that it works before the build). The build marker is written first, so cancelling or a failure there keeps
+the game, and the setup still ends with 0. Play checks what is missing and runs only this part, with
+`launcher/prepare.py --data <install> --prepare-vulkan-preview`: after a cancel, a change to Vulkan, or a new card or driver. A
+RecompLauncher with the 5-minute limit always leaves it to Play. Each step is
 skipped when it is current, so a cancelled run continues. Before translating it checks that .NET 10 and `spirv-opt` run
 (`missing_vulkan_need`, bug 80):
 
@@ -171,7 +176,7 @@ before preparing its pack. A second setup reuses existing levels. The current to
 small mip levels, including ones that may never use the runtime's disk pack. A texture it cannot read is
 skipped and counted in that archive's line.
 
-The Windows Vulkan preview's first Play prepares the same pack for every character, board and minigame
+The Windows Vulkan preview's setup prepares the same pack for every character, board and minigame
 archive beside the shader batches and records `astc_cache/setup.txt`. Delete that receipt to prepare the pack again.
 
 To investigate missing objects, set `NXRT_VK_PASSDUMP` to the present immediately before the
