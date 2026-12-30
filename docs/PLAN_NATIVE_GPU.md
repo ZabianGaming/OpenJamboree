@@ -121,7 +121,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 | Open milestone | Verified so far | Still required |
 | --- | --- | --- |
 | Seven-board visual sweep | Milestone verified on RTX 4060 Ti: a played round and the main events on every board, with OpenGL resumes from the same saves | Repeat on the release hardware. Raceway's booth windows differ between the renderers (port notes bug 78) |
-| First-run setup | First Play prepares every shader of the game, the textures and the graphics driver's pipelines before the game opens, in about 8 minutes and 3.3 GB of disk on the RTX 4060 Ti desktop. A clean install from the preview.33 package passed. Nothing is left for the background. Cancelling, a driver crash, a hang and low memory were tested | Repeat on the release hardware. Time a slower PC |
+| First-run setup | First Play prepares every shader of the game, the textures and the graphics driver's pipelines before the game opens, in about 8 minutes and 2.8 GB on the RTX 4060 Ti desktop. A clean install from the preview.33 package passed. Nothing is left for the background. Cancelling, a driver crash, a hang and low memory were tested | Repeat on the release hardware. Time a slower PC |
 | First-visit pipeline preparation | Setup has the driver compile the shader parts of all 20,438 programs, and the game loads a place's parts as its archive opens. Without any history, the longest first-visit pause is 0.17 to 0.28 s at Raceway, Minigame Bay and Galleria, from 3.0 to 5.3 s | Verify on other GPUs, slower PCs and more minigames |
 | NVIDIA validation | Milestone verified. Six representative routes logged zero errors on the current build | Rerun the suite after renderer changes and on other vendors |
 

@@ -3,7 +3,7 @@ OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4
 - Vulkan setup now says when the .NET 10 Runtime or the Visual C++ Redistributable is missing and where to get it. It used to stop with "cannot find the file specified".
 - Played Boss Rush to its end on Vulkan, and checked a clean setup and first Play from the preview package.
 - Vulkan uses about 1.2 GB less memory on boards. It now needs 0.25 to 0.4 GB more than OpenGL, down from 1.6 GB on the same route.
-- Vulkan setup takes about 0.5 GB more disk space, about 3.3 GB in all. The first Play after this update prepares the graphics driver's pipelines again (about two minutes).
+- Vulkan setup takes about 0.5 GB more disk space, 2.8 GB in all. The first Play after this update prepares the graphics driver's pipelines again (about two minutes).
 - OpenGL: the clouds on the island map and other effects that read a copy of the scene's depth now show. The copy failed on every frame.
 - OpenGL: rocks and ground on the island map no longer turn plain green on NVIDIA cards. The affected shaders compile once more after the update.
 - Checked all seven boards on Vulkan, including Western Land, Mario's Rainbow Castle and King Bowser's Keep, and matched them with OpenGL.
