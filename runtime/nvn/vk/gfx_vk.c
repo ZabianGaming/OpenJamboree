@@ -29,6 +29,7 @@ int vkpc_init(void); void vkpc_shutdown(void); void vkpc_stats(uint64_t *created
 int vkpc_save_now(void);
 
 int vkpc_open(int parts);
+int vkparts_flush(int all);
 void vk_device_key(char out[96]);
 // Setup's warm step: every program's shader parts, for this device and driver. The exit code is vkpairs_prepare's
 int vk_prepare_parts(void) {
@@ -40,7 +41,7 @@ int vk_prepare_parts(void) {
         if (!vksh_init()) {
             if (!vkpl_init()) {
                 result = vkpairs_prepare();
-                if (vkpc_save_now()) { VKRED("pipeline parts: could not save the prepared parts"); result = 1; }
+                if (vkparts_flush(1)) { VKRED("pipeline parts: could not save the prepared parts"); result = 1; }
             }
             vkpl_shutdown();
             vksh_shutdown();

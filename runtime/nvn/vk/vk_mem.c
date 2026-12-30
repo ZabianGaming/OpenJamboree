@@ -44,7 +44,7 @@ static VkDeviceSize g_gran = GRAN, g_max_buffer;
 static int g_alias;   // overlapping windows: sparse binding with aliasing (NXRT_VK_NO_ALIAS=1 turns them off, for tests)
 
 static struct {
-    VkBuffer buf; vk_alloc mem; uint8_t *map; VkDeviceSize size, head, tail; int wrapped;
+    VkBuffer buf; vk_alloc mem; uint8_t *map; VkDeviceSize size, head, tail, peak; int wrapped;
     struct { uint64_t value; int owner; VkDeviceSize begin, end; VkBuffer ovf; vk_alloc ovf_mem; } q[4096]; unsigned qh, qt;   // allocations in order; value 0 until owner commits
     SRWLOCK lk;
 } g_st;
@@ -95,6 +95,7 @@ void *vkm_staging(VkDeviceSize n, VkDeviceSize align, VkBuffer *buf, VkDeviceSiz
             unsigned i = g_st.qh++ % 4096;
             g_st.q[i].value = 0; g_st.q[i].owner = owner; g_st.q[i].begin = a; g_st.q[i].end = a + n; g_st.q[i].ovf = VK_NULL_HANDLE;
             g_st.head = a + n;
+            { VkDeviceSize in_use = g_st.wrapped ? g_st.size - g_st.tail + g_st.head : g_st.head - g_st.tail; if (in_use > g_st.peak) g_st.peak = in_use; }
             ReleaseSRWLockExclusive(&g_st.lk);
             atomic_fetch_add(&s_st_bytes, n);
             *buf = g_st.buf; *off = a; return g_st.map + a;
@@ -547,12 +548,13 @@ static void gpu_pending(uint64_t a, uint64_t len, int d) {
 typedef struct { uint64_t addr, len; VkBuffer buf; vk_alloc mem; const uint8_t *cpu; uint32_t fill; int kind; uint64_t base_at, after_at, ring_end; } wb_t;   // kind 0 readback, 1 known bytes, 2 fill, 3 the words a dispatch changed
 // A dispatch's written range, before and after, in a ring of cached memory (kind 3). A storage buffer is written in part: the shader's bytes are the words that differ, and only they reach guest
 // memory, so what the CPU wrote in the same range while the GPU worked stays (nxnative's unified memory has no such copy; Eden's buffer cache keeps the same two apart by the byte)
-enum { WR_SIZE = 256u << 20 };
-static VkBuffer g_wr; static vk_alloc g_wr_mem; static uint64_t g_wr_head; static _Atomic uint64_t g_wr_tail; static int g_wr_state;
+static uint64_t g_wr_size = 32ull << 20;   // NXRT_VK_WRITEBACK_MB. All of it is resident; this game held 2 MB at most
+static VkBuffer g_wr; static vk_alloc g_wr_mem; static uint64_t g_wr_head, g_wr_peak; static _Atomic uint64_t g_wr_tail; static int g_wr_state;
 static int wr_init(void) {
     if (g_wr_state) return g_wr_state > 0;
-    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, WR_SIZE, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
+    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, g_wr_size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
     g_wr_state = -1;
+    { const char *e = getenv("NXRT_VK_WRITEBACK_MB"); if (e && atoi(e) > 0) bci.size = g_wr_size = (uint64_t)atoi(e) << 20; }
     if (vkCreateBuffer(g_vk.dev, &bci, NULL, &g_wr)) return 0;
     VkMemoryRequirements mr; vkGetBufferMemoryRequirements(g_vk.dev, g_wr, &mr);
     if (vk_alloc_mem(&mr, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0, &g_wr_mem) &&
@@ -562,11 +564,13 @@ static int wr_init(void) {
 }
 // Room for n bytes: *at its offset in the ring. Monotonic head and tail; a piece does not wrap
 static int wr_take(uint64_t n, uint64_t *at) {
-    if (!wr_init() || n > WR_SIZE / 4) return 0;
-    uint64_t h = g_wr_head, o = h % WR_SIZE;
-    if (o + n > WR_SIZE) h += WR_SIZE - o, o = 0;
-    if (h + n - atomic_load(&g_wr_tail) > WR_SIZE) return 0;
-    g_wr_head = h + n; *at = o; return 1;
+    if (!wr_init() || n > g_wr_size / 4) return 0;
+    uint64_t h = g_wr_head, o = h % g_wr_size;
+    if (o + n > g_wr_size) h += g_wr_size - o, o = 0;
+    if (h + n - atomic_load(&g_wr_tail) > g_wr_size) return 0;
+    g_wr_head = h + n; *at = o;
+    if (g_wr_head - atomic_load(&g_wr_tail) > g_wr_peak) g_wr_peak = g_wr_head - atomic_load(&g_wr_tail);
+    return 1;
 }
 static uint64_t g_wr_end(void) { return g_wr_head; }
 // The words that differ between base and after reach guest memory, page by page; a page the shader left alone is not touched (a touch sends it to the device again)
@@ -684,6 +688,7 @@ void vkm_stats(vkm_stats_t *s) {
     ReleaseSRWLockShared(&g_lk);
     s->up_bytes = atomic_load(&s_up_bytes); s->up_pages = atomic_load(&s_up_pages); s->up_runs = atomic_load(&s_up_runs); s->up_ns = atomic_load(&s_up_ns);
     s->sync_calls = atomic_load(&s_sync); s->staging_bytes = atomic_load(&s_st_bytes); s->staging_overflow = atomic_load(&s_st_ovf); s->staging_waits = atomic_load(&s_st_waits);
+    s->staging_peak = g_st.peak; s->writeback_peak = g_wr_peak;
     s->writeback_bytes = atomic_load(&s_wb_bytes); s->wb_words = atomic_load(&s_wb_words); s->wb_kept = atomic_load(&s_wb_kept); s->wb_stale = atomic_load(&s_wb_stale); s->wb_merged = atomic_load(&s_wb_merged); s->uncommitted_pages = atomic_load(&s_uncommitted);
     nvn_dirty_stats(&s->faults, &s->preps);
     uint64_t mc, mpg; nvn_dirty_mp_stats(&mc, &mpg, &s->fault_ns);   // the tracker's protection changes (faults and protects)
@@ -702,12 +707,12 @@ void vkm_frame_tick(uint64_t frame) {
     uint64_t df = frame - prev_frame, now = now_ns(); double secs = t_prev ? (now - t_prev) / 1e9 : 0;
     uint64_t budget = 0, usage = 0; vk_budget(&budget, &usage);
     VKLOG("memory up to frame %llu: %llu pools %.1f MB (backed %.1f MB, %llu sparse); per frame: uploaded %.1f KB in %.1f runs (%.3f ms CPU), %.1f write faults (protection changes %.3f ms), "
-          "%.1f host pre-writes, written back %.1f KB (%.0f words changed, %.0f kept for the CPU, %.1f uses while one was on its way, %.0f words sent for them), %.0f MB of uncommitted pool stepped over; hot pages %llu; staging overflow %llu waits %llu; video memory %.0f / %.0f MB%s",
+          "%.1f host pre-writes, written back %.1f KB (%.0f words changed, %.0f kept for the CPU, %.1f uses while one was on its way, %.0f words sent for them), %.0f MB of uncommitted pool stepped over; hot pages %llu; staging overflow %llu waits %llu, rings held at most %.1f and %.1f MB; video memory %.0f / %.0f MB%s",
           (unsigned long long)frame, (unsigned long long)s.pools, s.pool_bytes / 1048576.0, s.bound_bytes / 1048576.0, (unsigned long long)s.sparse_pools,
           (s.up_bytes - prev.up_bytes) / 1024.0 / df, (double)(s.up_runs - prev.up_runs) / df, (s.up_ns - prev.up_ns) / 1e6 / df,
           (double)(s.faults - prev.faults) / df, (s.fault_ns - prev.fault_ns) / 1e6 / df, (double)(s.preps - prev.preps) / df,
           (s.writeback_bytes - prev.writeback_bytes) / 1024.0 / df, (double)(s.wb_words - prev.wb_words) / df, (double)(s.wb_kept - prev.wb_kept) / df, (double)(s.wb_stale - prev.wb_stale) / df, (double)(s.wb_merged - prev.wb_merged) / df, (s.uncommitted_pages - prev.uncommitted_pages) * 4096.0 / 1048576.0 / df, (unsigned long long)s.hot_pages, (unsigned long long)s.staging_overflow,
-          (unsigned long long)s.staging_waits, usage / 1048576.0, budget / 1048576.0, secs > 0 ? "" : "");
+          (unsigned long long)s.staging_waits, s.staging_peak / 1048576.0, s.writeback_peak / 1048576.0, usage / 1048576.0, budget / 1048576.0, secs > 0 ? "" : "");
     prev = s; prev_frame = frame; t_prev = now;
     { pool_t_ *top[4] = {0}; AcquireSRWLockShared(&g_lk);
       for (int i = 0; i < g_npool; i++) { pool_t_ *q = g_pool[i]; for (int k = 0; k < 4; k++) if (!top[k] || q->up_b > top[k]->up_b) { for (int j = 3; j > k; j--) top[j] = top[j - 1]; top[k] = q; break; } }

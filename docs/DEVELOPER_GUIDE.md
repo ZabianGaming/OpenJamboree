@@ -107,7 +107,7 @@ skipped when it is current, so a cancelled run continues:
 | convert textures, beside it | `nxs_texture_cache.py` | `astc_cache/` |
 | add shaders kept from earlier sessions | `nxs_live.py --prewarm`, `nxs_pack.py` | the same pack |
 | list the programs | `nxs_pairs.py write` | `Jamboree_nvn/vk/pipeline-pairs.bin` |
-| compile their parts for this device and driver | `Jamboree.exe --prepare-vulkan-parts` | `Jamboree_nvn/vk/parts-<gpu>.bin` |
+| compile their parts for this device and driver | `Jamboree.exe --prepare-vulkan-parts` | `Jamboree_nvn/vk/parts-<gpu>.bin` and `.idx` |
 
 The receipts are `cache/vk/preview-setup.txt`, `astc_cache/setup.txt` and `vk/parts-setup.txt`. Translation runs one batch for each
 two logical processors and each 2 GB of RAM, up to 12. To time it directly, run
@@ -133,6 +133,11 @@ With a program list beside the driver cache, pipelines are linked from parts. `N
 - `Jamboree.exe --prepare-vulkan-parts` builds every listed program without a window and prints `progress` lines. Exit codes: 0 done,
   1 not possible on this device, 2 stopped for low memory, 3 the driver hung. `parts-skip.txt` lists programs that crashed or hung
   this driver: one line is a suspect, retried alone, and two lines are left out.
+- The parts are stored in groups of 256 programs, ordered by the game files that use them (`vk_parts.c`). The log's `pipeline part groups` line says how
+  many were loaded and are held. After changing how a part is made or named, check that `prepared by setup` still equals `parts made`:
+  a driver that rejects a stored part says nothing and compiles it again.
+- `NXRT_VK_STAGING_MB` (128) and `NXRT_VK_WRITEBACK_MB` (32) set the transfer rings. The `memory up to frame` line says how full they got.
+- `NXRT_VK_FLIGHT=1` turns on the recorder of the last 120 frames (0.6 GB, and a copy of every frame).
 - To test the limits: `NXRT_VK_PARTS_FAULT=crash:<n>` or `hang:<n>` (record n of the list), `NXRT_VK_STALL_S`, `NXRT_VK_RAM_FLOOR_MB`.
 - `Jamboree.exe --vulkan-device-key` prints the device and driver that the parts belong to.
 - In play, the programs of `exefs/main` load at launch and those of each archive when the game first reads it. The log has a

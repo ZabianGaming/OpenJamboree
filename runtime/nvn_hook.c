@@ -169,7 +169,7 @@ static void nvn_hle_install(u64 (*find)(const char*)){
   { char e[1400]; /* the shader cache from tools/nxshader and the driver's pipeline cache: in the game's folder, C: is not for this */
     if(!getenv("NXRT_SHADER_CACHE")){ snprintf(e,sizeof e,"NXRT_SHADER_CACHE=%s%s_nvn" SWR_SEP "cache",g_exedir,g_exename); _putenv(e); }
     if(!getenv("NXRT_SHADER_TOOL")) _putenv("NXRT_SHADER_TOOL=off");
-    if(!getenv("NXRT_VK_STAGING_MB")) _putenv("NXRT_VK_STAGING_MB=256");
+    if(!getenv("NXRT_VK_STAGING_MB")) _putenv("NXRT_VK_STAGING_MB=128");   /* all of it is resident; board entries and minigames held 70 MB at most */
     if(!getenv("NXRT_VK_CACHE_DIR")){ snprintf(e,sizeof e,"NXRT_VK_CACHE_DIR=%s%s_nvn" SWR_SEP "vk",g_exedir,g_exename); _putenv(e); } }
   { extern void nvn_host_sdk(u64,u64); for(u32 m=0;m<g_mod->nmods;m++) if(!strcmp(g_mod->mods[m].name,"sdk")) nvn_host_sdk(g_mod->mods[m].base,g_mod->mods[m].size); }
   { /* the live shader translator (tools/nxshader/nxs_live.py): started once, translates what the game dumps while it runs */

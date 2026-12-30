@@ -265,6 +265,8 @@ A clean preparation of an installed game, from its own files, with 12 translatio
 | Build the parts of all 20,438 programs | 59 s | 402 MB |
 | **Whole step** | **409 s** | **2.3 GB** |
 
+Since 2026-12-30 the parts are stored in groups, 978 MB for both kinds of texture reads, which makes the whole step 2.8 GB (port notes bug 79).
+
 Running it again takes 1 s. Cancelled after 45 s, it continued from the 3,400 shaders it had.
 
 - **One pack, compressed.** The translated modules take 1.7 GB, mostly loads and stores of variables, and shrink 3.3 times. Loading

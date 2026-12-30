@@ -3,7 +3,7 @@
 // driver that drawing may need. It goes through a temporary file and an atomic replace, so a crash or a kill at any moment leaves either the previous
 // file or the new one. What a killed run did not save is built again in the background. The file is checked against this device's pipelineCacheUUID
 // before use.
-#include "vk_internal.h"
+#include "vk_parts.h"
 #include <process.h>
 #include <shlobj.h>
 #include <stdio.h>
@@ -25,7 +25,7 @@ static struct {
     HANDLE thread, wake; _Atomic int stop;
     SRWLOCK lk;
     _Atomic int quiet;                    // frames in a row with little to draw
-    uint64_t written_ns, hash; int parts; // hash: of what the file holds, as loaded or last written
+    uint64_t written_ns, hash;            // hash: of what the file holds, as loaded or last written
 } g_pc;
 enum { QUIET_DRAWS = 30, QUIET_FRAMES = 12, SAVE_EVERY_S = 20 };
 static uint64_t data_hash(const void *d, size_t n) {
@@ -82,30 +82,24 @@ static VkResult cache_make(const wchar_t *path, VkPipelineCache *out, size_t *si
     free(data);
     return r;
 }
-// Two files. parts-<device>.bin has the parts setup built for every program (hundreds of MB): play loads it into g_vk.prepared and never writes it.
-// pipelines-<device>.bin has what play itself made: small, in g_vk.pcache, saved as it grows. Writing both together stopped the driver for as long
-// as copying all of it takes (mkw-recomp's vk_pipe_cache.c has the same split). parts: setup's own run, which fills and saves the parts file
+// What play itself made: pipelines-<device>.bin, small, in g_vk.pcache, saved as it grows. The parts setup built have files of their own
+// (vk_parts.c). parts: setup's own run, which fills those and has no use for this one
 int vkpc_open(int parts) {
     InitializeSRWLock(&g_pc.lk);
-    g_pc.parts = parts;
-    wchar_t dir[MAX_PATH], prepared[MAX_PATH] = L"";
+    wchar_t dir[MAX_PATH] = L"";
     size_t size = 0;
-    if (!cache_dir(dir, MAX_PATH)) {
-        _snwprintf(prepared, MAX_PATH, L"%ls\\parts-%04x-%04x.bin", dir, g_vk.props.vendorID, g_vk.props.deviceID);
-        if (parts) wcscpy(g_pc.path, prepared); else _snwprintf(g_pc.path, MAX_PATH, L"%ls\\pipelines-%04x-%04x.bin", dir, g_vk.props.vendorID, g_vk.props.deviceID);
+    if (cache_dir(dir, MAX_PATH)) dir[0] = 0;
+    if (dir[0]) {
+        _snwprintf(g_pc.path, MAX_PATH, L"%ls\\pipelines-%04x-%04x.bin", dir, g_vk.props.vendorID, g_vk.props.deviceID);
         _snwprintf(g_pc.tmp, MAX_PATH, L"%ls.tmp", g_pc.path);
     }
-    VkResult r = cache_make(g_pc.path, &g_vk.pcache, &size, parts ? NULL : &g_pc.hash);
+    VkResult r = cache_make(parts ? L"" : g_pc.path, &g_vk.pcache, &size, &g_pc.hash);
     if (r != VK_SUCCESS) { VKRED("cannot create the pipeline cache (%d)", r); return -1; }
     g_pc.loaded = size;
+    if (parts) return vkparts_open(dir, 1);
     VKLOG("pipeline cache %ls: %zu bytes loaded", g_pc.path[0] ? g_pc.path : L"(no folder)", size);
-    if (!g_pc.path[0] || parts) return 0;   // setup saves on its own (vkpairs_prepare)
-    if (g_vk.f13.pipelineCreationCacheControl && GetFileAttributesW(prepared) != INVALID_FILE_ATTRIBUTES) {
-        uint64_t t0 = now_ns();
-        if (cache_make(prepared, &g_vk.prepared, &size, NULL) != VK_SUCCESS) g_vk.prepared = VK_NULL_HANDLE;
-        else if (!size) { vkDestroyPipelineCache(g_vk.dev, g_vk.prepared, NULL); g_vk.prepared = VK_NULL_HANDLE; }
-        else VKLOG("pipeline parts prepared by setup: %zu MB loaded in %.0f ms", size >> 20, (now_ns() - t0) / 1e6);
-    }
+    vkparts_open(dir, 0);
+    if (!g_pc.path[0]) return 0;
     g_pc.wake = CreateEventW(NULL, FALSE, FALSE, NULL);
     atomic_store(&g_pc.stop, 0);
     g_pc.thread = (HANDLE)_beginthreadex(NULL, 0, saver_main, NULL, 0, NULL);
@@ -119,18 +113,19 @@ void vkpc_note_created(int n) { atomic_fetch_add(&g_pc.created, (uint64_t)n); at
 // its game whether a race is on; this game has no such single state. The game's own loading hitch comes about 8 frames in, so the save waits for 12;
 // the shortest loading screens last 17
 void vkpc_frame(uint64_t draws) {
+    vkparts_tick();
     if (draws > QUIET_DRAWS) { atomic_store(&g_pc.quiet, 0); return; }
     if (atomic_fetch_add(&g_pc.quiet, 1) + 1 >= QUIET_FRAMES && g_pc.wake && atomic_load(&g_pc.created) != atomic_load(&g_pc.saved_at_count)) SetEvent(g_pc.wake);
 }
 // Writes the cache now, unless the file has the same already (temporary file, flush, atomic replace); 0 on success
 int vkpc_save_now(void) {
-    if (!g_vk.pcache || !g_pc.path[0]) return -1;
+    if (!g_vk.pcache || !g_pc.path[0] || g_vk.parts == 2) return -1;
     AcquireSRWLockExclusive(&g_pc.lk);
     uint64_t c = atomic_load(&g_pc.created), t0 = now_ns(), copied = 0, hash = 0;
     size_t n = 0; void *d = NULL; int ok = 0, same = 0;
     if (vkGetPipelineCacheData(g_vk.dev, g_vk.pcache, &n, NULL) == VK_SUCCESS && n && (d = malloc(n)) && vkGetPipelineCacheData(g_vk.dev, g_vk.pcache, &n, d) == VK_SUCCESS) {
         copied = now_ns();
-        if (!g_pc.parts) ok = same = (hash = data_hash(d, n)) == g_pc.hash;
+        ok = same = (hash = data_hash(d, n)) == g_pc.hash;
         HANDLE h = same ? INVALID_HANDLE_VALUE : CreateFileW(g_pc.tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         if (h != INVALID_HANDLE_VALUE) {
             DWORD w = 0; ok = WriteFile(h, d, (DWORD)n, &w, NULL) && w == n && FlushFileBuffers(h);
@@ -140,7 +135,7 @@ int vkpc_save_now(void) {
     }
     free(d);
     g_pc.written_ns = now_ns();
-    if (!g_pc.parts) VKLOG("pipeline cache %s: %zu KB, copy %.1f ms, check and write %.1f ms", same ? "unchanged" : ok ? "saved" : "could not be saved", n >> 10, copied ? (copied - t0) / 1e6 : 0.0, copied ? (g_pc.written_ns - copied) / 1e6 : 0.0);
+    VKLOG("pipeline cache %s: %zu KB, copy %.1f ms, check and write %.1f ms", same ? "unchanged" : ok ? "saved" : "could not be saved", n >> 10, copied ? (copied - t0) / 1e6 : 0.0, copied ? (g_pc.written_ns - copied) / 1e6 : 0.0);
     if (ok) { g_pc.hash = hash; atomic_store(&g_pc.saved_at_count, c); atomic_fetch_add(&g_pc.saves, 1); atomic_store(&g_pc.bytes, n); }
     ReleaseSRWLockExclusive(&g_pc.lk);
     return ok ? 0 : -1;
@@ -151,8 +146,8 @@ void vkpc_shutdown(void) {
     if (g_pc.thread) { atomic_store(&g_pc.stop, 1); SetEvent(g_pc.wake); WaitForSingleObject(g_pc.thread, 5000); CloseHandle(g_pc.thread); g_pc.thread = NULL; CloseHandle(g_pc.wake); }
     if (atomic_load(&g_pc.created) != atomic_load(&g_pc.saved_at_count)) vkpc_save_now();
     if (g_vk.pcache) vkDestroyPipelineCache(g_vk.dev, g_vk.pcache, NULL);
-    if (g_vk.prepared) vkDestroyPipelineCache(g_vk.dev, g_vk.prepared, NULL);
-    g_vk.pcache = g_vk.prepared = VK_NULL_HANDLE;
+    g_vk.pcache = VK_NULL_HANDLE;
+    vkparts_close();
 }
 
 void vkpc_stats(uint64_t *created, uint64_t *saves, uint64_t *bytes, uint64_t *loaded) {

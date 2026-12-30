@@ -1,4 +1,4 @@
-// The flight recorder (vk_flight.h). Everything goes to rings that cost a blit and a copy per frame on the GPU and a line of memory per draw on the CPU; nothing is read until a recording is asked for.
+// The flight recorder (vk_flight.h), on with NXRT_VK_FLIGHT=1: its rings hold about 0.6 GB. Everything goes to rings that cost a blit and a copy per frame on the GPU and a line of memory per draw on the CPU; nothing is read until a recording is asked for.
 #include "vk_flight.h"
 #include "vk_mem.h"
 #include "vk_submit.h"
@@ -23,12 +23,12 @@ static struct {
 } F;
 
 uint64_t vkf_key(const char *k) { return k ? strtoull(k, NULL, 16) : 0; }
-int vkf_wants(void) { return !atomic_load(&F.frozen) && (F.state >= 0) && vkc_int("flight", 1); }
+int vkf_wants(void) { return !atomic_load(&F.frozen) && (F.state >= 0) && vkc_int("flight", 0); }
 
 static int start(VkFormat fmt) {
     if (F.state) return F.state > 0;
     F.state = -1;
-    if (!vkc_int("flight", 1)) return 0;
+    if (!vkc_int("flight", 0)) return 0;
     VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, NULL, 0, VK_IMAGE_TYPE_2D, fmt, {IW, IH, 1}, 1, 1, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_TILING_OPTIMAL,
                             VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_IMAGE_LAYOUT_UNDEFINED};
     if (vkCreateImage(g_vk.dev, &ii, NULL, &F.img)) return 0;
@@ -130,7 +130,7 @@ static unsigned __stdcall writer(void *arg) {
 }
 void vkf_poll(void) {
     if (!atomic_exchange(&F.want, 0)) return;
-    if (F.state != 1) { VKLOG("flight recording asked for, but the recorder is off"); atomic_fetch_add(&F.serial, 1); return; }
+    if (F.state != 1) { VKLOG("flight recording asked for, but the recorder is off (NXRT_VK_FLIGHT=1, or gamectl set flight 1, starts it)"); atomic_fetch_add(&F.serial, 1); return; }
     if (atomic_load(&F.frozen)) return;
     atomic_store(&F.frozen, 1);
     AcquireSRWLockExclusive(&g_vk.qlock); vkQueueWaitIdle(g_vk.q); ReleaseSRWLockExclusive(&g_vk.qlock);   // every copy in the rings has landed

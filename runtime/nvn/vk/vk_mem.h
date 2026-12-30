@@ -39,6 +39,7 @@ typedef struct {
     uint64_t pools, pool_bytes, bound_bytes, sparse_pools;
     uint64_t up_bytes, up_pages, up_runs, up_ns, sync_calls;   // cumulative
     uint64_t staging_bytes, staging_overflow, staging_waits;
+    uint64_t staging_peak, writeback_peak;   // the most the two rings held at once
     uint64_t wb_merged;   // words the CPU changed in such pages, sent on their own
     uint64_t wb_words, wb_kept, wb_stale;   // words a shader changed; words the CPU changed while the shader ran, kept; uses of a page the CPU changed while a write-back was on its way
     uint64_t hot_pages, writeback_bytes, uncommitted_pages;   // uncommitted: pages stepped over (never touched by the game)

@@ -175,7 +175,7 @@ class VulkanPartsTests(unittest.TestCase):
         self.receipt = self.games / prepare.VULKAN_PARTS_RECEIPT
         self.pairs.parent.mkdir(parents=True)
         self.pairs.write_bytes(b'programs')
-        self.parts = self.pairs.parent / 'parts-10de-2805.bin'
+        self.parts = [self.pairs.parent / ('parts-10de-2805' + end) for end in ('.bin', '.idx')]
 
     def prepare(self, *codes, device='gpu-1', release='1.0', chain='chain-1'):
         """→ (runs started, printed text)"""
@@ -201,11 +201,11 @@ class VulkanPartsTests(unittest.TestCase):
 
     def test_parts_of_other_shaders_are_removed(self):
         self.prepare(0)
-        self.parts.touch()
+        for part in self.parts: part.touch()
         self.prepare(0, release='1.1')
-        self.assertTrue(self.parts.exists())          # the same shaders: only what is missing is built
+        self.assertTrue(all(part.exists() for part in self.parts))          # the same shaders: only what is missing is built
         self.prepare(0, chain='chain-2')
-        self.assertFalse(self.parts.exists())
+        self.assertFalse(any(part.exists() for part in self.parts))
 
     def test_a_crash_or_hang_is_tried_again_and_never_fatal(self):
         self.assertEqual(self.prepare(0xC0000005, 3, 0)[0], 3)

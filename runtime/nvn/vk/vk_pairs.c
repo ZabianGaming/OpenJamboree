@@ -9,6 +9,7 @@
 // NXRT_VK_PAIRS names other sources to load at the start: "all", or comma-separated beginnings of their names ("exefs/main,chara~,bd~bd04"). "off" loads
 // none, then or later. NXRT_VK_PAIRS_THREADS sets the workers (default: half the logical processors, at most 8 in play).
 #include "vk_pipe.h"
+#include "vk_parts.h"
 #include <process.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -19,7 +20,6 @@
 #endif
 
 void vkpairs_stop(void);
-int vkpc_save_now(void);
 void vkp_parts_reset(void);
 void vksh_reset(void);
 void nxs_reset(void);
@@ -126,9 +126,12 @@ static unsigned __stdcall pairs_main(void *a) {   // setup's workers
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     for (uint32_t i; !atomic_load(&g_pairs.stop) && (i = atomic_fetch_add(&g_pairs.next, 1)) < g_pairs.limit;) {
         uint64_t id = program_id(&g_pairs.rec[g_pairs.job[i]]);
-        if (g_nskip && strikes(id) >= 2) { atomic_fetch_add(&g_pairs.missing, 1); atomic_fetch_add(&g_pairs.done, 1); continue; }
+        uint32_t group = i / VKPARTS_GROUP, first = group * VKPARTS_GROUP;
+        vkparts_enter(group, g_pairs.jobs - first < VKPARTS_GROUP ? g_pairs.jobs - first : VKPARTS_GROUP);
+        if (g_nskip && strikes(id) >= 2) { vkparts_leave(); atomic_fetch_add(&g_pairs.missing, 1); atomic_fetch_add(&g_pairs.done, 1); continue; }
         if (g_pairs.mark) { atomic_store(&g_pairs.mark[slot], id); test_fault(g_pairs.job[i]); }
         if (!build_one(g_pairs.job[i])) atomic_fetch_add(&g_pairs.missing, 1);
+        vkparts_leave();
         if (g_pairs.mark) atomic_store(&g_pairs.mark[slot], 0);
         atomic_fetch_add(&g_pairs.done, 1);
     }
@@ -192,6 +195,19 @@ static uint32_t choose(const char *list, int exact) {   // queues every program 
         for (uint32_t j = 0; j < rec[i].count; j++) if (use[ref[rec[i].first + j]]) { g_queued[i] = 1; g_pairs.job[g_pairs.jobs++] = i; break; }
     free(use);
     return g_pairs.jobs - before;
+}
+// Setup builds in the order of the game's files, so that a group of parts (vk_parts.c) is mostly one place of the game: by the last file that uses a
+// program, since the first is often one that everything shares
+static uint32_t last_source(uint32_t record) {
+    const pairs_header *h = g_pairs.file; const uint16_t *ref = (const void *)(g_pairs.rec + h->records); const pair_rec *r = &g_pairs.rec[record];
+    uint32_t m = 0; for (uint32_t j = 0; j < r->count; j++) if (ref[r->first + j] > m) m = ref[r->first + j];
+    return m;
+}
+static int by_source(const void *a, const void *b) {
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; const pair_rec *p = &g_pairs.rec[x], *q = &g_pairs.rec[y];
+    if (p->count != q->count && (p->count > 8 || q->count > 8)) return p->count > q->count ? -1 : 1;   // the widely shared ones together, first
+    uint32_t s = last_source(x), t = last_source(y);
+    return s != t ? (s < t ? -1 : 1) : x < y ? -1 : x > y;
 }
 static int workers(void) {
 #ifdef _WIN32
@@ -274,6 +290,7 @@ int vkpairs_prepare(void) {
     const char *list = getenv("NXRT_VK_PAIRS");
     if (!choose(list && *list ? list : "all", 0)) return 1;
     VKLOG("pipeline parts: preparing %u programs", g_pairs.jobs);
+    qsort(g_pairs.job, g_pairs.jobs, sizeof *g_pairs.job, by_source);
     MEMORYSTATUSEX ms = {sizeof ms}; GlobalMemoryStatusEx(&ms);
     uint64_t total = ms.ullTotalPhys >> 20, floor_mb = env_or("NXRT_VK_RAM_FLOOR_MB", total / 16 > 1024 ? total / 16 : 1024), stall_ns = env_or("NXRT_VK_STALL_S", 300) * 1000000000ull;
     uint64_t t0 = now_ns(), saved = t0, moved = t0; uint32_t last = 0; int shown = -1, low = 0;
@@ -294,11 +311,11 @@ int vkpairs_prepare(void) {
             if (now - moved > stall_ns) {   // threads inside the driver cannot be stopped: keep what is done and leave
                 int n = 0;
                 for (int i = 0; i < PAIRS_MAX_WORKERS; i++) { uint64_t id = atomic_load(&g_pairs.mark[i]); if (id) { skip_add(id); skip_add(id); atomic_store(&g_pairs.mark[i], 0); n++; } }
-                skip_write(); vkpc_save_now();
+                skip_write(); vkparts_flush(0);
                 printf("pipeline parts: the graphics driver stopped answering on %d programs; they will be skipped\n", n); fflush(stdout);
                 TerminateProcess(GetCurrentProcess(), 3);
             }
-            if (now - saved > 20000000000ull) { saved = now; vkpc_save_now(); }
+            if (now - saved > 20000000000ull) { saved = now; vkparts_flush(0); }
             if (!low && GlobalMemoryStatusEx(&ms) && (ms.ullAvailPhys >> 20) < floor_mb) { low = 1; atomic_store(&g_pairs.next, g_pairs.jobs); }
         }
         join();

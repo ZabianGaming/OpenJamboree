@@ -121,7 +121,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 | Open milestone | Verified so far | Still required |
 | --- | --- | --- |
 | Seven-board visual sweep | Milestone verified on RTX 4060 Ti: a played round and the main events on every board, with OpenGL resumes from the same saves | Repeat on the release hardware. Raceway's booth windows differ between the renderers (port notes bug 78) |
-| First-run setup | First Play prepares every shader of the game, the textures and the graphics driver's pipelines before the game opens, in 6.8 minutes on the RTX 4060 Ti desktop. Nothing is left for the background. Cancelling, a driver crash, a hang and low memory were tested | Repeat on the release hardware. Time a slower PC |
+| First-run setup | First Play prepares every shader of the game, the textures and the graphics driver's pipelines before the game opens, in about 7 minutes and 2.8 GB on the RTX 4060 Ti desktop. Nothing is left for the background. Cancelling, a driver crash, a hang and low memory were tested | Repeat on the release hardware. Time a slower PC |
 | First-visit pipeline preparation | Setup has the driver compile the shader parts of all 20,438 programs, and the game loads a place's parts as its archive opens. Without any history, the longest first-visit pause is 0.17 to 0.28 s at Raceway, Minigame Bay and Galleria, from 3.0 to 5.3 s | Verify on other GPUs, slower PCs and more minigames |
 | NVIDIA validation | Milestone verified. Six representative routes logged zero errors on the current build | Rerun the suite after renderer changes and on other vendors |
 
@@ -196,7 +196,8 @@ Pauses are frames over 100 ms from 12 s after launch to the end of the run.
 - Median frame time was 16.6 to 16.7 ms everywhere. Only OpenGL's first Raceway visit averaged under 59 FPS (55.8).
   The game caps both renderers at 60, so this does not measure spare GPU speed.
 - Vulkan used less processor time on every route: 0.7 to 1.1 cores against 0.9 to 1.9. Graphics card load was similar.
-- Vulkan used 0.6 to 1.3 GB more memory. Graphics memory was within about 0.1 GB.
+- Vulkan used 0.6 to 1.3 GB more memory. Graphics memory was within about 0.1 GB. Fixed on 2026-12-30: 0.25 to 0.4 GB more on Western Land
+  (port notes bug 79). The peak column above is from before that.
 - Longer session: two 40-minute Raceway parties per renderer, 10 to 12 minigames each, no crash. Vulkan averaged 59.9 FPS
   in both, with 14 and 15 pauses (about 3 s in total) and none over 270 ms. Memory peaked at 7.5 and 7.6 GB, against
   7.1 and 7.3 GB on OpenGL.
@@ -357,6 +358,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-28 | ~80% (79/100) | Played seven more offline modes on RTX 4060 Ti, all at about 60 FPS. Fixed widescreen, which was squeezed on Vulkan. Keys for features Vulkan lacks now say so. | Owner check of fullscreen and movie sound, then the locked boards and other hardware. |
 | 2026-12-29 | ~80% (79/100) | Made Paratroopa Flight School and Toad's Item Factory playable with a pair of Joy-Cons. Fixed the opening movie, which stood still at its first picture on Vulkan: the earlier movie checks counted decoded pictures and did not look at the screen. No points change, both belong to an item already counted. | Owner check of fullscreen, movie and sound (M24) and of the new motion (M25), then the seven-board sweep (three locked boards) |
 | 2026-12-29 | ~85% (84/100) | Completed the seven-board sweep on RTX 4060 Ti with the owner's console save, which has every board unlocked: Western Land's train, the castle's tower turn, Bowser's turns and gear shift, Goomba's tide and eruption, Galleria's escalators and Wiggler's Big Move. The five boss minigames bring Free Play to 112 of 112 on both renderers. The comparison also found and fixed two OpenGL faults that Vulkan did not have. | Owner check of fullscreen and movie sound, Vulkan's extra memory, then AMD and Intel. |
+| 2026-12-30 | ~85% (84/100) | Brought Vulkan's extra memory down from 1.6 GB to 0.25 to 0.4 GB on Western Land: a debugging recorder is off by default, the prepared pipeline parts load in small groups, and two transfer rings are smaller. No points change, since the comparison was already counted. | Owner check of fullscreen and movie sound (M24), a first Play from the new preview, then AMD, Intel and a PC with 16 GB or less. |
 
 ## 7. Setting up (Windows)
 

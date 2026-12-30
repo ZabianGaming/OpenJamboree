@@ -20,13 +20,13 @@ Last updated 2026-12-28. Keep this table current with every change (see `AGENTS.
 | Vulkan longer board routes | Raceway completed a new 10-turn party with save restores at turns two and nine. It reached detailed results, awarded Party Points and unlocked Pro Rules. Goomba Lagoon returned from its first minigame to a playable turn two at High Tide. See the board sweep in section 9. |
 | Vulkan first-visit scenery | The optional Wiggler and Goomba Lagoon profiles restored early turn-one terrain and water. The shared shader preparation drew the minigame picker backdrop in Raceway, Goomba Lagoon and Mega Wiggler's Tree Party. Raceway preparation also drew the coin award scenery (bug 40). |
 | Vulkan first-visit pacing | On RTX 4060 Ti, a local pipeline list cut the longest Raceway entry pause from 4.13 seconds to 1.03 seconds. The texture pack that first-Play setup now prepares removed most of the remaining texture work, bringing that pause to 0.27–0.36 seconds. First visits without a pipeline history still pause for pipeline creation. See bugs 49, 54 and 64. |
-| Vulkan performance comparison | On RTX 4060 Ti, Vulkan beat OpenGL on frame pacing and loading pauses at Raceway, Lumber Tumble and Party Plaza, on first and repeat visits, and held 59.9 FPS through two 40-minute parties. It uses 0.6 to 1.3 GB more memory. Tables in [PLAN_NATIVE_GPU.md](PLAN_NATIVE_GPU.md#loading-and-performance). |
+| Vulkan performance comparison | On RTX 4060 Ti, Vulkan beat OpenGL on frame pacing and loading pauses at Raceway, Lumber Tumble and Party Plaza, on first and repeat visits, and held 59.9 FPS through two 40-minute parties. After bug 79's fix it uses 0.25 to 0.4 GB more memory. Tables in [PLAN_NATIVE_GPU.md](PLAN_NATIVE_GPU.md#loading-and-performance). |
 | Vulkan offline modes | Koopathlon, Bowser Kaboom Squad, Party-Planner Trek, Rhythm Kitchen, Daily Challenge, Tag Match and Showdown Minigame Battle play on RTX 4060 Ti. Paratroopa Flight School and Toad's Item Factory play with a pair of Joy-Cons (bug 72) |
 | Vulkan missing pipelines | A draw whose pipeline is not ready no longer stops the game: it is left out for a few frames while workers build it. Draws that would stay wrong wait instead (bug 64). |
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | On by default once setup has prepared the game. Setup compiles every program's shader parts, a draw joins them, and an optimized build replaces the result later (bug 64). `NXRT_VK_GPL=0` goes back to whole pipelines. |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
-| Windows Vulkan preview package | First Play prepares every shader of the game, the textures and the graphics driver's pipelines, then opens the game: 6.8 minutes on the RTX 4060 Ti desktop, 2.3 GB. It can be cancelled and continues at the next Play. A new graphics card or driver only repeats the last step, about a minute. Clean recompilation, upgrade and Undo passed on earlier previews. Graphics settings can switch to OpenGL after a Vulkan startup failure (bug 63). |
+| Windows Vulkan preview package | First Play prepares every shader of the game, the textures and the graphics driver's pipelines, then opens the game: about 7 minutes on the RTX 4060 Ti desktop, 2.8 GB. It can be cancelled and continues at the next Play. A new graphics card or driver only repeats the last step, one to two minutes. Clean recompilation, upgrade and Undo passed on earlier previews. Graphics settings can switch to OpenGL after a Vulkan startup failure (bug 63). |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
@@ -1926,6 +1926,24 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 - The windows of the booth by the start line are glassy grey on Vulkan and black on OpenGL, in every capture. Which one matches the
   console is not known (owner check M26).
 
+### Bug 79: Vulkan held 1.6 GB more memory than OpenGL (fixed)
+
+- **Seen:** at the same turn of Western Land the game's working set was 5,068 MB on Vulkan and 3,435 MB on OpenGL. A map of the process's
+  memory put nearly all of it in a few large blocks.
+- **A debugging recorder that was always on**, about 0.5 GB. It kept the last 120 pictures and every draw of 512 frames, and copied each
+  frame on the GPU. It is now off until `NXRT_VK_FLIGHT=1` asks for it.
+- **The prepared pipeline parts**, about 0.5 GB. The driver kept the whole 535 MB cache for as long as the game ran. The parts are now in 80
+  groups of 256 programs (`runtime/nvn/vk/vk_parts.c`). Play loads a group when it needs one, keeps at most 12 unused ones, and drops
+  them after 5 seconds.
+- **Two transfer rings**, 512 MB. Measured use was at most 96 MB for uploads and 2.5 MB for results coming back, so they are now 128 and
+  32 MB. What does not fit gets a buffer of its own, as before.
+- **A trap in NVIDIA's driver (610.88):** it compresses what it saves with a 2 MB dictionary, and takes that dictionary only from a cache
+  that is loaded before the first pipeline is made. Groups loaded later were quietly compiled again: 583 of 2,182 parts were found instead of all. The
+  group written last is therefore loaded at the start and stays, in setup as well, so a cancelled setup continues with the same
+  dictionary. `VK_KHR_pipeline_binary` was tried and failed the same way. One cache per part would have taken 42 GB, a dictionary in each.
+- **Result:** 3,811 MB on that board and 3,833 MB after 4.5 minutes of play, against 3,412 and 3,584 MB on OpenGL. All parts were found, at 59.9 FPS with
+  no pause over 44 ms. Ten minigames with validation logged no errors. The cost is disk space: the parts take 978 MB, up from 535.
+
 ## 3. Features added
 
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
@@ -2273,6 +2291,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-30 | Vulkan memory (RTX 4060 Ti, background, bug 79) | Western Land turn 4 from the same save on both renderers: working set 5,068 MB before and 3,811 MB after the fixes, OpenGL 3,412 MB. 4.5 minutes of play held 59.9 FPS on Vulkan, longest pause 44 ms, and 58.4 FPS on OpenGL with cold caches. Minigames 40 to 49 reached their results with validation on and no errors. Setup from cold took 79 to 104 s for its last step. Killed at 45% and started again it finished in 53 s, and play found every part. A crash caused on purpose was retried and lost nothing. |
 | 2026-12-29 | Seven-board sweep from the owner's console save (RTX 4060 Ti, background) | The 1.1.0 console save loaded unchanged, with every board, minigame and character unlocked. Western Land, Mario's Rainbow Castle and King Bowser's Keep played on Vulkan with validation, in one session of about an hour with no errors, then resumed on both renderers. Without validation Vulkan held 59.7 FPS with no pause over 45 ms on the resumes. Raceway, Wiggler, Goomba and Galleria were played again on the same build: 59.8 to 59.9 FPS, longest pause 42 to 234 ms. | Sweep complete on this GPU |
 | 2026-12-29 | Island map on OpenGL (RTX 4060 Ti, driver 610.88, background) | Rocks and ground were plain green and the horizon clouds were missing, also with the `main` build. After the fixes the map matches Vulkan and the log has no rejected calls. The three boards resumed at 58.6 to 59.6 FPS. | Fixed (bugs 76, 77) |
 | 2026-12-29 | Boss battles in Free Play (RTX 4060 Ti, background) | The five minigames that were locked until now reached their results on Vulkan and OpenGL. | Passed |
@@ -2476,7 +2495,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
   processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
 - Joy-Con pair motion (bug 72): use a real controller's motion sensor when it has one. Koopa Paratroopa Taxi, Free Flight and factory area 10 were not tried.
 - Vulkan does not have F6 recording, F8 fast-forward or the FPS limit yet. The keys say so in the title bar.
-- Vulkan memory: 0.6 to 1.3 GB above OpenGL. Find what holds it before testing PCs with 16 GB or less.
+- Vulkan memory is 0.25 to 0.4 GB above OpenGL (bug 79). Measure it again on a PC with 16 GB or less, where Windows sets the limits.
 
 The [Vulkan roadmap](PLAN_NATIVE_GPU.md#6-what-finished-looks-like) defines the finish criteria and
 tracks the rough percentage after each major iteration.

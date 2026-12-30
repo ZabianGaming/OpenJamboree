@@ -466,7 +466,7 @@ def prepare_vulkan_parts(games, chain, scale):
     folder = os.path.dirname(receipt)
     if old and old[2:4] != made_from:   # parts of shaders the game no longer has would only take space
         for name in os.listdir(folder):
-            if re.fullmatch(r'parts-[0-9a-f]{4}-[0-9a-f]{4}\.bin', name): os.remove(os.path.join(folder, name))
+            if re.fullmatch(r'parts-[0-9a-f]{4}-[0-9a-f]{4}\.(bin|idx)', name): os.remove(os.path.join(folder, name))
     result = 'failed'
     for attempt in range(4):
         p = subprocess.Popen([os.path.join(games, GAME + '.exe'), '--prepare-vulkan-parts'], cwd=games, stdout=subprocess.PIPE,
