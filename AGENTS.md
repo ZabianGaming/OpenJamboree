@@ -92,9 +92,16 @@ https://github.com/adriadam10/mkw-recomp). `docs/MKW_RECOMP_STUDY.md` holds the 
 - Each feature branch has one playable install in the shared repository's `recompdata/branches/<branch>/`.
   Replace slashes in the branch name with hyphens (for example, `feat-vulkan-nvn`). The playtest build and run
   scripts use the current branch's folder by default, including from linked worktrees. Keep the branch executable,
-  saves, configuration and caches there. Keep existing test EXEs in their original test folders, and pass
-  `-GameDir` when running one of those tests. Use copies or versioned snapshots so test updates do not overwrite
-  a branch's build output or a different install.
+  saves, configuration and caches there.
+- Test builds stay in their own test folders, never in a branch's playable install or `recompdata/game`, and run with
+  `-GameDir`. Use copies or versioned snapshots. The owner works on several parts of the project at once, and this
+  keeps one branch's tests from overwriting another's.
+- Test folders are temporary: test data can bloat the project past 50 GB. Delete one once its test is finished and the
+  result is in the docs, and at the latest when its branch is merged. Keep one longer only while a test or an open bug
+  needs it, and name it in that bug's entry. Delete only your own branch's test folders.
+- Before deleting, check for links to shared folders (`deps`, `runtime`, `tools`) and remove the link itself first.
+  Never delete live data: playable installs, a `save-library`, or tools and setup copies that current tests use.
+  Move a worktree's own saves to the shared library before removing the worktree.
 - `recompdata/game/` is the launcher install for `main`. Refresh it from `main` after an owner-approved merge.
   Retire the merged branch's playtest folder after the main build and any release steps succeed.
 - Layout: `OpenJamboree.exe` and the docs at the top; `recompiler/` (switchrecomp.py, bin/ runtimes),

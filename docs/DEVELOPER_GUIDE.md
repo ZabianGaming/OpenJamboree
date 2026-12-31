@@ -68,7 +68,8 @@ When the checkout builds the Vulkan layer (`build/nvn/libnvn.a` exists), the scr
 A successful build updates a closed install and saves the previous runtime in its `.playtest`
 folder. Run `tools/dev/playtest-build.ps1 -ApplyPending` to apply a staged build without recompiling.
 `tools/dev/run.ps1` starts the same branch install by default. Use `-GameDir` for an existing isolated test
-folder, including one with `Recomp.exe`. Keep each test in its original folder. The builder refuses updates
+folder, including one with `Recomp.exe`. Keep each test in its own folder until it is
+finished, then delete it (see "End-of-iteration scratch cleanup"). The builder refuses updates
 to another branch's install or the launcher's install from a feature checkout.
 
 `OpenJamboree.exe prepare` puts the runtime from `recompiler/bin/` in the game when only the runtime changed. Use the
@@ -602,7 +603,9 @@ Keep a list of the scratch folders used in the current iteration. Before closing
 3. Review this iteration's packaging and build folders and any older scratch folders used in the batch. Clear
    temporary build output and duplicate extracted packages after checking the retained ZIP or the means to rebuild
    them. Preserve the evidence, saves and checkpoints from completed playtests. Clear superseded caches only after
-   checking which ones the handoff calls for.
+   checking which ones the handoff calls for. Old test builds can go too: a committed version can be built again.
+   Look for links to shared folders (`deps`, `runtime`, `tools`) inside a folder before deleting it, and remove
+   the link itself first, or the shared folder is emptied with it.
 4. Record what was cleared and why any large artifact was kept. A hard-linked DLL may show up under several
    paths, so the preview's file sizes can exceed the amount of disk space recovered.
 
