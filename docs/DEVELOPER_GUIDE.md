@@ -361,6 +361,7 @@ standard ZIP. The draft preview packages are local builds. To test the updater, 
 SHA-256. From the older preview, run `OpenJamboree.exe update` and `OpenJamboree.exe prepare`, then use
 `OpenJamboree.exe update --undo` and prepare again to restore the earlier runtime.
 
+Packages are for releases and for testing the release process, not for everyday testing (see `AGENTS.md`).
 `launcher/make_release.ps1 -Version <x.y.z>` builds `dist/OpenJamboree-v<x.y.z>-Windows-x64.zip`: the tracked and new
 source (without `_work/`), `recomplauncher.json` at the top, the runtime built from this source with GCC,
 `OpenJamboree.exe` and a clean embedded Python from NuGet (hash-checked), without the parts setup never imports

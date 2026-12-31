@@ -102,6 +102,10 @@ https://github.com/adriadam10/mkw-recomp). `docs/MKW_RECOMP_STUDY.md` holds the 
 - Before deleting, check for links to shared folders (`deps`, `runtime`, `tools`) and remove the link itself first.
   Never delete live data: playable installs, a `save-library`, or tools and setup copies that current tests use.
   Move a worktree's own saves to the shared library before removing the worktree.
+- Test from the source checkout and the branch's playable install; that is the main testing environment. Don't build release
+  packages (`launcher/make_release.ps1`, output in `dist/`) as part of normal work. Build one only when setup or packaging
+  changes, when the owner asks, or to test the full release process (install, setup, first Play) before a large feature
+  branch goes to `main`. Delete the package and its unpacked folder once that test's result is recorded.
 - `recompdata/game/` is the launcher install for `main`. Refresh it from `main` after an owner-approved merge.
   Retire the merged branch's playtest folder after the main build and any release steps succeed.
 - Layout: `OpenJamboree.exe` and the docs at the top; `recompiler/` (switchrecomp.py, bin/ runtimes),
