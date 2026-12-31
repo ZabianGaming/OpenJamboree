@@ -8,7 +8,8 @@
 #include "../../render_scale.h"
 extern float g_opt_resf;
 int g_vkt_scaling;   // the scale is not 100%, or some image still has another one: the replay looks for work only then
-static float g_rs_want = 1, g_rs_req, g_rs_cap = 4; static uint64_t g_rs_req_t; static int g_rs_nscaled, g_rs_w, g_rs_h;
+static float g_rs_want = 1, g_rs_top = 1, g_rs_req, g_rs_cap = 4;   // want: in use. top: what the setting and the video memory allow
+ static uint64_t g_rs_req_t; static int g_rs_nscaled, g_rs_w, g_rs_h;
 static __thread float t_rs_make;   // image_create_: the scale of the image being made, 0 = the game's size
 
 float vkt_want_scale(void) { return g_rs_want; }
@@ -86,6 +87,48 @@ vkt_image *vkt_native_copy(vkt_image *im, uint32_t level, uint32_t layer, uint32
     return n;
 }
 void vkt_native_done(vkt_image *n) { if (n) vk_retire(image_free_cb, n); }
+// Dynamic resolution (dynamic_resolution=, F1): the scale to use, between dynamic_resolution_min and top. OpenGL judges the load by the time its thread
+// waits (gpu_gl.c res_dyn_step) and steps by 10%; here the GPU says how long each frame took, so one step can go most of the way.
+// Down: a second of missed frames while the GPU's work alone fills a frame's time. Slow frames for any other reason (the CPU, loading, a pipeline) change nothing.
+// Up: after 20 s without a step down, when the larger picture should still leave a quarter of the time free. The estimate comes from the pixel count, and
+// the frame rate does not matter: when the CPU holds it down, a smaller picture is no help. A step
+// up that has to be taken back doubles the wait, up to 160 s, so a scene at the limit does not swing between two sizes
+static float dyn_floor(float s) { return floorf(s * 10 + 0.01f) / 10; }   // steps of 10%, so that the sizes in use stay few
+static float scale_dynamic(float top, uint64_t now) {
+    extern int g_opt_resdyn, g_opt_fps; extern float g_opt_resmin; uint64_t vkr_gpu_ns(void);
+    static float cur; static uint64_t t0, f0, g0, t_down, t_up, wait = 20000000000ull; static int slow, hold;
+    if (!g_opt_resdyn) { cur = 0; t0 = 0; return top; }
+    if (cur <= 0 || cur > top) cur = top;
+    float mn = g_opt_resmin < top ? g_opt_resmin : top; if (cur < mn) cur = mn;
+    if (!t0 || now - t0 >= 2000000000ull) { t0 = now; f0 = g_frame; g0 = vkr_gpu_ns(); slow = 0; return cur; }   // the start, or a stop (loading, the window)
+    if (now - t0 < 500000000ull) return cur;
+    double dt = (double)(now - t0), n = (double)(g_frame - f0), gpu = (double)(vkr_gpu_ns() - g0) / n;   // gpu: ns per frame
+    t0 = now; f0 = g_frame; g0 = vkr_gpu_ns();
+    if (hold > 0) { hold--; return cur; }   // frames recorded before the last step are still coming out
+    double hz = g_opt_fps > 60 ? g_opt_fps : 60, per = 1e9 / hz;   // the game's own rate, or a higher limit the player chose
+    // A frame that takes too long waits for the next refresh, so the GPU may look idle for up to half of the time: its time per frame decides, not how busy
+    // it is. Idle for longer than that, it is not what holds the frames up
+    int missed = dt / n > per * 1.05, full = gpu > 0.9 * per && gpu > 0.5 * dt / n;
+    if (missed && full) {
+        if (++slow < 2 || cur <= mn + 0.01f) return cur;
+        float r = (float)sqrt(0.85 * per / gpu), s = dyn_floor(cur * (r < 0.7f ? 0.7f : r)); if (s > cur - 0.1f) s = cur - 0.1f; if (s < mn) s = mn;
+        if (t_up && now - t_up < 15000000000ull) { if (wait < 160000000000ull) wait *= 2; } else if (now - t_down > 300000000000ull) wait = 20000000000ull;
+        VKLOG("dynamic resolution: %.1f FPS with %.1f ms of GPU work a frame: %.0f%% -> %.0f%%", n * 1e9 / dt, gpu / 1e6, cur * 100, s * 100);
+        cur = s; t_down = now; t_up = 0; slow = 0; hold = 1;
+        return cur;
+    }
+    slow = 0;
+    if (cur < top - 0.01f && now - t_down > wait) {
+        float s = dyn_floor(cur * (float)sqrt(0.75 * per / (gpu > 1 ? gpu : 1))), one = dyn_floor(cur + 0.1f); if (one > top) one = top;
+        if (s > cur * 1.25f) s = dyn_floor(cur * 1.25f);
+        if (s > top) s = top;
+        if (s < one && (double)one * one / (cur * cur) * gpu < 0.75 * per) s = one;
+        if (s < one) return cur;
+        VKLOG("dynamic resolution: %.1f ms of GPU work a frame: %.0f%% -> %.0f%%", gpu / 1e6, cur * 100, s * 100);
+        cur = s; t_up = now; hold = 1;
+    }
+    return cur;
+}
 // Once a frame: the scale asked for, 0.3 s after its last change (stepping through the menu resizes once), and what the video memory allows. The guard is
 // OpenGL's (gpu_gl.c res_mem_step): the targets in use at their own size, the free memory, and a reserve for the game's textures
 static void scale_frame(void) {
@@ -114,10 +157,11 @@ static void scale_frame(void) {
     }
     if (!started || now - g_rs_req_t >= 300000000ull) {
         float s = g_rs_req > 1 && g_rs_req > g_rs_cap ? g_rs_cap : g_rs_req;
-        if (s < g_rs_req && fabsf(s - g_rs_want) < 0.1f && g_rs_want <= g_rs_cap) s = g_rs_want;   // the limit moves a little all the time: no resize for that
-        if (s != g_rs_want) { VKLOG("internal resolution %.0f%% -> %.0f%%%s", g_rs_want * 100, s * 100, s < g_rs_req ? " (the video memory allows no more)" : ""); g_rs_want = s; }
+        if (s < g_rs_req && fabsf(s - g_rs_top) < 0.1f && g_rs_top <= g_rs_cap) s = g_rs_top;   // the limit moves a little all the time: no resize for that
+        if (s != g_rs_top) { VKLOG("internal resolution %.0f%% -> %.0f%%%s", g_rs_top * 100, s * 100, s < g_rs_req ? " (the video memory allows no more)" : ""); g_rs_top = s; }
         started = 1;
     }
+    g_rs_want = scale_dynamic(g_rs_top, now);
     g_vkt_scaling = g_rs_want != 1 || g_rs_nscaled > 0;
 }
 // For the F1 menu (settings_ui.c, through nvn_hook.c)

@@ -1990,6 +1990,15 @@ not on the PATH is found and used, which covers installing it while the start sc
 
 ## 3. Features added
 
+- Dynamic resolution on Vulkan (`scale_dynamic` in `runtime/nvn/vk/vk_scale.inc`), with the same settings as OpenGL: `dynamic_resolution` and `dynamic_resolution_min`,
+  between that lowest scale and the resolution scale.
+  - It uses the GPU time of each frame, from the timestamps the replay already takes. Down: a second of missed frames while the GPU's own work fills 90% of a frame's
+    time. Slow frames from the CPU, loading or pipelines change nothing. Up: after 20 s without a step down, when the larger picture should leave a quarter of the
+    time free. A step up that has to be taken back doubles that wait, up to 160 s.
+  - One step can go down by up to 30%, estimated from the pixel count, so it settles in 2 to 5 s. OpenGL steps by 10% every few seconds.
+  - The aim is 60 FPS, or the FPS limit when that is higher. OpenGL's version still acts only below 28.5 FPS, a threshold for 30 FPS games, so it does nothing for
+    Jamboree at 40 FPS. That was not changed.
+  - The shaders' scale table (256 sets) takes back sets no unfinished work reads, since dynamic resolution goes through many scales.
 - Resolution scale on Vulkan (`runtime/nvn/vk/vk_scale.inc`), with the same F1 row and `resolution=` as OpenGL (0.25 to 4, applied 0.3 s after the last change).
   - The game keeps its own sizes. An image gets its larger or smaller version the next time it is a render target, with what it held. The replay converts
     viewports, scissors, clears, copies, sample counts and readbacks. All targets of a pass share one scale; cube maps, volumes, one-row targets, images
@@ -2188,6 +2197,7 @@ not on the PATH is found and used, which covers installing it while the start sc
 | `SWR_NO_TUNE_SITES=1` (when recompiling) | builds without the live settings in the code (widescreen off, the game's own constants) |
 | `SWR_TEST_UI_DUMP=1` | 1.5 s after the F1 settings menu opens, saves the whole window as drawn to `captures/settings_window.ppm` |
 | `SWR_TEST_FPS_DUMP=1` | with the FPS counter on, saves the window's top-left corner as drawn to `captures/fps_overlay.ppm`, rewritten each time the counter updates (a desktop capture of the background GL window is black) |
+| `SWR_TEST_GPU_LOAD=N` | tests dynamic resolution on Vulkan with N extra fills of 128 MB a frame at 100%, following the pixel count. `gpu_load` on the control pipe changes it while playing |
 | `SWR_TEST_VRAM_FREE_MB=N` | tests the settings menu's video memory guard by pretending N MB of video memory is free |
 | `SWR_SHP_MIN_SOURCE=N` | NVIDIA auto mode: send skippable compiles to helper processes only from N bytes of GLSL. The default is 0, so every skippable compile goes to a helper. The old behavior was 49152 |
 | `SWR_CMP_LOG=1` | logs shader worker jobs. `try binary` is a cache attempt. Completion labels distinguish binary loads from source compiles |
@@ -2346,6 +2356,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-31 | Dynamic resolution on Vulkan (RTX 4060 Ti, background, an artificial GPU load) | The card is too fast to need it: 2 to 4 ms of GPU work a frame at 200%. With a load added (`SWR_TEST_GPU_LOAD`), Western Land, Raceway and Rainbow Castle went from 200% to between 60 and 140% within 2 to 5 s, Western Land and Raceway then held 60 FPS, and all three were back at 200% within 50 s of the load ending. A step up cost no frame over 31 ms. With a limit of 120 it aimed for 120. About 7 minutes with validation at 15 to 30 FPS, held down by the CPU, changed nothing. No validation errors on the three boards. F1 turns it on and off and changes the lowest scale while playing; the menu on OpenGL is unchanged | Works. Not tried on a slow graphics card |
 | 2026-12-30 | Resolution scale on Vulkan (RTX 4060 Ti, background, validation) | Western Land and Raceway at 50, 100 and 200%, and Western Land also at 400%, changed while playing: same picture, sharper above 100%. Raceway for 5 minutes and 17 minigames at 200% with no validation error; 14 reached their results and 3 ran past the script's time limit. Without an FPS limit, Western Land ran at 157 FPS at 100%, 157 at 200% and 156 at 400%; OpenGL ran at 101, 91 and 60 (one run each, the previous Vulkan build 160 at 100%). F1 changes it, and a pretended memory shortage capped it. | Works; bug 83 found and fixed. Fullscreen not checked |
 | 2026-12-30 | Opening movie and Flight School previews (RTX 4060 Ti, background, both renderers) | The hitch once a second is gone: 60.0 FPS over 50 s in two runs on each renderer, longest frame 19 ms on Vulkan and 25 ms on OpenGL. The movie ended on its last picture, a skip worked, and all three previews played. Sound against picture not checked by ear. | Fixed (bug 82), owner check M24 |
 | 2026-12-30 | F1 menu, FPS limit and counter on Vulkan (RTX 4060 Ti, background) | The menu had never been drawn on Vulkan. It now shows, also while the window is resized, and marks the OpenGL only settings. The opening tour ran at the same game speed at 30, 60, 120 and unlimited, with 28, 57, 89 and 95 FPS on the counter. No validation errors. OpenGL still reads 60 and 30 with the shared counter. 120 is not reached in that scene. | Fixed (bug 81), owner check M27 |
@@ -2557,7 +2568,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - OpenGL: one 40-minute party dropped to about 35 FPS at minute 14, with a pause of about 170 ms three times a second and low
   processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
 - Joy-Con pair motion (bug 72): use a real controller's motion sensor when it has one. Koopa Paratroopa Taxi, Free Flight and factory area 10 were not tried.
-- Vulkan needs dynamic resolution, texture filtering, the shadow option, F6 recording and F8 fast-forward before it becomes the default and the branch is
+- Vulkan needs texture filtering, the shadow option, F6 recording and F8 fast-forward before it becomes the default and the branch is
   merged (owner decision, 2026-12-30; list in the Vulkan roadmap, section 6.1). The keys
   say so in the title bar, and F1 and the start screen mark the settings.
 - Vulkan's 30 FPS limit shows every other image but still draws them all. If the Legion Go needs the lighter load, leave draws out safely (bug 81).

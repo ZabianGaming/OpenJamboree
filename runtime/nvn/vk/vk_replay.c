@@ -60,11 +60,13 @@ static uint64_t g_dl_frame;      // the frame of the last present
 // ---------- Resources that live with a submission: arena chunks, descriptor pools, buffer views (returned at completion) ----------
 typedef struct rchunk { VkBuffer buf; vk_alloc mem; VkDeviceSize size, used; struct rchunk *next; } rchunk;
 typedef struct rdpool { VkDescriptorPool pool; struct rdpool *next; } rdpool;
-typedef struct { rchunk *chunks; rdpool *pools; VkBufferView *views; int nviews, cviews; int tq; } subres;   // tq: timestamp pair + 1
+typedef struct { rchunk *chunks; rdpool *pools; VkBufferView *views; int nviews, cviews; int tq; uint32_t sup[8]; } subres;   // tq: timestamp pair + 1; sup: the support buffer's copies in use
 static subres g_sub;
 // GPU time: a timestamp before and after each submission's replay, read at its completion
 enum { NTQ = 256 };
 static VkQueryPool g_tqp; static uint32_t g_tq_next; static _Atomic uint64_t g_gpu_ns, g_gpu_subs;
+uint64_t vkr_gpu_ns(void) { return atomic_load(&g_gpu_ns); }   // the GPU's time for every submission done so far (dynamic resolution)
+static void support_done(const uint32_t used[8]);
 static rchunk *g_free_chunks; static rdpool *g_free_pools; static SRWLOCK g_free_lk = SRWLOCK_INIT;
 
 static void subres_done(void *arg) {
@@ -73,6 +75,7 @@ static void subres_done(void *arg) {
     if (r->tq && vkGetQueryPoolResults(g_vk.dev, g_tqp, 2 * (uint32_t)(r->tq - 1), 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && t[1] >= t[0]) {
         atomic_fetch_add(&g_gpu_ns, (uint64_t)((double)(t[1] - t[0]) * g_vk.props.limits.timestampPeriod)); atomic_fetch_add(&g_gpu_subs, 1);
     }
+    support_done(r->sup);
     AcquireSRWLockExclusive(&g_free_lk);
     while (r->chunks) { rchunk *c = r->chunks; r->chunks = c->next; c->next = g_free_chunks; g_free_chunks = c; }
     while (r->pools) { rdpool *p = r->pools; r->pools = p->next; p->next = g_free_pools; g_free_pools = p; }
@@ -1015,17 +1018,29 @@ static struct { const vks_shader *sh; const void *rs; uint64_t ver, seq; LONG re
 // the targets, so that a pass over the whole picture reads every texel of it and not one in four
 enum { SUPPORT_STEP = 1536, SUPPORT_N = 256, SUPPORT_ENTRIES = 73 };
 static float g_sup[SUPPORT_N][SUPPORT_ENTRIES]; static int g_nsup;
+// Dynamic resolution goes through many scales: a full table takes back the copy unused for longest, of those no unfinished submission reads (g_sup_ref)
+static _Atomic int g_sup_ref[SUPPORT_N]; static uint64_t g_sup_t[SUPPORT_N];
+static void support_done(const uint32_t used[8]) { for (int i = 0; i < SUPPORT_N; i++) if (used[i / 32] >> (i % 32) & 1) atomic_fetch_sub(&g_sup_ref[i], 1); }
+static VkDeviceSize support_use(int i) {
+    static uint64_t t; g_sup_t[i] = ++t;
+    if (!(g_sub.sup[i / 32] >> (i % 32) & 1)) { g_sub.sup[i / 32] |= 1u << (i % 32); atomic_fetch_add(&g_sup_ref[i], 1); }
+    return (VkDeviceSize)i * SUPPORT_STEP;
+}
 static uint64_t sampled_handle(int st, const vks_bind *b, uint32_t offset);
 static VkDeviceSize support_find(const float v[SUPPORT_ENTRIES]) {
-    static int last; if (last < g_nsup && !memcmp(g_sup[last], v, sizeof g_sup[0])) return (VkDeviceSize)last * SUPPORT_STEP;
+    static int last; if (last < g_nsup && !memcmp(g_sup[last], v, sizeof g_sup[0])) return support_use(last);
     int i = 0; while (i < g_nsup && memcmp(g_sup[i], v, sizeof g_sup[0])) i++;
     if (i == g_nsup) {
-        if (i == SUPPORT_N) { RED_ONCE(44, "more than %d sets of resolution scales in one run: some effects read the wrong pixels", SUPPORT_N); return 0; }
-        memcpy(g_sup[i], v, sizeof g_sup[0]); g_nsup++;
+        if (i == SUPPORT_N) {
+            i = 0; for (int k = 1; k < SUPPORT_N; k++) if (!atomic_load(&g_sup_ref[k]) && (!i || g_sup_t[k] < g_sup_t[i])) i = k;
+            if (!i) { RED_ONCE(44, "more than %d sets of resolution scales at once: some effects read the wrong pixels", SUPPORT_N); return 0; }
+            static int said; if (!said) { said = 1; VKLOG("resolution scales: %d sets used, old ones are taken back from now on", SUPPORT_N); }
+        } else g_nsup++;
+        memcpy(g_sup[i], v, sizeof g_sup[0]);
         uint8_t *p = (uint8_t *)R0.support_m.map + i * SUPPORT_STEP; memset(p, 0, SUPPORT_STEP);
         for (int k = 0; k < SUPPORT_ENTRIES; k++) memcpy(p + 192 + 16 * k, &v[k], 4);
     }
-    last = i; return (VkDeviceSize)i * SUPPORT_STEP;
+    last = i; return support_use(i);
 }
 static VkDeviceSize support_at(const vks_shader *sh, int st) {
     if (!g_vkt_scaling) return 0;   // the first set: every entry 1
@@ -2334,10 +2349,28 @@ static void ballast_touch(VkCommandBuffer cb) {
         if (nb) { st = 1; VKLOG("ballast for the freeze test: %d MB of device memory kept resident (NXRT_VK_BALLAST_MB)", nb * 128); } }
     if (st == 1) { static uint32_t v; v++; for (int i = 0; i < nb; i++) vkCmdFillBuffer(cb, b[i], ((uint64_t)(v * 4096u) % (128u << 20)) & ~3ull, 4, v); }
 }
+// SWR_TEST_GPU_LOAD=N (test, dynamic resolution): N fills of 128 MB a frame at 100%, more or fewer with the pixel count, for a GPU as slow as wanted.
+// gamectl set gpu_load N changes it while playing
+static uint64_t g_load_frame;   // set by vkr_frame
+static void load_test(VkCommandBuffer cb) {
+    static int first = -1; static uint64_t frame; static VkBuffer b; static VkDeviceMemory m; const VkDeviceSize size = 128u << 20;
+    if (first < 0) { const char *e = getenv("SWR_TEST_GPU_LOAD"); first = e ? atoi(e) : 0;
+        if (first > 0) { VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, NULL, 0, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, NULL};
+            if (vkCreateBuffer(g_vk.dev, &bci, NULL, &b) != VK_SUCCESS) { first = 0; return; }
+            VkMemoryRequirements mr; vkGetBufferMemoryRequirements(g_vk.dev, b, &mr); int mt = vk_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
+            VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, NULL, mr.size, (uint32_t)mt};
+            if (mt < 0 || vkAllocateMemory(g_vk.dev, &ai, NULL, &m) != VK_SUCCESS) { first = 0; return; }
+            vkBindBufferMemory(g_vk.dev, b, m, 0); VKLOG("test: %d fills of 128 MB a frame", first); } }
+    if (first <= 0 || frame == g_load_frame) return;
+    int n = vkc_int("gpu_load", first);
+    frame = g_load_frame; float s = vkt_want_scale();
+    for (double left = (double)n * size * s * s; left >= 4; left -= (double)size) { vkCmdFillBuffer(cb, b, 0, left < (double)size ? (VkDeviceSize)left & ~3ull : size, 0); barrier_all(cb); }
+}
 static void sub_open_rest(void) {
     ballast_touch(vks_cb());
     gt_mark(vks_cb(), 's', 0, 0, 0, "start");
     if (g_tqp) { uint32_t q = g_tq_next++ % NTQ; vkCmdResetQueryPool(vks_cb(), g_tqp, 2 * q, 2); vkCmdWriteTimestamp2(vks_cb(), VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, g_tqp, 2 * q); g_sub.tq = (int)q + 1; }
+    load_test(vks_cb());
 }
 static void split_now(void);
 static void maybe_split(void) {
@@ -2474,6 +2507,7 @@ static void slow_frame(uint64_t frame) {
 }
 void vkpc_frame(uint64_t draws);
 void vkr_frame(uint64_t frame) {
+    g_load_frame = frame;
     static vkr_stats_t prev; static uint64_t pf;
     { static uint64_t drawn; vkpc_frame(g_st.draws - drawn); drawn = g_st.draws; }
     g_dl_frame = frame;

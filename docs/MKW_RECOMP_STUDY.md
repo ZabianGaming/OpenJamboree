@@ -372,6 +372,7 @@ Two complete 10-turn Raceway parties played themselves in the background, from t
 6. **The resolution scale stays in the renderer.** He makes the game itself render larger: patches to its code and a changed archive for each game version, plus a
    bigger memory pool, fixed before the start. Jamboree's setting changes while playing on OpenGL, and dynamic resolution needs that. So our replay
    gives the game's targets a larger or smaller image and converts sizes and positions (`runtime/nvn/vk/vk_scale.inc`). The game's code, memory and shaders stay as they are.
+   Dynamic resolution (`scale_dynamic`) builds on it.
 
 ## 6. Plan
 
