@@ -750,10 +750,10 @@ static void clear_ds(const p_clear_ds *c) {
 static inline uint64_t tex_slot_h(int st, unsigned reg) {   // nvn_mtl.m tex_slot_h: combined slots past 31 share their c2 word with an image slot
     return reg >= 32 && reg - 32 < DMSH_C2_IMG_SLOTS && S->img[st][reg - 32] ? S->img[st][reg - 32] : reg < NTEX ? S->tex[st][reg] : 0;
 }
-static VkSampler samp_get(int sid) {
+static VkSampler samp_get(int sid, int raise) {   // raise: the texture filtering setting applies
     samp_par p;
     if (sid <= 0 || !vkt_samp_copy(sid, &p)) return R0.samp;
-    vkt_samp_raise(&p);
+    if (raise) vkt_samp_raise(&p);
     VkSampler s = vkt_sampler(&p);
     return s ? s : R0.samp;
 }
@@ -915,12 +915,12 @@ static VkImageView tex_view_m(int tid, const vks_bind *b, VkImageLayout *layout,
     if (g_vkt_reg_gen == gen) { e->key = key; e->sub = g_memo_sub; e->gen = gen; e->view = v; e->layout = *layout; e->im = *out_im; }
     return v;
 }
-static VkSampler samp_get_m(int sid) {
-    if (!memo_on() || sid <= 0) return samp_get(sid);
-    LONG gen = g_vkt_reg_gen; uint32_t i = ((uint32_t)sid * 2654435761u) >> 21;
-    if (g_smemo[i].key == (uint32_t)sid && g_smemo[i].sub == g_memo_sub && g_smemo[i].gen == gen) return g_smemo[i].s;
-    VkSampler s = samp_get(sid);
-    if (g_vkt_reg_gen == gen) { g_smemo[i].key = (uint32_t)sid; g_smemo[i].sub = g_memo_sub; g_smemo[i].gen = gen; g_smemo[i].s = s; }
+static VkSampler samp_get_m(int sid, int raise) {
+    if (!memo_on() || sid <= 0) return samp_get(sid, raise);
+    LONG gen = g_vkt_reg_gen; uint32_t key = (uint32_t)sid | (raise ? 0 : 1u << 31), i = (key * 2654435761u) >> 21;
+    if (g_smemo[i].key == key && g_smemo[i].sub == g_memo_sub && g_smemo[i].gen == gen) return g_smemo[i].s;
+    VkSampler s = samp_get(sid, raise);
+    if (g_vkt_reg_gen == gen) { g_smemo[i].key = key; g_smemo[i].sub = g_memo_sub; g_smemo[i].gen = gen; g_smemo[i].s = s; }
     return s;
 }
 static VkImageView img_view(int tid, const vks_bind *b) {   // a storage image: one level, identity swizzle, a format storage allows
@@ -1130,7 +1130,7 @@ static void sampled_descriptor(const vks_shader *sh, const vks_bind *b, int st, 
         int tid = (int)(h & 0xfffff), sid = bound_sampler(st, b, h);
         vkt_image *im;
         o->imageView = tex_view_m(tid, b, &o->imageLayout, &im);
-        o->sampler = samp_get_m(sid);
+        o->sampler = samp_get_m(sid, !(im && im->water) || vkc_int("water_aniso", 0));   // NXRT_VK_WATER_ANISO=1: water is raised too, to compare
         { static int vsnt = -1; if (vsnt < 0) { const char *e = getenv("NXRT_VK_VS_NOTEX"); vsnt = e && *e == '1'; }   // test switch: vertex shaders sample null textures (zeros)
           if (vsnt && st == 0) { o->imageView = VK_NULL_HANDLE; im = NULL; } }
         if (note) vsnote("t%u id%d %s%ux%u ", b->binding, tid, im ? "" : "null ", im ? im->w : 0, im ? im->h : 0);

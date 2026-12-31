@@ -217,6 +217,7 @@ typedef struct Tex {
   u32 huge_w, huge_h;   /* a texture too big for the host: the size the game gave it */
   u32 extw;   /* g_extw_gen when the video engine writes were last compared with this texture */
   u32 skip; u64* lhash; u8* lmask; u32 vt_next;   /* virtual textures: top mips left out, per layer hash, layers to upload */
+  u8 water;   /* a water texture: the texture filtering setting leaves it alone (water_tex.inc) */
   u8 icons, icons_on;   /* button icon sheet (1 + index in k_icon_sheets) and which layout is uploaded */
   struct Tex* next;
 } Tex;
@@ -503,7 +504,9 @@ static void icon_cells_swap(u8* px, u32 W, u32 H, const IconSheet* s, int a, int
   u8 tmp[1024*4]; for(u32 y=0;y<s->ch;y++){ u8* p=px+((size_t)(ay+y)*W+ax)*4; u8* q=px+((size_t)(by+y)*W+bx)*4;
     memcpy(tmp,p,s->cw*4); memcpy(p,q,s->cw*4); memcpy(q,tmp,s->cw*4); } }
 
+#include "water_tex.inc"
 static void tex_upload(Tex* t){ st_tex_up+=t->size;
+  { const u8* p= t->target==GL_TEXTURE_2D && t->levels>1 && t->size>=WATER_HASHED && water_size(t->w,t->h)? gmem_ptr(t->gva,WATER_HASHED) : NULL; t->water= p && water_tex(p,t->w,t->h); }
   { static int done; const char* e= done? NULL : getenv("SWR_DUMPTEX"); u32 dw=0, dh=0; if(e && sscanf(e,"%ux%u",&dw,&dh)==2 && t->w==dw && t->h==dh && t->size){   /* debug: raw guest bytes of one texture */
       done=1; u8* b=malloc(t->size); if(b){ gmem_read(t->gva,b,t->size); FILE* f=fopen("captures/tex_raw.bin","wb"); if(f){ fwrite(b,1,t->size,f); fclose(f); } free(b); }
       LOG("dumped texture %ux%u at %llx: %llu bytes, fkey %x, block linear %u, block height %u, astc %d\n",t->w,t->h,(unsigned long long)t->gva,(unsigned long long)t->size,t->fkey,t->bl,t->bh,t->f.astc); } }
@@ -1096,7 +1099,7 @@ static short samp_ht[4096];
 static int g_aniso_cur, g_aniso_max=16;
 static void samp_aniso(GLuint s, const u32* tsc, int always){
   u32 a=(tsc[0]>>20)&7, min=(tsc[1]>>4)&3, mip=(tsc[1]>>6)&3; float v= a? (float)(1<<a) : 1.0f;
-  if(g_aniso_cur>1 && min==2 && mip>=2 && !((tsc[0]>>9)&1) && (float)g_aniso_cur>v) v=(float)g_aniso_cur;
+  if(g_aniso_cur>1 && !(tsc[3]>>31) && min==2 && mip>=2 && !((tsc[0]>>9)&1) && (float)g_aniso_cur>v) v=(float)g_aniso_cur;
   if(v>(float)g_aniso_max) v=(float)g_aniso_max;
   if(always || v>1.0f) glSamplerParameterf(s,0x84FE,v); }
 
@@ -2661,6 +2664,7 @@ static void bind_textures(GpuChannel* ch, int stage, Sh* s, GLuint prog){
     if(st->shadow){ if(!((tsc[0]>>9)&1)){ tsc[0]|=1u<<9; tsc[0]=(tsc[0]&~(7u<<10))|(3u<<10); } } else tsc[0]&=~(1u<<9);
     if(t && (t->f.is_int || sread)) tsc[1]=(tsc[1]&~0xF3u)|0x51u;   /* int textures must be NEAREST, LINEAR makes them incomplete */
     if(srgb_raw) tsc[7]|=0x80000000u;
+    if(t && t->water) tsc[3]|=0x80000000u; else tsc[3]&=0x7FFFFFFFu;   /* bit 31: samp_aniso keeps the game's level (GL reads nothing else there) */
     if(mb) sids[i]=sampler_get(tsc); else glBindSampler(unit,sampler_get(tsc));
     /* TIC swizzle */
     if(!zc_id && t && (t->target==want || (t->view && t->view_target==want))){ static const GLint sw[8]={GL_ZERO,GL_ZERO,GL_RED,GL_GREEN,GL_BLUE,GL_ALPHA,GL_ONE,GL_ONE};

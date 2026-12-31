@@ -333,7 +333,15 @@ static void upgrade_add(vka_key k, vkt_image *im, uint32_t level, uint32_t layer
 }
 
 // Every level and layer of t's storage into im, recorded into cb (whose submission owns the staging). Returns bytes uploaded, or -1
+#include "../../water_tex.inc"
+static void water_note(vkt_image *im, const tex_t *t) {
+    int w = t->d.target == NVN_TEXTURE_TARGET_2D && t->d.levels > 1 && t->mem && t->L.size >= WATER_HASHED && water_size(t->d.width, t->d.height) && water_tex(t->mem, t->d.width, t->d.height);
+    if (w == im->water) return;
+    im->water = (uint8_t)w; InterlockedIncrement(&g_vkt_reg_gen);   // descriptor sets with the other sampler are made again
+    static int n; if (w && n++ < 32) VKLOG("water texture %ux%u ser=%llu: keeps the game's own filtering", t->d.width, t->d.height, (unsigned long long)t->serial);
+}
 static int64_t upload(vkt_image *im, const tex_t *t, VkCommandBuffer cb) {
+    water_note(im, t);
     const vkf_info *fi = im->fi; uint64_t t0 = now_ns(); int64_t total = 0;
     VkImageAspectFlags all = im->aspect;
     vk_image_barrier(cb, im->img, all, im->content ? im->rest : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,

@@ -38,6 +38,7 @@ typedef struct vkt_image {
     uint32_t trim;                       // levels of the game's texture left out at the top (w, h, levels here are the image's): 4 GB of video memory
     struct tex_async *as;                // levels being transcoded on the workers
     uint8_t bc1, bc1_bad, opaque;        // bc1: an opaque ASTC texture kept as BC1 (half of BC3, the same colours); bc1_bad: a level that was not opaque after all; opaque: every level seen so far was
+    uint8_t water;                       // one of the game's water textures: the texture filtering setting leaves it alone (water_tex.inc)
 } vkt_image;
 
 int vkt_init(void);

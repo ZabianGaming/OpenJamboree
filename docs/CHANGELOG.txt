@@ -2,6 +2,7 @@ OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4
 
 - Dynamic resolution now works on Vulkan. When the graphics card is too slow for a steady 60 FPS, the picture gets a little less sharp until it keeps up, then sharp again. It is off by default (F1 or the start screen).
 - Texture filtering now works on Vulkan. It keeps roads, grass and floors sharp at an angle, up to 16x (F1 or the start screen).
+- Texture filtering no longer changes water, on either renderer. At 16x the sea showed the same small wave repeated out to the horizon.
 - The resolution scale (F1, 25% to 400%) now works on Vulkan and changes while you play. Above 100% the picture is sharper, and it costs much less speed than on OpenGL.
 - Vulkan: fixed a rare crash ("device lost") when many images were replaced at once.
 - Movies play smoothly on both renderers. The opening movie hitched once a second, and some of its pictures were repeated or skipped.

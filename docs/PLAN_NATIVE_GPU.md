@@ -130,7 +130,7 @@ The list is kept beside the score and does not change it, so older percentages s
 
 - [x] Resolution scale (2026-12-30, `runtime/nvn/vk/vk_scale.inc`)
 - [x] Dynamic resolution (2026-12-31, `scale_dynamic` in the same file; tested with an artificial load, not on a slow graphics card)
-- [x] Texture filtering (2026-12-31, `vkt_samp_raise` in `vk_tex.c`)
+- [x] Texture filtering (2026-12-31, `vkt_samp_raise` in `vk_tex.c`; water is left out, `runtime/water_tex.inc`)
 - [ ] Shadow option
 - [ ] F6 recording
 - [ ] F8 fast-forward
