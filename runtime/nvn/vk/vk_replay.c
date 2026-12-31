@@ -753,6 +753,7 @@ static inline uint64_t tex_slot_h(int st, unsigned reg) {   // nvn_mtl.m tex_slo
 static VkSampler samp_get(int sid) {
     samp_par p;
     if (sid <= 0 || !vkt_samp_copy(sid, &p)) return R0.samp;
+    vkt_samp_raise(&p);
     VkSampler s = vkt_sampler(&p);
     return s ? s : R0.samp;
 }

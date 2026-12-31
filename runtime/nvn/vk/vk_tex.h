@@ -66,6 +66,7 @@ void vkt_native_done(vkt_image *n);
 void vkt_scale_info(float *now, float *cap, int *w, int *h);
 VkImageView vkt_view(vkt_image *im, const view_t *v, int set_swz, uint16_t swz);   // NULL view = the default; fallbacks apply (vkf_view_format)
 VkSampler vkt_sampler(const samp_par *p);
+void vkt_samp_raise(samp_par *p);   // the texture filtering setting, on a copy of the game's sampler
 typedef struct { tex_t t; view_t v; uint8_t has_view, image, live, gone; } vkt_reg;
 // The replay's views of exact parameters: identity swizzle unless m is given (attachments and storage images must have it), cached with the image's views
 VkImageView vkt_view_raw_(vkt_image *im, VkFormat f, VkImageViewType vt, uint32_t base_level, uint32_t nlevels, uint32_t base_layer, uint32_t nlayers, VkImageAspectFlags aspect, const VkComponentMapping *m);

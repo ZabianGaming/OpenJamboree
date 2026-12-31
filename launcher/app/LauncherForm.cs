@@ -633,8 +633,8 @@ public sealed class LauncherForm : Form
         if (!File.Exists(Paths.Ini)) Ui.Text_(g, "Settings are saved once the game is set up or a value is changed.", Ui.F(13.5f), Ui.Text3, x + 214, H - 72);
     }
 
-    /// <summary>Graphics settings only OpenGL has: runtime/nvn reads the resolution settings, the FPS limit and the FPS counter, none of the others yet.</summary>
-    static bool GlOnly(Opt o) => !o.Switch && o.Key is not ("resolution" or "dynamic_resolution" or "fps_limit" or "show_fps") && Tabs[1].Contains(o) && Paths.UsesVulkan(Array.Empty<string>());
+    /// <summary>Graphics settings only OpenGL has: runtime/nvn reads the resolution settings, texture filtering, the FPS limit and the FPS counter, none of the others yet.</summary>
+    static bool GlOnly(Opt o) => !o.Switch && o.Key is not ("resolution" or "dynamic_resolution" or "anisotropic_filtering" or "fps_limit" or "show_fps") && Tabs[1].Contains(o) && Paths.UsesVulkan(Array.Empty<string>());
 
     /// <summary>Two values as a switch, each named on its own side.</summary>
     static void Switch(Graphics g, Opt o, int idx, RectangleF vr)

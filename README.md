@@ -194,7 +194,7 @@ The preview uses Vulkan. The switch under **Settings > Graphics > Renderer** on 
 OpenGL for the next start. If the PC has no Vulkan driver, a new install picks OpenGL. With Vulkan, **Set up** builds the game and
 then prepares its graphics from your own files, in one go: about 23 minutes on the test desktop, 7 of them and 2.8 GB for Vulkan. It
 can take longer on smaller PCs. If you cancel during the Vulkan part, **Play** or **Set up** continues it. Changing to Vulkan later prepares it at
-the next Play. After a graphics driver update, the next Play repeats the last step. Texture filtering, the shadow option,
+the next Play. After a graphics driver update, the next Play repeats the last step. The shadow option,
 video recording and fast-forward only work with OpenGL so far. The switch turns them off while Vulkan is selected.
 See the [experimental Vulkan setup instructions](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development).
 

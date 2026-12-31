@@ -1999,6 +1999,10 @@ not on the PATH is found and used, which covers installing it while the start sc
   - The aim is 60 FPS, or the FPS limit when that is higher. OpenGL's version still acts only below 28.5 FPS, a threshold for 30 FPS games, so it does nothing for
     Jamboree at 40 FPS. That was not changed.
   - The shaders' scale table (256 sets) takes back sets no unfinished work reads, since dynamic resolution goes through many scales.
+- Texture filtering on Vulkan (`vkt_samp_raise` in `runtime/nvn/vk/vk_tex.c`), with OpenGL's setting `anisotropic_filtering` and its rule: linear, mipmapped samplers get
+  at least that level, and 0 keeps the game's own. Samplers that compare depth (shadow maps) are left alone, also when the replay reads them without the comparison.
+  - A change reaches the next frame. Vulkan samplers cannot be edited, so each level has its own, made at first use and kept.
+  - mkw-recomp also exempts Mario Kart World's water, which shows its repeating pattern at 16x. Jamboree's water was not checked for this, on either renderer.
 - Resolution scale on Vulkan (`runtime/nvn/vk/vk_scale.inc`), with the same F1 row and `resolution=` as OpenGL (0.25 to 4, applied 0.3 s after the last change).
   - The game keeps its own sizes. An image gets its larger or smaller version the next time it is a render target, with what it held. The replay converts
     viewports, scissors, clears, copies, sample counts and readbacks. All targets of a pass share one scale; cube maps, volumes, one-row targets, images
@@ -2148,7 +2152,7 @@ not on the PATH is found and used, which covers installing it while the start sc
     sensitivity (Windows only; the backend supplies these rows), smooth audio slowdown, and the keyboard and F-key list.
   - The rest of this entry describes the Graphics tab. With dynamic resolution on, the resolution scale is the
     ceiling, and lowering it now takes effect at once. Before, the scale stayed above a lowered ceiling until frame
-    rate dropped. The texture filtering row needs the OpenGL renderer.
+    rate dropped. The texture filtering row works on OpenGL and Vulkan.
   - A resolution change is applied 0.3 s after the last change, so stepping through several values resizes the
     render targets once instead of at every step. This also applies to `resolution=` edits in the `.ini`.
   - The size shown next to the scale is the game's 3D scene size, which is the largest widescreen color render
@@ -2357,6 +2361,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | Date | Where | What | State |
 | --- | --- | --- | --- |
 | 2026-12-31 | Dynamic resolution on Vulkan (RTX 4060 Ti, background, an artificial GPU load) | The card is too fast to need it: 2 to 4 ms of GPU work a frame at 200%. With a load added (`SWR_TEST_GPU_LOAD`), Western Land, Raceway and Rainbow Castle went from 200% to between 60 and 140% within 2 to 5 s, Western Land and Raceway then held 60 FPS, and all three were back at 200% within 50 s of the load ending. A step up cost no frame over 31 ms. With a limit of 120 it aimed for 120. About 7 minutes with validation at 15 to 30 FPS, held down by the CPU, changed nothing. No validation errors on the three boards. F1 turns it on and off and changes the lowest scale while playing; the menu on OpenGL is unchanged | Works. Not tried on a slow graphics card |
+| 2026-12-31 | Texture filtering on Vulkan (RTX 4060 Ti, background) | Stepping F1 through 2x, 4x, 8x and 16x and back changed the picture at once at Raceway and Western Land, and a start with 16x in the `.ini` worked. At Raceway, 16x kept the road and grass sharp where the default blurs them. Western Land looked the same as OpenGL at both levels. Validation logged no errors in two Raceway runs. At 720p, GPU time stayed at about 2 ms a frame, with no difference beyond the normal variation. The menu on OpenGL is unchanged | Works. Water at 16x was not checked |
 | 2026-12-30 | Resolution scale on Vulkan (RTX 4060 Ti, background, validation) | Western Land and Raceway at 50, 100 and 200%, and Western Land also at 400%, changed while playing: same picture, sharper above 100%. Raceway for 5 minutes and 17 minigames at 200% with no validation error; 14 reached their results and 3 ran past the script's time limit. Without an FPS limit, Western Land ran at 157 FPS at 100%, 157 at 200% and 156 at 400%; OpenGL ran at 101, 91 and 60 (one run each, the previous Vulkan build 160 at 100%). F1 changes it, and a pretended memory shortage capped it. | Works; bug 83 found and fixed. Fullscreen not checked |
 | 2026-12-30 | Opening movie and Flight School previews (RTX 4060 Ti, background, both renderers) | The hitch once a second is gone: 60.0 FPS over 50 s in two runs on each renderer, longest frame 19 ms on Vulkan and 25 ms on OpenGL. The movie ended on its last picture, a skip worked, and all three previews played. Sound against picture not checked by ear. | Fixed (bug 82), owner check M24 |
 | 2026-12-30 | F1 menu, FPS limit and counter on Vulkan (RTX 4060 Ti, background) | The menu had never been drawn on Vulkan. It now shows, also while the window is resized, and marks the OpenGL only settings. The opening tour ran at the same game speed at 30, 60, 120 and unlimited, with 28, 57, 89 and 95 FPS on the counter. No validation errors. OpenGL still reads 60 and 30 with the shared counter. 120 is not reached in that scene. | Fixed (bug 81), owner check M27 |
@@ -2568,7 +2573,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - OpenGL: one 40-minute party dropped to about 35 FPS at minute 14, with a pause of about 170 ms three times a second and low
   processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
 - Joy-Con pair motion (bug 72): use a real controller's motion sensor when it has one. Koopa Paratroopa Taxi, Free Flight and factory area 10 were not tried.
-- Vulkan needs texture filtering, the shadow option, F6 recording and F8 fast-forward before it becomes the default and the branch is
+- Vulkan needs the shadow option, F6 recording and F8 fast-forward before it becomes the default and the branch is
   merged (owner decision, 2026-12-30; list in the Vulkan roadmap, section 6.1). The keys
   say so in the title bar, and F1 and the start screen mark the settings.
 - Vulkan's 30 FPS limit shows every other image but still draws them all. If the Legion Go needs the lighter load, leave draws out safely (bug 81).

@@ -130,7 +130,7 @@ The list is kept beside the score and does not change it, so older percentages s
 
 - [x] Resolution scale (2026-12-30, `runtime/nvn/vk/vk_scale.inc`)
 - [x] Dynamic resolution (2026-12-31, `scale_dynamic` in the same file; tested with an artificial load, not on a slow graphics card)
-- [ ] Texture filtering
+- [x] Texture filtering (2026-12-31, `vkt_samp_raise` in `vk_tex.c`)
 - [ ] Shadow option
 - [ ] F6 recording
 - [ ] F8 fast-forward
@@ -374,6 +374,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-30 | ~85% (84/100) | Found why the opening tour was uneven: it is a movie, and each key frame held the game up once a second on both renderers. Movies now decode on their own thread and show the pictures the game asks for. The tour holds 60.0 FPS on both. No points change: the movie item left on the scorecard is the owner's check. | Owner check of fullscreen and movie sound (M24) and of the menu (M27), then AMD, Intel and a PC with 16 GB or less. |
 | 2026-12-30 | ~85% (84/100), parity 1 of 6 | The owner decided that Vulkan waits for every OpenGL feature. Added the first, the resolution scale, which changes while playing. At 400% a board ran at 156 FPS, against 60 on OpenGL. Fixed a race that could free an image still in use (bug 83). | Dynamic resolution, then texture filtering, shadows, F6 and F8. Owner checks M24 and M27 can happen any time. |
 | 2026-12-31 | ~85% (84/100), parity 2 of 6 | Added dynamic resolution. It follows the GPU time of each frame and settles in 2 to 5 s; an added GPU load on three boards brought the scale down and it came back afterwards. No points change: parity is counted beside the score. | Texture filtering, then shadows, F6 and F8. Owner checks M24 and M27 can happen any time. |
+| 2026-12-31 | ~85% (84/100), parity 3 of 6 | Added texture filtering up to 16x. It changes while playing, looks like OpenGL's, and costs no measurable GPU time on the RTX 4060 Ti. | The shadow option, then F6 and F8. Owner checks M24 and M27 can happen any time. |
 
 ## 7. Setting up (Windows)
 

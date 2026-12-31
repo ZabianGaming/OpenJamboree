@@ -55,7 +55,7 @@ static int ui_wide(void){ return g_opt_aspect==0 || g_opt_aspect>1.79f; }
 static int ui_gl(void){ return gpu_gl_render_scale()>0; }
 /* rows only OpenGL has: Vulkan (runtime/nvn) reads none of these settings yet */
 extern int g_gpu_nvn; extern float nvn_res_info(float*, int*, int*);
-static int ui_gl_only(int i){ return g_gpu_nvn && (i==5 || i==6); }
+static int ui_gl_only(int i){ return g_gpu_nvn && i==6; }
 /* the resolution scale in use (0: this renderer has none), the largest that fits, and the size of the 3D scene */
 static float ui_res_info(float* cap, int* w, int* h){ if(g_gpu_nvn) return nvn_res_info(cap,w,h); gpu_gl_res_info(cap,w,h); return gpu_gl_render_scale(); }
 static float ui_res_scale(void){ float m; int w,h; return ui_res_info(&m,&w,&h); }
@@ -126,7 +126,7 @@ static const char* row_help(int tab, int i){
 static int row_enabled(int tab, int i){
   if(tab!=UI_TAB_GRAPHICS) return 1;
   if(ui_gl_only(i)) return 0;
-  return i==4? ui_res_scale()>0 && g_opt_resdyn : i==2? ui_wide() : (i==0 || i==3)? ui_res_scale()>0 : i==5? ui_gl() : 1; }
+  return i==4? ui_res_scale()>0 && g_opt_resdyn : i==2? ui_wide() : (i==0 || i==3)? ui_res_scale()>0 : i==5? ui_gl() || g_gpu_nvn : 1; }
 static void row_value(int tab, int i, char* o, size_t n){
   char v[64];
   if(tab==UI_TAB_HOTKEYS){

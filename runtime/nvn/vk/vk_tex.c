@@ -734,6 +734,20 @@ static VkSamplerAddressMode wrap(uint8_t w) {
     default: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;   // CLAMP (GL's half-border clamp) and CLAMP_TO_EDGE
     }
 }
+// Texture filtering (anisotropic_filtering=, F1): 0 keeps the game's own level, 2-16 raises it, as on OpenGL (gpu_gl.c samp_aniso), on samplers that are linear
+// and mipmapped. Not on comparing ones, as in mkw-recomp: shadow map positions jump between cascades, and a stretched footprint reads across the jump.
+// Reads at the setting of the frame (aniso_frame); a level the game shares with the setting is one sampler, and both stay cached
+extern int g_opt_aniso;
+static int g_aniso;
+void vkt_samp_raise(samp_par *p) {
+    if (g_aniso > 1 && p->aniso < (float)g_aniso && p->cmp_mode != NVN_COMPARE_MODE_COMPARE_R_TO_TEXTURE && p->reduction != NVN_SAMPLER_REDUCTION_MIN && p->reduction != NVN_SAMPLER_REDUCTION_MAX &&
+        (p->minf == NVN_MIN_FILTER_LINEAR_MIPMAP_NEAREST || p->minf == NVN_MIN_FILTER_LINEAR_MIPMAP_LINEAR)) p->aniso = (float)g_aniso;
+}
+static void aniso_frame(void) {
+    if (g_opt_aniso == g_aniso) return;
+    g_aniso = g_opt_aniso; InterlockedIncrement(&g_vkt_reg_gen);   // the replay's sampler memo and its descriptor sets start again
+    if (g_aniso > 1) VKLOG("texture filtering: at least %dx%s", g_aniso, g_vk.f10.samplerAnisotropy ? "" : " (this graphics card has none)"); else VKLOG("texture filtering: as the game sets it");
+}
 VkSampler vkt_sampler(const samp_par *p) {
     AcquireSRWLockExclusive(&g_lk);
     VkSampler s = (VkSampler)vk_hm_get(&g_samp, p);
@@ -1041,7 +1055,7 @@ int vkt_present_source(uint64_t serial, vkp_source *out) {
 
 void vkt_frame(uint64_t frame) {
     g_frame = frame;
-    scale_frame();
+    scale_frame(); aniso_frame();
     if (frame % 300) return;
     vkt_stats_t s; vkt_stats(&s); vka_stats_t a; vka_stats(&a);
     VKLOG("textures up to frame %llu: %llu images %.1f MB, uploads %llu + %llu again (%.1f MB, %.1f ms), shared %llu, CPU-written %llu, evicted %llu, samplers %llu; "
