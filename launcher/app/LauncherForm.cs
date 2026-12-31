@@ -604,15 +604,13 @@ public sealed class LauncherForm : Form
             string id = "opt:" + o.Key;
             bool f = Foc(id);
             if (f) focused = o;
-            bool off = GlOnly(o);
             Ui.Fill(g, r, f ? Ui.CardHi : Ui.Card, 7);
             if (f) Ui.Stroke(g, r, Ui.Accent, 7, 1);
-            Ui.TextIn(g, o.Name, Ui.F(16), off ? Ui.Text3 : Ui.Text, new RectangleF(r.X + 16, r.Y, r.Width * 0.45f, r.Height));
+            Ui.TextIn(g, o.Name, Ui.F(16), Ui.Text, new RectangleF(r.X + 16, r.Y, r.Width * 0.45f, r.Height));
             int idx = IndexOf(o, Ini.Get(o.Key, o.Def));
             var vr = new RectangleF(r.X + r.Width * 0.45f, r.Y, r.Width * 0.55f - 14, r.Height);
-            if (o.Switch || off) {
-                if (off) { Ui.TextIn(g, "OpenGL only     ", Ui.F(16), Ui.Text3, vr, StringAlignment.Far); Add(id, r, null); }
-                else { Switch(g, o, idx, vr); var so = o; Add(id, r, () => SetOpt(so, idx == 0 ? 1 : -1), d => SetOpt(so, d)); }
+            if (o.Switch) {
+                Switch(g, o, idx, vr); var so = o; Add(id, r, () => SetOpt(so, idx == 0 ? 1 : -1), d => SetOpt(so, d));
                 y += 52;
                 continue;
             }
@@ -627,14 +625,11 @@ public sealed class LauncherForm : Form
         }
         if (focused != null) {
             using var b = new SolidBrush(Ui.Text2);
-            g.DrawString(GlOnly(focused) ? "Vulkan does not use this setting yet. " + focused.Help : focused.Help, Ui.F(14), b, new RectangleF(x + 4, y + 8, cw - 8, 48));
+            g.DrawString(focused.Help, Ui.F(14), b, new RectangleF(x + 4, y + 8, cw - 8, 48));
         }
         Button(g, "openini", new RectangleF(x, H - 84, 200, 40), "Open the .ini file", false, () => Open(Paths.Ini), File.Exists(Paths.Ini), 14);
         if (!File.Exists(Paths.Ini)) Ui.Text_(g, "Settings are saved once the game is set up or a value is changed.", Ui.F(13.5f), Ui.Text3, x + 214, H - 72);
     }
-
-    /// <summary>Graphics settings only OpenGL has: runtime/nvn reads the resolution settings, texture filtering, the FPS limit and the FPS counter, none of the others yet.</summary>
-    static bool GlOnly(Opt o) => !o.Switch && o.Key is not ("resolution" or "dynamic_resolution" or "anisotropic_filtering" or "fps_limit" or "show_fps") && Tabs[1].Contains(o) && Paths.UsesVulkan(Array.Empty<string>());
 
     /// <summary>Two values as a switch, each named on its own side.</summary>
     static void Switch(Graphics g, Opt o, int idx, RectangleF vr)

@@ -30,7 +30,7 @@ void vkr_fence(sync_t *s);                   // OP_FENCE_SYNC: the sync gets the
 int vkr_fmt_as_ct(int nvn_format, int ct);
 
 typedef struct {
-    uint64_t handles, records, draws, draws_skipped, dispatches, passes, clears, copies, tex_copies, updates, fills, barriers, queries, bad;
+    uint64_t handles, records, draws, draws_skipped, shadow_off /* left out: shadows=0 */, dispatches, passes, clears, copies, tex_copies, updates, fills, barriers, queries, bad;
     uint64_t skip_no_shader, skip_no_pipeline, skip_building, skip_no_target, skip_state, inexact_vertex;
     uint64_t desc_sets, writebacks;
     uint64_t plain_nocmp;   // plain samples bound with a sampler without comparison (vk_replay.c, plain_nocmp)

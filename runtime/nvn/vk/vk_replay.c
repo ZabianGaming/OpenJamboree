@@ -1130,6 +1130,7 @@ static void sampled_descriptor(const vks_shader *sh, const vks_bind *b, int st, 
         int tid = (int)(h & 0xfffff), sid = bound_sampler(st, b, h);
         vkt_image *im;
         o->imageView = tex_view_m(tid, b, &o->imageLayout, &im);
+        if (im && b->dref && (im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT)) im->shadow = 1;
         o->sampler = samp_get_m(sid, !(im && im->water) || vkc_int("water_aniso", 0));   // NXRT_VK_WATER_ANISO=1: water is raised too, to compare
         { static int vsnt = -1; if (vsnt < 0) { const char *e = getenv("NXRT_VK_VS_NOTEX"); vsnt = e && *e == '1'; }   // test switch: vertex shaders sample null textures (zeros)
           if (vsnt && st == 0) { o->imageView = VK_NULL_HANDLE; im = NULL; } }
@@ -1443,6 +1444,27 @@ static void missing_report(void) {
           g_wait.ns[WHY_ONCE] / 1e6, (unsigned long long)g_wait.n[WHY_FULL], g_wait.ns[WHY_FULL] / 1e6, g_wait.max_ns / 1e6);
 }
 
+// shadows=0 (F1): draws into a shadow map are left out, and the map is emptied once a frame, which reads as lit everywhere. After mkw-recomp's
+// MKW_SHADOW_DRAWS=0, which knows its one map by its format. Here a shadow map is a depth image that shaders read through a depth comparison and that is
+// never drawn together with colour (OpenGL has the same rule, gpu_gl.c shmap_has). Other depth-only passes stay: the picture's own depth, the half-size
+// ones of effects, and a board's 4096 x 4096 map, which the game draws once while loading and reads without a comparison
+extern int g_opt_shadows;
+static int shadow_off(int func) {
+    if (!P.valid) pass_targets();
+    vkt_image *im = P.di;
+    if (!im) return 0;
+    if (P.ncolor) { im->with_color = 1; return 0; }
+    if (g_opt_shadows || !im->shadow || im->with_color || !P.dv) return 0;
+    if (im->off_frame != g_dl_frame + 1) {
+        VkImageView v = vkt_view_raw_(im, P.df, im->layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D, P.dlv, 1, 0, im->layers, im->aspect, NULL);
+        if (!v) return 0;
+        VkClearValue c = {.depthStencil = {func == NVN_DEPTH_FUNC_GREATER || func == NVN_DEPTH_FUNC_GEQUAL ? 0.0f : 1.0f, 0}};   // the far end
+        clear_pass(v, P.df, 1, P.hd, P.hs, (VkRect2D){{0, 0}, {P.dw, P.dh}}, im->layers, c);
+        im->off_frame = g_dl_frame + 1;
+    }
+    g_st.shadow_off++;
+    return 1;
+}
 static void draw(const p_draw *dw, const p_draw_idx *di) {
     if (g_pd || g_pixel.active) {
         ++g_pd_draw;
@@ -1467,6 +1489,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     VkPrimitiveTopology topo = vkp_topology(prim, &expand);
     if (expand == VKP_EXPAND_UNSUPPORTED || expand == VKP_EXPAND_LINE_LOOP) { static int n; if (n++ < 4) VKRED("primitive type %d is not drawn", prim); g_st.draws_skipped++; return; }
     if (S->poly.cull == NVN_FACE_FRONT_AND_BACK && !S->rast_discard) return;
+    if (shadow_off(S->ds.df)) { PD("draw skipped: shadows are off"); if (fr) fr->flags |= FL_HIDDEN; return; }
     const vks_shader *sh[5] = {0};
     { PH0(); for (int s = 0; s < 5; s++) if (S->bst[s]) sh[s] = prog_stage(S->bst[s], s); PH1(PH_DRAW_SHADER); }
     if (fr && (vkc_hidden(fr->vs) || vkc_hidden(fr->ps))) { fr->flags |= FL_HIDDEN; return; }

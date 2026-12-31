@@ -131,7 +131,7 @@ The list is kept beside the score and does not change it, so older percentages s
 - [x] Resolution scale (2026-12-30, `runtime/nvn/vk/vk_scale.inc`)
 - [x] Dynamic resolution (2026-12-31, `scale_dynamic` in the same file; tested with an artificial load, not on a slow graphics card)
 - [x] Texture filtering (2026-12-31, `vkt_samp_raise` in `vk_tex.c`; water is left out, `runtime/water_tex.inc`)
-- [ ] Shadow option
+- [x] Shadow option (2026-12-31, `shadow_off` in `vk_replay.c`)
 - [ ] F6 recording
 - [ ] F8 fast-forward
 
@@ -375,6 +375,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-30 | ~85% (84/100), parity 1 of 6 | The owner decided that Vulkan waits for every OpenGL feature. Added the first, the resolution scale, which changes while playing. At 400% a board ran at 156 FPS, against 60 on OpenGL. Fixed a race that could free an image still in use (bug 83). | Dynamic resolution, then texture filtering, shadows, F6 and F8. Owner checks M24 and M27 can happen any time. |
 | 2026-12-31 | ~85% (84/100), parity 2 of 6 | Added dynamic resolution. It follows the GPU time of each frame and settles in 2 to 5 s; an added GPU load on three boards brought the scale down and it came back afterwards. No points change: parity is counted beside the score. | Texture filtering, then shadows, F6 and F8. Owner checks M24 and M27 can happen any time. |
 | 2026-12-31 | ~85% (84/100), parity 3 of 6 | Added texture filtering up to 16x. It changes while playing, looks like OpenGL's, and costs no measurable GPU time on the RTX 4060 Ti. | The shadow option, then F6 and F8. Owner checks M24 and M27 can happen any time. |
+| 2026-12-31 | ~85% (84/100), parity 4 of 6 | Added the shadow option, live in F1. It exposed a fault in OpenGL's version, which removed the world map's islands (bug 84), and both renderers now share a more exact rule. | F6 recording, then F8 fast-forward. Owner checks M24 and M27 can happen any time. |
 
 ## 7. Setting up (Windows)
 

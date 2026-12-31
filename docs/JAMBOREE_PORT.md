@@ -1957,7 +1957,7 @@ not on the PATH is found and used, which covers installing it while the start sc
 - F1 opened the menu and it took the keys, but only the OpenGL renderer drew it. The FPS counter had the same gap, and the FPS limit did nothing.
   Earlier Vulkan checks changed F1 settings from scripts and read the log, so they did not notice.
 - Fix: `vk_present.c` draws the menu, its dim and the counter over the picture in the window's own pass. `settings_ui.c` makes both images for both renderers.
-  Settings that Vulkan does not have read "OpenGL only" in the menu.
+  Settings that Vulkan did not have read "OpenGL only" in the menu. All of them work on Vulkan since 2026-12-31.
 - FPS limit: `swr_frame_hz` (`nvn_glue.c`) sets the pace of the game's presents, of its simulated screen and of the window. 30 keeps 60 game steps a second and shows
   every other image. OpenGL also leaves the hidden images' draws out, which can lose something the game draws only once, so Vulkan does not.
 - Check (RTX 4060 Ti, background): window captures show the menu and counter at 1280x720, 1920x1080 and 784x601, with no validation error while the limit, the vsync
@@ -1988,6 +1988,15 @@ not on the PATH is found and used, which covers installing it while the start sc
   the resolution scale, whenever many images are replaced at once; no earlier crash is tied to it.
 - Fix: entries added after the look wait for the next one. Nine validated starts at 200% and a board with the scale changed 42 times in about a minute ran clean.
 
+### Bug 84: OpenGL with shadows off lost the world map's islands (fixed)
+
+- With `shadows=0` the world map was only sea and sky. The option left out every depth-only pass of another size than the last colour target, to catch
+  shadow maps. The map's own depth pass matched that too, and the colour pass after it then had no depth to match.
+- Found while comparing the new Vulkan option with OpenGL. It is in the released versions.
+- Fix: a shadow map is a depth texture that shaders read through a depth comparison and that is never drawn together with colour (`shmap_note` and
+  `shmap_has` in `gpu_gl.c`). Shadow maps have layers that OpenGL draws as targets of their own, so they are known by address.
+- Check: the map is complete with shadows off, and Western Land still loses its character shadows, started with either setting and changed in F1.
+
 ## 3. Features added
 
 - Dynamic resolution on Vulkan (`scale_dynamic` in `runtime/nvn/vk/vk_scale.inc`), with the same settings as OpenGL: `dynamic_resolution` and `dynamic_resolution_min`,
@@ -1999,6 +2008,11 @@ not on the PATH is found and used, which covers installing it while the start sc
   - The aim is 60 FPS, or the FPS limit when that is higher. OpenGL's version still acts only below 28.5 FPS, a threshold for 30 FPS games, so it does nothing for
     Jamboree at 40 FPS. That was not changed.
   - The shaders' scale table (256 sets) takes back sets no unfinished work reads, since dynamic resolution goes through many scales.
+- Shadow option on Vulkan (`shadow_off` in `runtime/nvn/vk/vk_replay.c`), with `shadows=` and the F1 row OpenGL has. Draws into a shadow map are left out and the map is
+  emptied once a frame, so everything reads as lit. It follows mkw-recomp's `MKW_SHADOW_DRAWS=0`, which knows its one map by its format; the rule here is bug 84's.
+  - A board's own shadows (buildings, rocks, signs) stay, on both renderers: they are part of the board's textures.
+  - A new shadow map is recognized once a shader has read it, so it can show for its first frame.
+  - Saves 15 to 45 of about 600 draws a frame at Western Land. On the RTX 4060 Ti the GPU time is about the same.
 - Texture filtering on Vulkan (`vkt_samp_raise` in `runtime/nvn/vk/vk_tex.c`), with OpenGL's setting `anisotropic_filtering` and its rule: linear, mipmapped samplers get
   at least that level, and 0 keeps the game's own. Samplers that compare depth (shadow maps) are left alone, also when the replay reads them without the comparison.
   - A change reaches the next frame. Vulkan samplers cannot be edited, so each level has its own, made at first use and kept.
@@ -2367,6 +2381,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | 2026-12-31 | Dynamic resolution on Vulkan (RTX 4060 Ti, background, an artificial GPU load) | The card is too fast to need it: 2 to 4 ms of GPU work a frame at 200%. With a load added (`SWR_TEST_GPU_LOAD`), Western Land, Raceway and Rainbow Castle went from 200% to between 60 and 140% within 2 to 5 s, Western Land and Raceway then held 60 FPS, and all three were back at 200% within 50 s of the load ending. A step up cost no frame over 31 ms. With a limit of 120 it aimed for 120. About 7 minutes with validation at 15 to 30 FPS, held down by the CPU, changed nothing. No validation errors on the three boards. F1 turns it on and off and changes the lowest scale while playing; the menu on OpenGL is unchanged | Works. Not tried on a slow graphics card |
 | 2026-12-31 | Texture filtering on Vulkan (RTX 4060 Ti, background) | Stepping F1 through 2x, 4x, 8x and 16x and back changed the picture at once at Raceway and Western Land, and a start with 16x in the `.ini` worked. At Raceway, 16x kept the road and grass sharp where the default blurs them. Western Land looked the same as OpenGL at both levels. Validation logged no errors in two Raceway runs. At 720p, GPU time stayed at about 2 ms a frame, with no difference beyond the normal variation. The menu on OpenGL is unchanged | Works |
 | 2026-12-31 | Texture filtering and water (RTX 4060 Ti, background, both renderers) | On the world map at 16x, the sea on Vulkan showed small repeated ripples to the horizon when water was raised too, and none with the exemption. OpenGL with the exemption looks the same as Vulkan. The plaza and the map logged their water textures, and validation logged no errors. The map on OpenGL had black areas for some seconds on this fresh copy while shaders were compiled, which cleared by themselves | Works. Boards and minigames with water were not played for this |
+| 2026-12-31 | Shadow option on Vulkan, and OpenGL's rule (RTX 4060 Ti, background, both renderers) | F1 removed the character shadows at Western Land, Raceway and the plaza and brought them back, also after a start with `shadows=0`. Western Land looked the same as OpenGL. Validation logged no errors at Western Land, Raceway and the plaza. On OpenGL the world map lost its islands with shadows off (bug 84); after the fix it is complete, and boards still lose their character shadows | Works. Not tried in minigames or on a slow graphics card |
 | 2026-12-30 | Resolution scale on Vulkan (RTX 4060 Ti, background, validation) | Western Land and Raceway at 50, 100 and 200%, and Western Land also at 400%, changed while playing: same picture, sharper above 100%. Raceway for 5 minutes and 17 minigames at 200% with no validation error; 14 reached their results and 3 ran past the script's time limit. Without an FPS limit, Western Land ran at 157 FPS at 100%, 157 at 200% and 156 at 400%; OpenGL ran at 101, 91 and 60 (one run each, the previous Vulkan build 160 at 100%). F1 changes it, and a pretended memory shortage capped it. | Works; bug 83 found and fixed. Fullscreen not checked |
 | 2026-12-30 | Opening movie and Flight School previews (RTX 4060 Ti, background, both renderers) | The hitch once a second is gone: 60.0 FPS over 50 s in two runs on each renderer, longest frame 19 ms on Vulkan and 25 ms on OpenGL. The movie ended on its last picture, a skip worked, and all three previews played. Sound against picture not checked by ear. | Fixed (bug 82), owner check M24 |
 | 2026-12-30 | F1 menu, FPS limit and counter on Vulkan (RTX 4060 Ti, background) | The menu had never been drawn on Vulkan. It now shows, also while the window is resized, and marks the OpenGL only settings. The opening tour ran at the same game speed at 30, 60, 120 and unlimited, with 28, 57, 89 and 95 FPS on the counter. No validation errors. OpenGL still reads 60 and 30 with the shared counter. 120 is not reached in that scene. | Fixed (bug 81), owner check M27 |
@@ -2578,9 +2593,9 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - OpenGL: one 40-minute party dropped to about 35 FPS at minute 14, with a pause of about 170 ms three times a second and low
   processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
 - Joy-Con pair motion (bug 72): use a real controller's motion sensor when it has one. Koopa Paratroopa Taxi, Free Flight and factory area 10 were not tried.
-- Vulkan needs the shadow option, F6 recording and F8 fast-forward before it becomes the default and the branch is
+- Vulkan needs F6 recording and F8 fast-forward before it becomes the default and the branch is
   merged (owner decision, 2026-12-30; list in the Vulkan roadmap, section 6.1). The keys
-  say so in the title bar, and F1 and the start screen mark the settings.
+  say so in the title bar.
 - Vulkan's 30 FPS limit shows every other image but still draws them all. If the Legion Go needs the lighter load, leave draws out safely (bug 81).
 - Vulkan memory is 0.25 to 0.4 GB above OpenGL (bug 79). Measure it again on a PC with 16 GB or less, where Windows sets the limits.
 

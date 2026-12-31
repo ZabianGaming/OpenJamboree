@@ -41,7 +41,6 @@ static void rs_update(void);
 static float g_scale=1.0f;       /* internal res scale, 0.25..4 */
 static u32 SC(u32 v){ return swr_scaled_dim(v,g_scale); }
 
-static u32 g_last_cw, g_last_ch;   /* last color target size, used to spot shadow passes */
 static float fabsf_(float x){ return x<0? -x : x; }
 
 u32 fmt_bpp_2d(u32 f);
@@ -217,6 +216,7 @@ typedef struct Tex {
   u32 huge_w, huge_h;   /* a texture too big for the host: the size the game gave it */
   u32 extw;   /* g_extw_gen when the video engine writes were last compared with this texture */
   u32 skip; u64* lhash; u8* lmask; u32 vt_next;   /* virtual textures: top mips left out, per layer hash, layers to upload */
+  u8 with_color;   /* a depth target that was drawn together with a color target: not a shadow map */
   u8 water;   /* a water texture: the texture filtering setting leaves it alone (water_tex.inc) */
   u8 icons, icons_on;   /* button icon sheet (1 + index in k_icon_sheets) and which layout is uploaded */
   struct Tex* next;
@@ -2575,6 +2575,18 @@ static Tex* tex_feedback(Tex* t){
     static int said; if(said<4){ said++; LOG("gpu: render target %llx read through a snapshot while drawing into it (%ux%u)\n",(unsigned long long)t->gva,w,h); } }
   c->gva=t->gva; c->fkey=t->fkey; c->is_rt=1; return c; }
 
+/* shadow maps: the depth textures shaders read through a depth comparison, by address (their layers are targets of their own). the pass size used to
+   decide, and shadows=0 then dropped the depth pass of Jamboree's world map too: its islands were gone */
+static struct { u64 a, b; u32 frame; } g_shmap[32];
+static void shmap_note(const Tex* t){ int k=0; u64 n=t->size;
+  if(!n){ for(u32 l=0;l<t->levels;l++) n+=bl_level_size(t->w,t->h,1,&t->f,t->bh,t->bd,l,NULL);   /* a render target has no size of its own */
+    if(t->d>1) n=layer_stride(n,t->bh,t->bd,t->tws)*t->d; }
+  u64 b=t->gva+n;
+  for(int i=0;i<32;i++){ if(g_shmap[i].a==t->gva && g_shmap[i].b){ if(b>g_shmap[i].b || g_frame-g_shmap[i].frame>120) g_shmap[i].b=b; g_shmap[i].frame=g_frame; return; }
+    if(g_shmap[i].frame<g_shmap[k].frame) k=i; }
+  g_shmap[k].a=t->gva; g_shmap[k].b=b; g_shmap[k].frame=g_frame; }
+static int shmap_has(u64 gva){ for(int i=0;i<32;i++) if(gva>=g_shmap[i].a && gva<g_shmap[i].b && g_frame-g_shmap[i].frame<=120) return 1; return 0; }
+
 static void bind_textures(GpuChannel* ch, int stage, Sh* s, GLuint prog){
   u32* r=ch->r3d; u32 tcb=sh_tcb(s,r[0x982]);
   u64 tic_base=((u64)r[0x55D]<<32)|r[0x55E], tsc_base=((u64)r[0x557]<<32)|r[0x558]; g_tic_base=tic_base; g_tic_lim=r[0x55F];
@@ -2604,6 +2616,7 @@ static void bind_textures(GpuChannel* ch, int stage, Sh* s, GLuint prog){
         if(lv && lv!=t && lv->target==GL_TEXTURE_2D && lv->f.ifmt==t->f.ifmt && rt_w_fits(lv,lw) && lv->h==lh){
           lv->last_used=g_frame; t= lv->w==lw? lv : rt_crop(lv,lw,lh); tsc[2]&=~0xFFFFFFu;
           static int said; if(!said){ said=1; LOG("gpu: mip %u of %ux%u read from its own render target (sampler pinned to that level)\n",L,lv->w,lv->h); } } } }
+    if(st->shadow && t && t->f.depth) shmap_note(t);
     t=tex_feedback(t);
     int unit=(stage==0? 0 : stage==4? 1 : 2)*32+i; if(!mb) glActiveTexture(GL_TEXTURE0+unit);
     /* the shader's sampler type wins */
@@ -3307,9 +3320,9 @@ void r3d_draw_gl(GpuChannel* ch, int indexed, u32 topology, u32 first, u32 count
   g_draw_layered=vs->si.writes_layer || (gs && gs->si.writes_layer);
   TM(TM_STATE,bind_framebuffer(ch));
   { extern int g_opt_diag; if(g_opt_diag) rt_note_writer(ch,fs,code); }
-  if(g_nrt && g_rt[0]){ g_last_cw=g_rt[0]->w; g_last_ch=g_rt[0]->h; }
-  { extern int g_opt_shadows; /* shadows=0: skip depth-only passes at a different size (shadow maps) */
-    if(!g_opt_shadows && !g_nrt && g_zt && (g_zt->w!=g_last_cw || g_zt->h!=g_last_ch)){ trace_note("DRAW SKIPPED: shadow\n");
+  if(g_nrt && g_zt) g_zt->with_color=1;
+  { extern int g_opt_shadows; /* shadows=0: skip the draws into shadow maps */
+    if(!g_opt_shadows && !g_nrt && g_zt && !g_zt->with_color && shmap_has(g_zt->gva)){ trace_note("DRAW SKIPPED: shadow\n");
       /* ...and clear the map to far once a frame so it reads as fully lit and not black. far is 0 with reversed Z
          (GREATER/GEQUAL test): sonic frontiers' shadow maps cleared to 1.0 put the whole world in shadow */
       { extern int g_frames; if(g_zt->skipclr!=g_frames+1){ g_zt->skipclr=g_frames+1;
