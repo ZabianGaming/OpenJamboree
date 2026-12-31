@@ -100,7 +100,9 @@ https://github.com/adriadam10/mkw-recomp). `docs/MKW_RECOMP_STUDY.md` holds the 
   result is in the docs, and at the latest when its branch is merged. Keep one longer only while a test or an open bug
   needs it, and name it in that bug's entry. Delete only your own branch's test folders.
 - Before deleting, check for links to shared folders (`deps`, `runtime`, `tools`) and remove the link itself first.
-  Never delete live data: playable installs, a `save-library`, or tools and setup copies that current tests use.
+  Never delete live data: playable installs, saves (a `save-library`'s `checkpoints/` and the `playthrough/` copy the replay
+  script uses), or tools and setup copies that current tests use. The rest of a `save-library`, such as `runs/`, is
+  test output like any other.
   Move a worktree's own saves to the shared library before removing the worktree.
 - Test from the source checkout and the branch's playable install; that is the main testing environment. Don't build release
   packages (`launcher/make_release.ps1`, output in `dist/`) as part of normal work. Build one only when setup or packaging
@@ -119,10 +121,16 @@ https://github.com/adriadam10/mkw-recomp). `docs/MKW_RECOMP_STUDY.md` holds the 
   the owner's pad and keyboard ignored, so tests don't interrupt someone using the PC. Don't launch the game in the
   foreground (`-Foreground`, or `Recomp.exe` directly) unless the owner says it's fine at that time.
 - Record each bug's evidence, cause and fix in `docs/JAMBOREE_PORT.md` in the same PR as the fix.
+- The docs in the repo are the lasting record; local test output is not. Write what a screenshot, log or measurement showed
+  into the docs (scene, renderer, build, result), then delete the file in the same iteration. Don't make archive or
+  evidence folders. Keep a file only while an open bug or an open owner check needs it, name it in that entry, and delete it when the
+  entry closes.
+- Compare against a fresh capture from the current build, never an old saved screenshot. An old one shows an old version, and
+  using it can hide something that has broken since.
 - When staging multiple replays of one build, share its binary snapshot on the same volume. Give each replay
   its own working saves and logs. Use a fresh shader cache for cold-load comparisons. See the developer guide.
 - End each completed iteration with a [scratch cleanup pass](docs/DEVELOPER_GUIDE.md#end-of-iteration-scratch-cleanup).
-  Record the result and save the needed evidence first. Preview and clear expendable replay artifacts, package
+  Record the result in the docs first. Preview and clear expendable replay artifacts, package
   staging folders, and temporary builds from the iteration. Check any older scratch folders used in the batch
-  and clear artifacts that have been superseded. Keep checkpoints, saves, logs, evidence for open bugs, and
+  and clear artifacts that have been superseded. Keep checkpoints, saves, files an open bug names, and
   caches or builds the next batch needs. Record any large retained files and why they are still useful.

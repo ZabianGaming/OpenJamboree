@@ -2750,9 +2750,8 @@ The follow-up Bay entry reached Free Play on the updated renderer and recorded a
 own warmed caches (bug 51).
 
 Minigame Bay, Free Play, "All" list, 2026-11-26/27, background mode with CPU opponents on Easy and the test
-player pressing A only when the screen waits. The sweep captured a frame about every 1.3 s. The local evidence
-at `_work/save-library/evidence/mg/NNN` now keeps representative frames for each tested game and the full
-sequences for Hot Cross Blocks (6), Luigi Rescue Operation (64) and Jr.'s Jauntlet (72).
+player pressing A only when the screen waits. The sweep captured a frame about every 1.3 s. The pictures
+were deleted on 2026-12-31; the results are below.
 Index = position in the 14 x 8 list.
 
 - **Played to the results: 107 of 112.** The other 5 (indices 73-77) were locked ("?") on that save and were played on 2026-12-29 (above).

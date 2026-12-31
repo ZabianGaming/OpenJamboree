@@ -578,9 +578,9 @@ Add `-Wait` to `-Close` before capturing a checkpoint or starting another replay
 The command waits up to ten seconds for the game process chain to exit and checks
 the replay log for a normal shutdown.
 
-Once a dated replay is complete, keep the small set of evidence needed for review and record the
-result in the port notes. Move selected screenshots into the evidence folder to avoid storing them twice.
-Preview and clear generated artifacts by replay name. The script
+Once a dated replay is complete, record what it showed in the port notes, then delete the replay with its screenshots
+and logs. Keep a file only while an open bug or owner check names it. To clear only the large generated files of a
+replay still in use, run the script below with its name. The script
 keeps logs and saves, including text traces within the capture directory. It clears an isolated
 NVIDIA driver cache in the replay's `nvcache` folder, the Vulkan shader cache and dumps in
 `Jamboree_nvn/cache`, and the replay's `astc_cache` texture pack. The Vulkan translator log stays with the replay.
@@ -597,13 +597,14 @@ tools/dev/finish-replay.ps1 -Replay minigame-bay-20261127-001232143 -Binaries -A
 
 Keep a list of the scratch folders used in the current iteration. Before closing it out:
 
-1. Record the results in the roadmap and local handoff. Save the relevant logs, measurements, checkpoints,
-   and the smallest set of captures that shows the result. Identify any shader or pipeline cache planned for reuse.
+1. Record the results in the roadmap and local handoff. Write down what the logs, measurements
+   and captures showed, and save new checkpoints. Identify any shader or pipeline cache planned for reuse.
 2. Preview completed replays with `tools/dev/finish-replay.ps1 -GameDir <isolated-game-dir>` or `-Replay <name>`.
    Review the list, then repeat with `-Apply`. Add `-Binaries` in both calls if the replay's runtime is expendable.
 3. Review this iteration's packaging and build folders and any older scratch folders used in the batch. Clear
    temporary build output and duplicate extracted packages after checking the retained ZIP or the means to rebuild
-   them. Preserve the evidence, saves and checkpoints from completed playtests. Clear superseded caches only after
+   them. Delete screenshots and logs that are written up, unless an open bug names them.
+   Preserve saves and checkpoints. Clear superseded caches only after
    checking which ones the handoff calls for. Old test builds can go too: a committed version can be built again.
    Look for links to shared folders (`deps`, `runtime`, `tools`) inside a folder before deleting it, and remove
    the link itself first, or the shared folder is emptied with it.
@@ -611,7 +612,8 @@ Keep a list of the scratch folders used in the current iteration. Before closing
    paths, so the preview's file sizes can exceed the amount of disk space recovered.
 
 Keep this pass inside the branch checkout's `_work` folder. Check resolved paths before moving or removing
-directories. The branch playtest install and shared save library are outside this cleanup scope.
+directories. The branch playtest install and the shared library's checkpoints are outside this cleanup scope; replays you made in its
+`runs` folder are not.
 
 ### Board-load timing
 
