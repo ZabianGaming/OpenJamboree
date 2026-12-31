@@ -223,7 +223,9 @@ static void q_post_run(void *arg) {
     qpost *p = arg;
     if (p->kind == 0) {
         uint64_t v = 0;
-        if (vkGetQueryPoolResults(g_vk.dev, R0.qp, p->q, 1, sizeof v, &v, sizeof v, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) g_vis_acc += v;
+        if (vkGetQueryPoolResults(g_vk.dev, R0.qp, p->q, 1, sizeof v, &v, sizeof v, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+            uint32_t bits = (uint32_t)p->addr; float area; memcpy(&area, &bits, 4);   // counted in the game's own pixels at any resolution scale
+            g_vis_acc += area > 0 && area != 1 ? (uint64_t)(v / area + 0.5) + (v && v < area * 0.5) : v; }
         atomic_store(&g_qbusy[p->q], 0);
     } else if (p->kind == 1) g_vis_acc = 0;
     else {
@@ -234,6 +236,7 @@ static void q_post_run(void *arg) {
     free(p);
 }
 static void q_post(int kind, uint32_t q, uint64_t addr) { qpost *p = malloc(sizeof *p); p->kind = kind; p->q = q; p->addr = addr; vks_post_fn(q_post_run, p); }
+static void q_done(void);   // ends the open query
 static int q_alloc(void) {
     for (int round = 0; round < 2; round++) {
         for (uint32_t k = 0; k < NQ; k++) { uint32_t q = (g_qnext + k) % NQ; if (!atomic_load(&g_qbusy[q])) { g_qnext = q + 1; atomic_store(&g_qbusy[q], 1); vkResetQueryPool(g_vk.dev, R0.qp, q, 1); return (int)q; } }
@@ -249,8 +252,14 @@ typedef struct {
     VkImageView dv; vkt_image *di; VkFormat df; int hd, hs; uint32_t dw, dh, dnl, dlv, dl0;
     uint32_t w, h; uint8_t samples;
     int query;
+    float sx, sy;   // what one of the game's pixels measures in these targets (the resolution scale; 1 at 100%)
 } pass_t;
-static pass_t P = {.query = -1};
+static pass_t P = {.query = -1, .sx = 1, .sy = 1};
+static void q_done(void) {
+    if (P.query < 0) return;
+    float area = P.sx * P.sy; uint32_t bits; memcpy(&bits, &area, 4);
+    vkCmdEndQuery(vks_cb(), R0.qp, (uint32_t)P.query); q_post(0, (uint32_t)P.query, bits); P.query = -1;
+}
 static uint32_t mipd(uint32_t s, uint32_t l) { s >>= l; return s ? s : 1; }
 
 // The dump frame's colour targets as they stand when each pass ends (a target the game uses for a moment is something else by the end of the frame):
@@ -322,7 +331,7 @@ static void pass_end(void) {
     if (!P.open) return;
     VkCommandBuffer cb = vks_cb();
     vkq_close(cb);
-    if (P.query >= 0) { vkCmdEndQuery(cb, R0.qp, (uint32_t)P.query); q_post(0, (uint32_t)P.query, 0); P.query = -1; }
+    q_done();
     vkCmdEndRendering(cb);
     if (g_gt_on) { char nm[40]; snprintf(nm, sizeof nm, "%s fs %s", g_gt_fmt, g_gt_fs); gt_mark(cb, 'p', g_gt_w, g_gt_h, g_st.draws - g_gt_d0, nm); }
     g_pass_in_frame++; vkq_reset_if(cb);
@@ -446,7 +455,30 @@ static VkImageView att_view(vkt_image *im, const tex_t *t, const view_t *v, int 
     VkImageViewType vt = n > 1 || is3d || im->layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
     return vkt_view_raw_(im, f, vt, level, 1, b0, n, depth ? im->aspect : VK_IMAGE_ASPECT_COLOR_BIT, NULL);
 }
+// The resolution scale: every target of a pass gets the same one, the wanted one when all of them can have it, else the game's own size. An image is resized
+// here, at its first use as a target after a change, with what it holds (vk_scale.inc)
+static void targets_scale(void) {
+    vkt_image *im[9]; int n = 0; float s = vkt_want_scale(); int fit = 1;
+    for (int i = 0; i <= 8; i++) {
+        const tex_t *t = i < 8 ? (i < S->nrt && S->has_ct[i] ? &S->ct[i] : NULL) : S->has_dt ? &S->dt : NULL;
+        if (!t || !(im[n] = vkt_resolve(t))) continue;
+        if (!(im[n]->usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))) continue;   // not attached (pass_targets)
+        im[n]->target = 1; fit &= vkt_can_scale(im[n], s); n++;
+    }
+    for (int i = 0; i < n; i++) {
+        if (!fit && s != 1 && im[i]->unfit != s) {   // the others follow, or the pair would change size with every pass
+            im[i]->unfit = s;
+            static int nl; if (n > 1 && nl++ < 16) VKLOG("render target ser=%llu %ux%u %s stays at the game's size: a target drawn together with it cannot be resized", (unsigned long long)im[i]->serial, im[i]->nw, im[i]->nh, im[i]->fi->name);
+        }
+        float to = fit ? s : 1;
+        if (im[i]->scale == to) continue;
+        pass_end();
+        if (!vkt_rescale(im[i], to, vks_cb()) && fit) { fit = 0; i = -1; }   // no memory: all of them at 100%
+    }
+}
 static void pass_targets(void) {
+    if (g_vkt_scaling) targets_scale();
+    P.sx = P.sy = 1;
     memset(P.cv, 0, sizeof P.cv); memset(P.ci, 0, sizeof P.ci); memset(P.cf, 0, sizeof P.cf);
     P.dv = VK_NULL_HANDLE; P.di = NULL; P.df = VK_FORMAT_UNDEFINED; P.hd = P.hs = 0; P.ncolor = 0; P.any = 0;
     P.w = P.h = 16384; P.samples = 1;
@@ -468,7 +500,8 @@ static void pass_targets(void) {
         if (!P.cv[i]) continue;
         P.ci[i] = im; P.ncolor = i + 1; P.any = 1; td_note(im);
         if (P.cw[i] < P.w) P.w = P.cw[i]; if (P.ch[i] < P.h) P.h = P.ch[i];
-        P.samples = (uint8_t)im->samples;
+        P.samples = (uint8_t)im->samples; im->target = 1;
+        if (im->scale != 1) { P.sx = (float)P.cw[i] / mipd(im->nw, P.clv[i]); P.sy = (float)P.ch[i] / mipd(im->nh, P.clv[i]); }
     }
     if (S->has_dt) {
         const tex_t *t = &S->dt; vkt_image *im = vkt_resolve(t);
@@ -477,7 +510,8 @@ static void pass_targets(void) {
             if (P.dv) {
                 P.di = im; P.hd = (im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0; P.hs = (im->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) != 0; P.any = 1;
                 if (P.dw < P.w) P.w = P.dw; if (P.dh < P.h) P.h = P.dh;
-                P.samples = (uint8_t)im->samples;
+                P.samples = (uint8_t)im->samples; im->target = 1;
+                if (im->scale != 1 && P.sx == 1) { P.sx = (float)P.dw / mipd(im->nw, P.dlv); P.sy = (float)P.dh / mipd(im->nh, P.dlv); }
             }
         } else if (im) RED_ONCE(11, "depth target format %#x cannot be a depth attachment: not attached", t->d.format);
     }
@@ -589,9 +623,16 @@ static void clear_pass(VkImageView v, VkFormat f, int ds, int cd, int cs, VkRect
     vkCmdBeginRendering(cb, &ri); vkCmdEndRendering(cb);
     g_st.clears++;
 }
+// A stretch of the game's pixels in a larger or smaller target: its ends rounded, so that neighbours meet; never empty unless it was
+static void span_scale(int64_t *a, int64_t *b, float s) {
+    if (s == 1 || *b <= *a) return;
+    int64_t x = llroundf(*a * s), y = llroundf(*b * s); if (y <= x) y = x + 1;
+    *a = x; *b = y;
+}
 static int scissor_rect(uint32_t w, uint32_t h, VkRect2D *r) {   // the scissor within a w × h target; 0 when empty
     int64_t x0 = 0, y0 = 0, x1 = w, y1 = h;
-    if (S->has_sc) { x0 = S->sc.x > 0 ? S->sc.x : 0; y0 = S->sc.y > 0 ? S->sc.y : 0; x1 = (int64_t)S->sc.x + S->sc.w; y1 = (int64_t)S->sc.y + S->sc.h; if (x1 > w) x1 = w; if (y1 > h) y1 = h; }
+    if (S->has_sc) { x0 = S->sc.x > 0 ? S->sc.x : 0; y0 = S->sc.y > 0 ? S->sc.y : 0; x1 = (int64_t)S->sc.x + S->sc.w; y1 = (int64_t)S->sc.y + S->sc.h;
+        span_scale(&x0, &x1, P.sx); span_scale(&y0, &y1, P.sy); if (x1 > w) x1 = w; if (y1 > h) y1 = h; }
     if (x1 <= x0 || y1 <= y0) return 0;
     *r = (VkRect2D){{(int32_t)x0, (int32_t)y0}, {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)}};
     return 1;
@@ -883,6 +924,8 @@ static VkImageView img_view(int tid, const vks_bind *b) {   // a storage image: 
     if (tid <= 0 || !vkt_reg_copy(tid, &r) || r.gone || r.t.d.target == NVN_TEXTURE_TARGET_BUFFER) return VK_NULL_HANDLE;
     { void nvn_pool_gpu_written(const void *pool); nvn_pool_gpu_written(r.t.pool); }
     vkt_image *im = vkt_resolve(&r.t);
+    if (im && !im->fixed) {   // read and written by position: at the game's size from its next use as a target. The flag alone says nothing, the game's 3D scene has it too
+        im->fixed = 1; if (im->scale != 1) VKLOG("render target ser=%llu %ux%u %s is also a storage image: it goes back to the game's size", (unsigned long long)im->serial, im->nw, im->nh, im->fi->name); }
     if (!im) return VK_NULL_HANDLE;
     if (!(im->usage & VK_IMAGE_USAGE_STORAGE_BIT)) { RED_ONCE(32, "image binding of texture ID %d (format %#x) whose image has no storage use: writes are lost", tid, r.t.d.format); return VK_NULL_HANDLE; }
     uint32_t level = r.has_view && r.v.set_levels ? r.v.base_level : 0, b0 = r.has_view && r.v.set_layers ? r.v.min_layer : 0;
@@ -966,7 +1009,38 @@ static VkDescriptorBufferInfo ubo_info(const p_bind_buf *u) {
 // shader writes (each use notes a write-back), bindings that dereference live guest uniform buffers, and anything unknown
 static uint64_t g_bver[6];
 static uint64_t g_n_set_reused;
-static struct { const vks_shader *sh; const void *rs; uint64_t ver, seq; LONG regen; uint32_t pgen, binst; VkDescriptorSet ds; } g_lset[6];
+static struct { const vks_shader *sh; const void *rs; uint64_t ver, seq; LONG regen; uint32_t pgen, binst; VkDeviceSize sup; VkDescriptorSet ds; } g_lset[6]; static VkDeviceSize g_sup_at;   // the support buffer's copy for the set being written
+// The support buffer in Ryujinx's layout: a copy per set of scales. The shaders divide the pixel position by entry 0, and multiply the positions of the
+// texels they fetch by the texture's entry (vks_bind.scale_at). A negative one adds the pixel's own place within the game's pixel: for a texture as large as
+// the targets, so that a pass over the whole picture reads every texel of it and not one in four
+enum { SUPPORT_STEP = 1536, SUPPORT_N = 256, SUPPORT_ENTRIES = 73 };
+static float g_sup[SUPPORT_N][SUPPORT_ENTRIES]; static int g_nsup;
+static uint64_t sampled_handle(int st, const vks_bind *b, uint32_t offset);
+static VkDeviceSize support_find(const float v[SUPPORT_ENTRIES]) {
+    static int last; if (last < g_nsup && !memcmp(g_sup[last], v, sizeof g_sup[0])) return (VkDeviceSize)last * SUPPORT_STEP;
+    int i = 0; while (i < g_nsup && memcmp(g_sup[i], v, sizeof g_sup[0])) i++;
+    if (i == g_nsup) {
+        if (i == SUPPORT_N) { RED_ONCE(44, "more than %d sets of resolution scales in one run: some effects read the wrong pixels", SUPPORT_N); return 0; }
+        memcpy(g_sup[i], v, sizeof g_sup[0]); g_nsup++;
+        uint8_t *p = (uint8_t *)R0.support_m.map + i * SUPPORT_STEP; memset(p, 0, SUPPORT_STEP);
+        for (int k = 0; k < SUPPORT_ENTRIES; k++) memcpy(p + 192 + 16 * k, &v[k], 4);
+    }
+    last = i; return (VkDeviceSize)i * SUPPORT_STEP;
+}
+static VkDeviceSize support_at(const vks_shader *sh, int st) {
+    if (!g_vkt_scaling) return 0;   // the first set: every entry 1
+    float v[SUPPORT_ENTRIES]; for (int i = 0; i < SUPPORT_ENTRIES; i++) v[i] = 1;
+    if (st == VKS_FS && P.any) v[0] = P.sx;
+    for (int i = 0; i < sh->nb; i++) {
+        const vks_bind *b = &sh->b[i]; if (!b->scale_at || b->count != 1) continue;
+        VkImageLayout l; vkt_image *im = NULL; int tid = (int)(sampled_handle(st, b, 0) & 0xfffff);
+        if (!tid || !tex_view_m(tid, b, &l, &im) || !im || im->scale == 1) continue;
+        if (b->scale_at == VKS_NO_SCALE) { static int n; if (n++ < 8) VKRED("shader %s fetches texels of a resized target by position, without a scale entry (binding %u, ser%llu %ux%u): it reads the wrong ones", sh->key, b->binding, (unsigned long long)im->serial, im->nw, im->nh); continue; }
+        float s = (float)im->w / im->nw;
+        v[b->scale_at] = st == VKS_FS && P.any && s > 1 && s == P.sx && im->nw == (uint32_t)lroundf(P.w / P.sx) && im->nh == (uint32_t)lroundf(P.h / P.sy) ? -s : s;
+    }
+    return support_find(v);
+}
 // Descriptor set of stage st's shader, filled from the current bindings
 static int g_dl_on = -1;   // NXRT_VK_DRAWLOG (draw_log below)
 static char g_dl[8][17]; static int g_ndl;
@@ -1000,13 +1074,14 @@ extern volatile LONG g_vkt_reg_gen;
 static VkDescriptorSet write_set(const vks_shader *sh, int st, int *swrites) {
     PH0();
     static int on = -1; if (on < 0) on = vkc_int("set_reuse", 1);
+    g_sup_at = support_at(sh, st);
     uint64_t seq = vks_take_seq(); LONG regen = g_vkt_reg_gen; uint32_t pgen = vkm_pool_gen(), binst = sh->drv_read[0] && st != 5 ? g_draw_binst : 0;
     if (on && st >= 0 && st < 6 && g_vk.has.checkpoints < 2 && !g_dl_on && sh->ds_reuse) {
-        if (g_lset[st].ds && g_lset[st].sh == sh && g_lset[st].rs == S && g_lset[st].ver == g_bver[st] && g_lset[st].seq == seq && g_lset[st].regen == regen && g_lset[st].pgen == pgen && g_lset[st].binst == binst) {
+        if (g_lset[st].ds && g_lset[st].sh == sh && g_lset[st].rs == S && g_lset[st].ver == g_bver[st] && g_lset[st].seq == seq && g_lset[st].regen == regen && g_lset[st].pgen == pgen && g_lset[st].binst == binst && g_lset[st].sup == g_sup_at) {
             PD("descriptor set st%d shader=%s set=%p reused", st, sh->key, (void *)g_lset[st].ds);
             g_n_set_reused++; PH1(PH_WSET); return g_lset[st].ds; }
         VkDescriptorSet r = write_set_(sh, st, swrites);
-        g_lset[st].sh = sh; g_lset[st].rs = S; g_lset[st].ver = g_bver[st]; g_lset[st].seq = seq; g_lset[st].regen = regen; g_lset[st].pgen = pgen; g_lset[st].binst = binst; g_lset[st].ds = r;
+        g_lset[st].sh = sh; g_lset[st].rs = S; g_lset[st].ver = g_bver[st]; g_lset[st].seq = seq; g_lset[st].regen = regen; g_lset[st].pgen = pgen; g_lset[st].binst = binst; g_lset[st].sup = g_sup_at; g_lset[st].ds = r;
         PH1(PH_WSET); return r;
     }
     VkDescriptorSet r = write_set_(sh, st, swrites); PH1(PH_WSET); return r;
@@ -1115,7 +1190,7 @@ static VkDescriptorSet write_set_(const vks_shader *sh, int st, int *swrites) {
         switch (b->type) {
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: {
             VkDescriptorBufferInfo *o = &bi[nw]; *o = (VkDescriptorBufferInfo){R0.zero, 0, ZERO_SIZE};
-            if (b->kind == VKB_SUPPORT) *o = (VkDescriptorBufferInfo){R0.support, 0, SUPPORT_SIZE};
+            if (b->kind == VKB_SUPPORT) *o = (VkDescriptorBufferInfo){R0.support, g_sup_at, SUPPORT_SIZE};
             else if (b->kind == VKB_CBUF && b->reg == DMSH_PUSH_BANK - 3) {
                 VkBuffer ab; VkDeviceSize ao; uint8_t *d = arena(DMSH_PUSH_SIZE, g_vk.props.limits.minUniformBufferOffsetAlignment, &ab, &ao);
                 if (d) { memcpy(d, S->push[st == 5], DMSH_PUSH_SIZE); *o = (VkDescriptorBufferInfo){ab, ao, DMSH_PUSH_SIZE}; }
@@ -1418,6 +1493,7 @@ static void draw(const p_draw *dw, const p_draw_idx *di) {
     VkRect2D sc; if (!scissor_rect(tw, th, &sc)) { if (!S->rast_discard) return; sc = (VkRect2D){{0, 0}, {tw, th}}; }
     VkViewport vp = S->has_vp ? (VkViewport){S->vp[0][0], S->vp[0][1], S->vp[0][2], S->vp[0][3], S->dr[0], S->dr[1]} : (VkViewport){0, 0, (float)tw, (float)th, S->dr[0], S->dr[1]};
     if (vp.width <= 0 || vp.height == 0) return;
+    if (P.any && S->has_vp) { vp.x *= P.sx; vp.width *= P.sx; vp.y *= P.sy; vp.height *= P.sy; }
     int flip = !g_origin_ll;
     { uint32_t sw; memcpy(&sw, S->vp_sw[0], 4);
       if (sw == 0x100) flip = !flip;   // NEGATIVE_Y: clip y negated, the viewport flipped about its centre
@@ -1769,6 +1845,13 @@ void vkr_update(uint64_t d, uint64_t n, const uint8_t *data) {
 }
 
 // ---------- Texture copies and clears (nvn_mtl.m copy_b2t, copy_t2b, copy_t2t, clear_tex) ----------
+// The game writes into this texture by position: it keeps the game's size from now on
+static void keep_size(vkt_image *im) {
+    if (im->fixed) return;
+    im->fixed = 1;
+    if (im->target) { static int n; if (n++ < 8) VKLOG("render target ser=%llu %ux%u %s is also written from a buffer: it stays at the game's size", (unsigned long long)im->serial, im->nw, im->nh, im->fi->name); }
+    if (im->scale != 1) { pass_end(); vkt_rescale(im, 1, vks_cb()); }
+}
 static const tex_t *snap(const tex_t *t) { return t && t->magic == MAGIC('T', 'E', 'X', 0) && t->serial ? t : NULL; }
 // A transfer on an image: GENERAL images stay so; a sampled-only image goes to the transfer layout and back to its resting one
 static VkImageLayout xfer_in(VkCommandBuffer cb, vkt_image *im, int dst) {
@@ -1806,6 +1889,7 @@ static void copy_b2t(const p_copy_b2t *c) {
     int is3d = t->d.target == NVN_TEXTURE_TARGET_3D, nz = c->r.depth > 0 ? c->r.depth : 1;
     VkBuffer b; VkDeviceSize o;
     if (!vkm_use(c->src, img * nz, &b, &o)) { RED_ONCE(82, "buffer→texture copy source is in no memory pool"); return; }
+    keep_size(im);
     // a storage-backed texture gets the bytes in its storage too (hle_nvn.c nvn_tex_mirror_b2t), or the next upload from there would drop them
     if (im->cls == VKT_STORAGE && !is3d && nvn_tex_mirror_b2t(t, level, layer0, &c->r, (const uint8_t *)(uintptr_t)c->src, row, img)) RED_ONCE(83, "a buffer→texture copy into a storage-backed texture could not be written into its storage");
     pass_end();
@@ -1833,6 +1917,12 @@ static void copy_t2b(const p_copy_b2t *c) {
     if (!vkm_use(c->src, img * nz, &b, &o)) { RED_ONCE(86, "texture→buffer copy destination is in no memory pool"); return; }
     pass_end();
     VkCommandBuffer cb = vks_cb(); barrier_all(cb);
+    vkt_image *small = NULL;
+    if (im->scale != 1) {   // the game reads its own size
+        small = vkt_native_copy(im, level, layer0 + c->r.zoffset, (uint32_t)nz, cb);
+        if (!small) { RED_ONCE(97, "texture→buffer copy of a resized %s target: not copied", im->fi->name); return; }
+        im = small;
+    }
     VkImageLayout l = xfer_in(cb, im, 0);
     VkBufferImageCopy rg[64]; int n = 0;
     for (int z = 0; z < (is3d ? 1 : nz) && n < 64; z++)
@@ -1840,6 +1930,7 @@ static void copy_t2b(const p_copy_b2t *c) {
                                       {c->r.xoffset, c->r.yoffset, is3d ? c->r.zoffset : 0}, {(uint32_t)c->r.width, (uint32_t)c->r.height, is3d ? (uint32_t)nz : 1}};
     vkCmdCopyImageToBuffer(cb, im->img, l, b, (uint32_t)n, rg);
     xfer_out(cb, im, l);
+    vkt_native_done(small);
     vkm_gpu_wrote(c->src, img * nz);   // NVN pools are coherent with the CPU: the bytes reach guest memory when the submission completes
 }
 // M6 phase B: a GPU copy into a texture whose content comes from its storage (VKT_STORAGE), from a source whose content is the GPU's: the destination region is read back
@@ -1871,6 +1962,13 @@ static void mirror_readback(VkCommandBuffer cb, vkt_image *im, const tex_t *t, u
     vks_post_fn(mirror_land, m);   // before the arena chunk is returned (subres_done is posted at the end of the submission)
     g_st.tex_copies++;
 }
+static void region_scale(const vkt_image *im, uint32_t level, NVNcopyRegion *r) {   // the game's region of a level in the image's own texels
+    if (im->scale == 1) return;
+    uint32_t w = mipd(im->w, level), h = mipd(im->h, level);
+    int64_t x0 = r->xoffset, x1 = x0 + r->width, y0 = r->yoffset, y1 = y0 + r->height;
+    span_scale(&x0, &x1, (float)w / mipd(im->nw, level)); span_scale(&y0, &y1, (float)h / mipd(im->nh, level));
+    r->xoffset = (int)x0; r->width = (int)(x1 - x0); r->yoffset = (int)y0; r->height = (int)(y1 - y0);
+}
 static void copy_t2t(const p_copy_t2t *c) {
     const tex_t *st = snap(c->src), *dt = snap(c->dst); if (!st || !dt) return;
     PD("copy ser%llu %dx%d -> ser%llu %dx%d flags %#x", (unsigned long long)st->serial, c->sr.width, c->sr.height, (unsigned long long)dt->serial, c->dr.width, c->dr.height, c->flags);
@@ -1896,6 +1994,11 @@ static void copy_t2t(const p_copy_t2t *c) {
     else if (d->cls == VKT_STORAGE) rb = 1;   // the source's content is the GPU's: read back after the copy (nvn_mtl.m mirror_readback)
     pass_end();
     VkCommandBuffer cb = vks_cb(); barrier_all(cb);
+    // The resolution scale: a whole picture copied from a resized target makes its copy that size too; then every position is each image's own
+    if (s->scale != d->scale && s->cls == VKT_GPU && !c->dr.xoffset && !c->dr.yoffset && (uint32_t)c->dr.width >= mipd(d->nw, dl) && (uint32_t)c->dr.height >= mipd(d->nh, dl) && vkt_can_scale(d, s->scale)) vkt_rescale(d, s->scale, cb);
+    NVNcopyRegion sr = c->sr, dr = c->dr;
+    region_scale(s, sl, &sr); region_scale(d, dl, &dr);
+    if (same && (s->scale != 1 || d->scale != 1)) same = sr.width == dr.width && sr.height == dr.height;
     VkImageLayout ls = xfer_in(cb, s, 0), ld = s == d ? ls : xfer_in(cb, d, 1);
     if (s == d && ls != VK_IMAGE_LAYOUT_GENERAL) { RED_ONCE(92, "a texture copied into itself outside the GENERAL layout: not copied"); xfer_out(cb, s, ls); return; }
     VkImageAspectFlags sa = copy_aspect(s), da = copy_aspect(d);
@@ -1904,32 +2007,32 @@ static void copy_t2t(const p_copy_t2t *c) {
         vkCmdResolveImage(cb, s->img, ls, d->img, ld, 1, &r);
     } else if (same && s->samples == d->samples) {
         VkImageCopy r[64]; int n = 0;
-        if (s3 || d3) r[n++] = (VkImageCopy){{sa, sl, s3 ? 0 : sz0 + c->sr.zoffset, s3 ? 1 : (uint32_t)nz}, {c->sr.xoffset, c->sr.yoffset, s3 ? c->sr.zoffset : 0},
-                                             {da, dl, d3 ? 0 : dz0 + c->dr.zoffset, d3 ? 1 : (uint32_t)nz}, {c->dr.xoffset, c->dr.yoffset, d3 ? c->dr.zoffset : 0}, {(uint32_t)c->sr.width, (uint32_t)c->sr.height, s3 && d3 ? (uint32_t)nz : 1}};
-        else r[n++] = (VkImageCopy){{sa, sl, sz0 + c->sr.zoffset, (uint32_t)nz}, {c->sr.xoffset, c->sr.yoffset, 0}, {da, dl, dz0 + c->dr.zoffset, (uint32_t)nz}, {c->dr.xoffset, c->dr.yoffset, 0},
-                                    {(uint32_t)c->sr.width, (uint32_t)c->sr.height, 1}};
+        if (s3 || d3) r[n++] = (VkImageCopy){{sa, sl, s3 ? 0 : sz0 + sr.zoffset, s3 ? 1 : (uint32_t)nz}, {sr.xoffset, sr.yoffset, s3 ? sr.zoffset : 0},
+                                             {da, dl, d3 ? 0 : dz0 + dr.zoffset, d3 ? 1 : (uint32_t)nz}, {dr.xoffset, dr.yoffset, d3 ? dr.zoffset : 0}, {(uint32_t)sr.width, (uint32_t)sr.height, s3 && d3 ? (uint32_t)nz : 1}};
+        else r[n++] = (VkImageCopy){{sa, sl, sz0 + sr.zoffset, (uint32_t)nz}, {sr.xoffset, sr.yoffset, 0}, {da, dl, dz0 + dr.zoffset, (uint32_t)nz}, {dr.xoffset, dr.yoffset, 0},
+                                    {(uint32_t)sr.width, (uint32_t)sr.height, 1}};
         vkCmdCopyImage(cb, s->img, ls, d->img, ld, (uint32_t)n, r);
     } else if (!(s->fi->flags & VKF_COMPRESSED) && !(d->fi->flags & VKF_COMPRESSED) && s->samples == 1 && d->samples == 1 && !s3 && !d3 && (sa == da)) {
         // scaling, mirroring or a format change: a blit (nvn_mtl.m draws these: copy_t2t_draw)
-        int x0 = c->dr.xoffset, y0 = c->dr.yoffset, x1 = c->dr.xoffset + c->dr.width, y1 = c->dr.yoffset + c->dr.height;
+        int x0 = dr.xoffset, y0 = dr.yoffset, x1 = dr.xoffset + dr.width, y1 = dr.yoffset + dr.height;
         if (c->flags & NVN_COPY_FLAGS_MIRROR_X_BIT) { int t = x0; x0 = x1; x1 = t; }
         if (c->flags & NVN_COPY_FLAGS_MIRROR_Y_BIT) { int t = y0; y0 = y1; y1 = t; }
         int depth = (sa & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
-        int filt = linear && !depth && (fmt_features(s->fi->vk, 0) & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
+        int filt = (linear || s->scale != d->scale) && !depth && (fmt_features(s->fi->vk, 0) & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
         // A source rectangle past the level's edge (Chomp Wash: x 383..1154 of 1152) is VUID-vkCmdBlitImage-srcOffset-00243.
         // The 2D engine clamps its reads; keep the part inside the level and the matching share of the destination.
-        int sx0 = c->sr.xoffset, sy0 = c->sr.yoffset, sx1 = sx0 + c->sr.width, sy1 = sy0 + c->sr.height;
+        int sx0 = sr.xoffset, sy0 = sr.yoffset, sx1 = sx0 + sr.width, sy1 = sy0 + sr.height;
         int sw = (int)mipd(s->w, sl), sh = (int)mipd(s->h, sl);
         if (sx1 > sw && sx1 > sx0) { x1 = x0 + (int)((int64_t)(x1 - x0) * (sw - sx0) / (sx1 - sx0)); sx1 = sw; }
         if (sy1 > sh && sy1 > sy0) { y1 = y0 + (int)((int64_t)(y1 - y0) * (sh - sy0) / (sy1 - sy0)); sy1 = sh; }
         if (sx0 >= sx1 || sy0 >= sy1) { if (s != d) xfer_out(cb, d, ld); xfer_out(cb, s, ls); return; }
         VkImageBlit r[64]; int n = 0;
         for (int z = 0; z < nz && n < 64; z++)
-            r[n++] = (VkImageBlit){{sa, sl, sz0 + c->sr.zoffset + z, 1}, {{sx0, sy0, 0}, {sx1, sy1, 1}},
-                                   {da, dl, dz0 + c->dr.zoffset + z, 1}, {{x0, y0, 0}, {x1, y1, 1}}};
+            r[n++] = (VkImageBlit){{sa, sl, sz0 + sr.zoffset + z, 1}, {{sx0, sy0, 0}, {sx1, sy1, 1}},
+                                   {da, dl, dz0 + dr.zoffset + z, 1}, {{x0, y0, 0}, {x1, y1, 1}}};
         if (depth && s->fi->vk != d->fi->vk) RED_ONCE(93, "a depth copy between different formats: not copied");
         else vkCmdBlitImage(cb, s->img, ls, d->img, ld, (uint32_t)n, r, filt ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
-    } else RED_ONCE(94, "texture→texture copy case not replayed: %dx%d→%dx%d flags %#x %s→%s samples %u→%u 3D %d→%d", c->sr.width, c->sr.height, c->dr.width, c->dr.height, c->flags,
+    } else RED_ONCE(94, "texture→texture copy case not replayed: %dx%d→%dx%d flags %#x %s→%s samples %u→%u 3D %d→%d", sr.width, sr.height, dr.width, dr.height, c->flags,
                     s->fi->name, d->fi->name, (unsigned)s->samples, (unsigned)d->samples, s3, d3);
     if (s != d) xfer_out(cb, d, ld);
     xfer_out(cb, s, ls);
@@ -1944,15 +2047,16 @@ static void clear_tex(const p_clear_tex *c) {
     if (lv >= im->levels) return;
     uint32_t w = mipd(im->w, lv), h = mipd(im->h, lv);
     int is3d = im->vtype == VK_IMAGE_VIEW_TYPE_3D, nz = c->r.depth > 0 ? c->r.depth : 1;
+    NVNcopyRegion at = c->r; region_scale(im, lv, &at);
     VkFormat vf = vkf_view_format(t->d.format, c->has_view && c->view.set_format ? c->view.format : t->d.format);
     int depth = (im->aspect & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
     unsigned ch = depth ? 0xf : fmt_channels(vf);
     if ((c->mask & ch) != ch && !depth) RED_ONCE(101, "texture clear with channel mask %#x: cleared whole (a partial mask needs a clear draw)", c->mask);
-    int whole = !c->r.xoffset && !c->r.yoffset && (uint32_t)c->r.width >= w && (uint32_t)c->r.height >= h;
+    int whole = !at.xoffset && !at.yoffset && (uint32_t)at.width >= w && (uint32_t)at.height >= h;
     g_st.clears++;
     if (!whole && (im->usage & (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) && !is3d) {   // a region: a pass with that render area
         VkImageView v = vkt_view_raw_(im, depth ? im->fi->vk : vf, VK_IMAGE_VIEW_TYPE_2D_ARRAY, lv, 1, l0 + c->r.zoffset, (uint32_t)nz, depth ? im->aspect : VK_IMAGE_ASPECT_COLOR_BIT, NULL);
-        VkRect2D r = {{c->r.xoffset, c->r.yoffset}, {(uint32_t)c->r.width, (uint32_t)c->r.height}};
+        VkRect2D r = {{at.xoffset, at.yoffset}, {(uint32_t)at.width, (uint32_t)at.height}};
         VkClearValue val; if (depth) { val.depthStencil.depth = c->c.f[0]; val.depthStencil.stencil = c->c.u[1]; } else val = clear_color_value(vf, c->c.f, c->c.u, c->is_uint);
         if (v) clear_pass(v, depth ? im->fi->vk : vf, depth, 1, 1, r, (uint32_t)nz, val);
         im->content = 1;
@@ -2004,7 +2108,7 @@ static int rc_value(uint64_t a, uint64_t *v) {   // 0: not known at replay
 static void report_counter(uint64_t type, uint64_t addr) {
     if (DM_GAME_RENDER_COND) rc_note(addr, type == NVN_COUNTER_TYPE_TIMESTAMP || type == NVN_COUNTER_TYPE_TIMESTAMP_TOP);
     if (type == NVN_COUNTER_TYPE_SAMPLES_PASSED) {
-        if (P.query >= 0) { vkCmdEndQuery(vks_cb(), R0.qp, (uint32_t)P.query); q_post(0, (uint32_t)P.query, 0); P.query = -1; }
+        q_done();
         q_post(2, 0, addr); return;
     }
     if (type != NVN_COUNTER_TYPE_TIMESTAMP && type != NVN_COUNTER_TYPE_TIMESTAMP_TOP) { static uint32_t seen; if (!(seen >> (type & 31) & 1)) { seen |= 1u << (type & 31); VKRED("counter type %llu is reported as 0 (only timestamps and samples passed are counted)", (unsigned long long)type); } }
@@ -2012,7 +2116,7 @@ static void report_counter(uint64_t type, uint64_t addr) {
 }
 static void reset_counter(uint64_t type) {
     if (type != NVN_COUNTER_TYPE_SAMPLES_PASSED) return;
-    if (P.query >= 0) { vkCmdEndQuery(vks_cb(), R0.qp, (uint32_t)P.query); q_post(0, (uint32_t)P.query, 0); P.query = -1; }
+    q_done();
     q_post(1, 0, 0); S->vis_on = 1;
 }
 
@@ -2471,12 +2575,11 @@ int vkr_init(void) {
     if (!g_vk.has.null_descriptor) VKRED("the device has no null descriptors (VK_EXT_robustness2): unbound textures and images are not replayed correctly");
     VkBufferUsageFlags bu = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     if (mkbuf(ZERO_SIZE, bu, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &R0.zero, &R0.zero_m, "replay zeros") || mkbuf(ZERO_SIZE, bu, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &R0.sink, &R0.sink_m, "replay write sink") ||
-        mkbuf(2048, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &R0.support, &R0.support_m, "support buffer") ||
+        mkbuf(SUPPORT_N * SUPPORT_STEP, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &R0.support, &R0.support_m, "support buffer") ||
         mkbuf(65536 * 24, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &R0.quads, &R0.quads_m, "quad indices") ||
         mkbuf(BOUNCE_SIZE, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &R0.bounce, &R0.bounce_m, "storage bounce")) return -1;
     // the support buffer in Ryujinx's layout (nvn_mtl.m support_buf): render scale 1.0 in each of the 73 entries from byte 192, the rest zero
-    memset(R0.support_m.map, 0, 2048);
-    for (int i = 0; i < 73; i++) { float one = 1.0f; memcpy((uint8_t *)R0.support_m.map + 192 + 16 * i, &one, 4); }
+    { float one[SUPPORT_ENTRIES]; for (int i = 0; i < SUPPORT_ENTRIES; i++) one[i] = 1; support_find(one); }   // the first: no scale
     uint32_t *q = R0.quads_m.map;
     for (uint32_t i = 0; i < 65536; i++) { uint32_t b = 4 * i; q[6 * i] = b; q[6 * i + 1] = b + 1; q[6 * i + 2] = b + 2; q[6 * i + 3] = b; q[6 * i + 4] = b + 2; q[6 * i + 5] = b + 3; }
     VkCommandBuffer cb = vk_once_begin();

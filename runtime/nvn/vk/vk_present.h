@@ -9,7 +9,7 @@ extern "C" {
 
 enum { VKP_AUTO = -1, VKP_FIFO = 0, VKP_MAILBOX = 1, VKP_IMMEDIATE = 2 };
 // What a present shows: the image's view in the layout it rests in between submissions, its size, whether its content is sRGB-encoded in a UNORM view
-typedef struct { VkImageView view; VkImageLayout layout; uint32_t w, h; } vkp_source;
+typedef struct { VkImageView view; VkImageLayout layout; uint32_t w, h; float scale; } vkp_source;   // scale: how many of its texels one of the game's is wide (the resolution scale)
 typedef int (*vkp_resolve_fn)(uint64_t serial, vkp_source *out);   // 1 = the serial has a host image with content (vk_tex.c)
 
 int vkp_init(int mode);                     // after vk_dev_open and vkw_open; creates the swapchain and starts the present thread

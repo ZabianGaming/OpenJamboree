@@ -369,6 +369,9 @@ Two complete 10-turn Raceway parties played themselves in the background, from t
    skip alone would trade a pause for missing pictures.
 5. **An FPS limit.** His game's own frame interval sets the pace, and players choose vsync, mailbox or immediate. Ours keeps the limit OpenGL
    already has and picks vsync up to 60 and mailbox above. As in his port, the menu is drawn in the window's own pass, not into the game's picture.
+6. **The resolution scale stays in the renderer.** He makes the game itself render larger: patches to its code and a changed archive for each game version, plus a
+   bigger memory pool, fixed before the start. Jamboree's setting changes while playing on OpenGL, and dynamic resolution needs that. So our replay
+   gives the game's targets a larger or smaller image and converts sizes and positions (`runtime/nvn/vk/vk_scale.inc`). The game's code, memory and shaders stay as they are.
 
 ## 6. Plan
 

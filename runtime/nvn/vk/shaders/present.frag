@@ -1,5 +1,5 @@
 #version 450
-// Mode 0: the presented texture, bilinear ("Standard"). Mode 2: the same, upscaled sharp: each of the four source texels around the point is sharpened
+// Mode 0: the presented texture, bilinear ("Standard"), from sharp.y x sharp.y points a pixel. Mode 2: the same, upscaled sharp: each of the four source texels around the point is sharpened
 // against its four neighbours by how much contrast they leave room for (strong where the picture is flat, gentle at edges, so no halos), then the four
 // are blended bilinearly; our own, after the idea of contrast-adaptive sharpening. Used only when the window is larger than the picture.
 // Mode 1: the test pattern shown until the replay draws frames: colour bars, a 16:9 grid that shows the letterboxing, and a bar that moves one step per
@@ -8,7 +8,7 @@
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 o;
 layout(set = 0, binding = 0) uniform sampler2D src;
-layout(push_constant) uniform PC { vec4 rect; vec4 misc; vec4 sharp; } pc;   // sharp.x: sharpness 0..1
+layout(push_constant) uniform PC { vec4 rect; vec4 misc; vec4 sharp; } pc;   // sharp.x: sharpness 0..1, sharp.y: points a pixel
 
 vec3 texel(ivec2 q, ivec2 lo, ivec2 hi) { return texelFetch(src, clamp(q, lo, hi), 0).rgb; }
 vec3 sharpened(ivec2 q, ivec2 lo, ivec2 hi, float peak) {
@@ -21,7 +21,14 @@ vec3 sharpened(ivec2 q, ivec2 lo, ivec2 hi, float peak) {
 }
 
 void main() {
-    if (pc.misc.x < 0.5) { o = vec4(texture(src, uv).rgb, 1.0); return; }
+    if (pc.misc.x < 0.5) {
+        int n = int(pc.sharp.y);
+        if (n < 2) { o = vec4(texture(src, uv).rgb, 1.0); return; }
+        vec2 dx = dFdx(uv) / n, dy = dFdy(uv) / n; vec3 c = vec3(0.0);   // drawn larger than the window: the mean of n x n points under this pixel
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) c += texture(src, uv + dx * (x - 0.5 * (n - 1)) + dy * (y - 0.5 * (n - 1))).rgb;
+        o = vec4(c / (n * n), 1.0);
+        return;
+    }
     if (pc.misc.x > 3.5) { o = vec4(0.0, 0.0, 0.0, pc.misc.y); return; }
     if (pc.misc.x > 2.5) { o = texelFetch(src, ivec2(uv * vec2(textureSize(src, 0))), 0); return; }
     if (pc.misc.x > 1.5) {

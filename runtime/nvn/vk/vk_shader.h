@@ -12,6 +12,7 @@ extern "C" {
 enum { VKS_VS = 0, VKS_FS = 1, VKS_GS = 2, VKS_TCS = 3, VKS_TES = 4, VKS_CS = 5 };   // NVNshaderStage
 enum { VKB_SUPPORT = 1, VKB_CBUF, VKB_C1, VKB_DRV, VKB_SBUF, VKB_TEX, VKB_TBUF, VKB_IMG, VKB_UBOP, VKB_SBUF_UBO, VKB_UNKNOWN, VKB_TEX_UBO };
 enum { VKB_SAMP_NONE = 0, VKB_SAMP_TEX, VKB_SAMP_SLOT, VKB_SAMP_ID, VKB_SAMP_UBO };
+enum { VKS_NO_SCALE = 255 };   // vks_bind.scale_at: fetched without a scale entry
 enum { VKS_CT_FLOAT = 0, VKS_CT_UINT, VKS_CT_INT };
 enum { VKSH_VAR_INTERFACE = 0, VKSH_VAR_FETCH, VKSH_VAR_VARYING };
 
@@ -23,6 +24,7 @@ typedef struct {
     // the image the shader declares (SPIR-V OpTypeImage): view type, sampled type, depth comparison, multisample
     VkImageViewType vtype; uint8_t ct, depth, ms, dim;
     uint8_t dref, plain, fetch;   // sampling with or without depth comparison, and unfiltered texel fetches
+    uint8_t scale_at;          // fetched by position, or asked for its size: the support buffer's scale entry it goes by (vk_replay.c support_at); 0 = neither
 } vks_bind;
 
 typedef struct vks_shader {

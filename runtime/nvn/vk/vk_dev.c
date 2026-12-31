@@ -652,14 +652,17 @@ void vk_retire(void (*fn)(void *), void *arg) {
 }
 void vk_retire_poll(void) {
     uint64_t done = g_vk.dev ? vk_tl_value() : UINT64_MAX;
-    uint64_t vks_oldest_recording(uint64_t *assigned);
+    uint64_t vks_oldest_recording(uint64_t *assigned), vks_take_seq(void);
+    // What follows is one look at the submissions, and freeing takes a while: an entry added meanwhile by a slot taken after the look is not judged by it. It was
+    // ("nothing is recording, all is done"), and a batch of resized render targets freed images the slot being recorded had just drawn with (port notes bug 83)
+    uint64_t looked = g_vk.dev ? vks_take_seq() : UINT64_MAX;
     uint64_t asg = 0, oldest = g_vk.dev ? vks_oldest_recording(&asg) : UINT64_MAX;
     if (g_vk.dev && oldest == UINT64_MAX && atomic_load(&g_vk.tl_submitted) == asg && done >= asg) done = UINT64_MAX;   // idle (no slot being recorded either): everything may go
     for (;;) {
         retire_t run = {0};
         AcquireSRWLockExclusive(&g_retlk);
         uint64_t pr = atomic_load(&g_vk.presents); int presenting = atomic_load(&g_vk.presenting);
-        for (size_t i = 0; i < g_nret; i++) if (!g_ret[i].known && g_ret[i].seq < oldest) { g_ret[i].at = asg; g_ret[i].known = 1; }   // every slot that may use it is committed
+        for (size_t i = 0; i < g_nret; i++) if (!g_ret[i].known && g_ret[i].seq <= looked && g_ret[i].seq < oldest) { g_ret[i].at = asg; g_ret[i].known = 1; }   // every slot that may use it is committed
         for (size_t i = 0; i < g_nret; i++) if (g_ret[i].known && g_ret[i].at <= done && (!presenting || pr >= g_ret[i].presents + 3 || done == UINT64_MAX)) { run = g_ret[i]; g_ret[i] = g_ret[--g_nret]; break; }
         ReleaseSRWLockExclusive(&g_retlk);
         if (!run.fn) break;

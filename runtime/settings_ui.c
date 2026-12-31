@@ -54,11 +54,14 @@ static void ui_aspect_text(char* o, size_t n){ int k=-1; for(int j=0;j<UI_NAR;j+
 static int ui_wide(void){ return g_opt_aspect==0 || g_opt_aspect>1.79f; }
 static int ui_gl(void){ return gpu_gl_render_scale()>0; }
 /* rows only OpenGL has: Vulkan (runtime/nvn) reads none of these settings yet */
-extern int g_gpu_nvn;
-static int ui_gl_only(int i){ return g_gpu_nvn && (i==0 || (i>=3 && i<=6)); }
-static float ui_vram_cap(void){ float m; int w,h; gpu_gl_res_info(&m,&w,&h); return m>1? m : 1; }   /* never below 100% */
+extern int g_gpu_nvn; extern float nvn_res_info(float*, int*, int*);
+static int ui_gl_only(int i){ return g_gpu_nvn && i>=3 && i<=6; }
+/* the resolution scale in use (0: this renderer has none), the largest that fits, and the size of the 3D scene */
+static float ui_res_info(float* cap, int* w, int* h){ if(g_gpu_nvn) return nvn_res_info(cap,w,h); gpu_gl_res_info(cap,w,h); return gpu_gl_render_scale(); }
+static float ui_res_scale(void){ float m; int w,h; return ui_res_info(&m,&w,&h); }
+static float ui_vram_cap(void){ float m; int w,h; ui_res_info(&m,&w,&h); return m>1? m : 1; }   /* never below 100% */
 static void ui_res_text(float f, char* o, size_t n){
-  float m; int bw, bh; gpu_gl_res_info(&m,&bw,&bh);   /* the game's largest render target: its 3D scene */
+  float m; int bw, bh; ui_res_info(&m,&bw,&bh);   /* the game's largest render target: its 3D scene */
   if(bw<=0 || bh<=0){ bw=g_opt_docked? 1920 : 1280; bh=g_opt_docked? 1080 : 720; }
   snprintf(o,n,"%d%%  (%d x %d)",(int)(f*100+0.5f),(int)(bw*f+0.5f),(int)(bh*f+0.5f)); }
 
@@ -123,7 +126,7 @@ static const char* row_help(int tab, int i){
 static int row_enabled(int tab, int i){
   if(tab!=UI_TAB_GRAPHICS) return 1;
   if(ui_gl_only(i)) return 0;
-  return i==4? ui_gl() && g_opt_resdyn : i==2? ui_wide() : (i==0 || i==3 || i==5)? ui_gl() : 1; }
+  return i==4? ui_gl() && g_opt_resdyn : i==2? ui_wide() : i==0? ui_res_scale()>0 : (i==3 || i==5)? ui_gl() : 1; }
 static void row_value(int tab, int i, char* o, size_t n){
   char v[64];
   if(tab==UI_TAB_HOTKEYS){
@@ -133,7 +136,7 @@ static void row_value(int tab, int i, char* o, size_t n){
   if(tab!=UI_TAB_GRAPHICS){ if(i<backend_opt_count()) backend_opt_value(i,v,sizeof v); else snprintf(v,sizeof v,"%s",g_opt_audio_slowdown? "On" : "Off"); }
   else if(ui_gl_only(i)){ snprintf(o,n,"OpenGL only"); return; }
   else switch(i){
-    case 0: if(!ui_gl()){ snprintf(o,n,"OpenGL only"); return; } ui_res_text(g_opt_resf,v,sizeof v); break;
+    case 0: if(!(ui_res_scale()>0)){ snprintf(o,n,"OpenGL only"); return; } ui_res_text(g_opt_resf,v,sizeof v); break;
     case 1: ui_aspect_text(v,sizeof v); break;
     case 2: snprintf(v,sizeof v,"%s",!ui_wide()? "Off (16:9)" : g_opt_wide_hud? "On" : "Off"); break;
     case 3: snprintf(v,sizeof v,"%s",g_opt_resdyn? "On" : "Off"); break;
@@ -330,7 +333,7 @@ static void ui_draw(float s){
     snprintf(tx,sizeof tx,"%s",g_ui_note? g_ui_note : "Press the new key. Esc cancels, Backspace leaves it with no key.");
     text_wrap(m,fs,tx,S(44),y0,W-S(88),S(24),g_ui_note? 0xFFC864 : white); }
   else text_wrap(m,fs,row_help(t,sel),S(44),y0,W-S(88),S(24),dim);
-  if(t==UI_TAB_GRAPHICS){ float cur=gpu_gl_render_scale(), cap=ui_vram_cap(); char tx[128], r[48];
+  if(t==UI_TAB_GRAPHICS){ float cur=ui_res_scale(), cap=ui_vram_cap(); char tx[128], r[48];
     if(cur>0){ ui_res_text(cur,r,sizeof r);
       if(g_opt_resf>cur+0.01f && !g_opt_resdyn) snprintf(tx,sizeof tx,"Rendering now at %s, limited by free video memory",r);
       else if(cap<4.0f) snprintf(tx,sizeof tx,"Rendering now at %s. Video memory allows up to %d%%",r,(int)(cap*100+0.5f));

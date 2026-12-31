@@ -1186,6 +1186,39 @@ void vksh_free(vks_shader *s) {
     free(s->words); free(s);
 }
 
+// Texels fetched by position, and sizes asked for: the translator passes each coordinate through a function (position, texture, axis) that multiplies it by the
+// support buffer's scale entry 1 + texture (without the axis in vertex shaders), and each size through one (size, texture) that divides it. Which binding that texture is follows from the calls
+static void scale_entries(const uint32_t *w, size_t n, vks_shader *s) {
+    enum { CONSTRUCT = 80, EXTRACT = 81, QUERY_SIZE = 103, CALL = 57 };
+    if (!spv_ok(w, n)) return;
+    int any = 0; for (size_t i = 5; i < n && !any && w[i] >> 16; i += w[i] >> 16) any = (w[i] & 0xffff) == OP_IMAGE_FETCH || (w[i] & 0xffff) == QUERY_SIZE;
+    if (!any) return;
+    uint32_t bound = w[3]; uint32_t *def = calloc(bound, 4), *store = calloc(bound, 4), *bind = calloc(bound, 4);   // where an id is made; what a variable was given last; binding + 1
+    #define DEF(id, o) ((id) < bound && def[id] && (w[def[id]] & 0xffff) == (o) ? &w[def[id]] : NULL)
+    #define GIVEN(p, o) ((p) && (p)[3] < bound ? DEF(store[(p)[3]], o) : NULL)   // p loads a variable: what went into it
+    for (size_t i = 5; def && store && bind && i < n; ) {
+        uint32_t wc = w[i] >> 16, op = w[i] & 0xffff; if (!wc || i + wc > n) break;
+        const uint32_t *image = NULL, *k = NULL;
+        if (op == OP_DECORATE && wc >= 4 && w[i + 2] == DEC_BINDING && w[i + 1] < bound) bind[w[i + 1]] = w[i + 3] + 1;
+        else if (op == OP_STORE && w[i + 1] < bound) store[w[i + 1]] = w[i + 2];
+        else if ((op == OP_LOAD || op == OP_IMAGE || op == CONSTRUCT || op == EXTRACT || op == QUERY_SIZE || op == CALL || op == OP_CONSTANT) && w[i + 2] < bound) def[w[i + 2]] = (uint32_t)i;
+        if (op == OP_IMAGE_FETCH && wc >= 5) {   // fetch <- composite <- load <- call
+            const uint32_t *co = DEF(w[i + 4], CONSTRUCT), *call = GIVEN(co ? DEF(co[3], OP_LOAD) : NULL, CALL);
+            image = DEF(w[i + 3], OP_IMAGE); k = call && (call[0] >> 16) >= 6 && call[5] < bound ? DEF(store[call[5]], OP_CONSTANT) : NULL;
+        } else if (op == CALL && wc == 6 && w[i + 4] < bound && w[i + 5] < bound) {   // call <- load <- extract <- query
+            const uint32_t *ex = GIVEN(DEF(store[w[i + 4]], OP_LOAD), EXTRACT), *q = ex ? DEF(ex[3], QUERY_SIZE) : NULL;
+            if (q) { image = DEF(q[3], OP_IMAGE); k = DEF(store[w[i + 5]], OP_CONSTANT); }
+        }
+        const uint32_t *ld = image ? DEF(image[3], OP_LOAD) : NULL;
+        if (ld && ld[3] < bound && bind[ld[3]] && (k || op == OP_IMAGE_FETCH))
+            for (int b = 0; b < s->nb; b++) if (s->b[b].binding + 1 == bind[ld[3]] && (!s->b[b].scale_at || k)) s->b[b].scale_at = k && k[3] < 72 ? (uint8_t)(k[3] + 1) : VKS_NO_SCALE;
+        i += wc;
+    }
+    #undef DEF
+    #undef GIVEN
+    free(def); free(store); free(bind);
+}
+
 vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, const char *json, size_t json_size, const char **why) {
     *why = NULL;
     vj *j = vj_parse(json, json_size);
@@ -1317,6 +1350,7 @@ vks_shader *vksh_make(const char *key, const uint8_t *spv, size_t spv_size, cons
             free(w); w = m; nw = n;
         }
     }
+    if (!t_code_only) scale_entries(w, nw, s);
     if (t_code_only) { s->words = w; s->nwords = nw; free(lb); vj_free(j); return s; }
     // Vulkan objects
     VkShaderModuleCreateInfo mci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, nw * 4, w};

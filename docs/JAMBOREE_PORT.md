@@ -1980,8 +1980,25 @@ not on the PATH is found and used, which covers installing it while the start sc
 - The once-a-second pauses noted on 2026-12-28 (up to 0.9 s) may have had the same cause. That was not shown.
 - VP9 movies, which Jamboree does not have, still decode inside the submit.
 
+### Bug 83: Vulkan could free an image the GPU was still using (fixed)
+
+- One start at 200% lost the GPU device. Validation named a destroyed image in the command buffer being recorded.
+- Cause: `vk_retire_poll` looked once at what the GPU had finished ("nothing is recording, all is done") and then freed entries one by one. An entry added
+  while it was freeing was judged by that old look. Resizing many render targets in one frame made the gap wide enough to hit. It could also happen without
+  the resolution scale, whenever many images are replaced at once; no earlier crash is tied to it.
+- Fix: entries added after the look wait for the next one. Nine validated starts at 200% and a board with the scale changed 42 times in about a minute ran clean.
+
 ## 3. Features added
 
+- Resolution scale on Vulkan (`runtime/nvn/vk/vk_scale.inc`), with the same F1 row and `resolution=` as OpenGL (0.25 to 4, applied 0.3 s after the last change).
+  - The game keeps its own sizes. An image gets its larger or smaller version the next time it is a render target, with what it held. The replay converts
+    viewports, scissors, clears, copies, sample counts and readbacks. All targets of a pass share one scale; cube maps, volumes, one-row targets, images
+    written from buffers and images used as storage images keep the game's size, and so does whatever is drawn together with them (the log says so).
+  - Shaders are unchanged, so setup and its prepared pipelines stay valid. The translator already divides the pixel position by a scale in its support buffer and
+    multiplies texel positions by one entry per texture (the depth-aware half-size effects need it). `vk_shader.c` reads from each shader which entry belongs to which texture.
+  - Above 100% the window averages every texel under a pixel. F7 saves the picture at the size it is rendered.
+  - Video memory guard as on OpenGL, from the driver's memory budget. That budget did not shrink while another program held 9 GB of the card, so the guard does not see other programs;
+    the opening movie at 400% then ran at 18 to 34 FPS.
 - Widescreen (F1 Graphics: Aspect ratio, Widescreen HUD; `aspect_ratio=`, `wide_hud=`): the game still draws
   its 16:9 image, with wider cameras, and the window shows it stretched to 16:10, 21:9, 32:9 or the window's own
   shape. The recompiler turns the game's 16:9 constants into reads of a live value (`nxloader.TUNE_SITES`, checked
@@ -2122,7 +2139,7 @@ not on the PATH is found and used, which covers installing it while the start sc
     sensitivity (Windows only; the backend supplies these rows), smooth audio slowdown, and the keyboard and F-key list.
   - The rest of this entry describes the Graphics tab. With dynamic resolution on, the resolution scale is the
     ceiling, and lowering it now takes effect at once. Before, the scale stayed above a lowered ceiling until frame
-    rate dropped. The resolution and texture filtering rows need the OpenGL renderer.
+    rate dropped. The texture filtering row needs the OpenGL renderer.
   - A resolution change is applied 0.3 s after the last change, so stepping through several values resizes the
     render targets once instead of at every step. This also applies to `resolution=` edits in the `.ini`.
   - The size shown next to the scale is the game's 3D scene size, which is the largest widescreen color render
@@ -2329,6 +2346,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 
 | Date | Where | What | State |
 | --- | --- | --- | --- |
+| 2026-12-30 | Resolution scale on Vulkan (RTX 4060 Ti, background, validation) | Western Land and Raceway at 50, 100 and 200%, and Western Land also at 400%, changed while playing: same picture, sharper above 100%. Raceway for 5 minutes and 17 minigames at 200% with no validation error; 14 reached their results and 3 ran past the script's time limit. Without an FPS limit, Western Land ran at 157 FPS at 100%, 157 at 200% and 156 at 400%; OpenGL ran at 101, 91 and 60 (one run each, the previous Vulkan build 160 at 100%). F1 changes it, and a pretended memory shortage capped it. | Works; bug 83 found and fixed. Fullscreen not checked |
 | 2026-12-30 | Opening movie and Flight School previews (RTX 4060 Ti, background, both renderers) | The hitch once a second is gone: 60.0 FPS over 50 s in two runs on each renderer, longest frame 19 ms on Vulkan and 25 ms on OpenGL. The movie ended on its last picture, a skip worked, and all three previews played. Sound against picture not checked by ear. | Fixed (bug 82), owner check M24 |
 | 2026-12-30 | F1 menu, FPS limit and counter on Vulkan (RTX 4060 Ti, background) | The menu had never been drawn on Vulkan. It now shows, also while the window is resized, and marks the OpenGL only settings. The opening tour ran at the same game speed at 30, 60, 120 and unlimited, with 28, 57, 89 and 95 FPS on the counter. No validation errors. OpenGL still reads 60 and 30 with the shared counter. 120 is not reached in that scene. | Fixed (bug 81), owner check M27 |
 | 2026-12-30 | One-step setup, packaged 1.0.7-preview.35 (RTX 4060 Ti, background) | Empty folder and empty driver cache: the game was built after 938 s and everything was done after 1,353 s, with one progress bar that never went back. Play then opened in 1.5 s with all 2,182 parts from setup. The Vulkan part was stopped after 2 minutes: the game was kept, setup continued in 229 s and Play opened in 0.9 s. A change of release took one step of 23 s before Play. With OpenGL chosen, setup skipped Vulkan. Run through the command line; the start screen's own messages were compiled and its pages drawn, but not clicked through. | Passed |
@@ -2539,7 +2557,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - OpenGL: one 40-minute party dropped to about 35 FPS at minute 14, with a pause of about 170 ms three times a second and low
   processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
 - Joy-Con pair motion (bug 72): use a real controller's motion sensor when it has one. Koopa Paratroopa Taxi, Free Flight and factory area 10 were not tried.
-- Vulkan does not have F6 recording, F8 fast-forward, resolution scale, dynamic resolution, texture filtering or the shadow option yet. The keys
+- Vulkan needs dynamic resolution, texture filtering, the shadow option, F6 recording and F8 fast-forward before it becomes the default and the branch is
+  merged (owner decision, 2026-12-30; list in the Vulkan roadmap, section 6.1). The keys
   say so in the title bar, and F1 and the start screen mark the settings.
 - Vulkan's 30 FPS limit shows every other image but still draws them all. If the Legion Go needs the lighter load, leave draws out safely (bug 81).
 - Vulkan memory is 0.25 to 0.4 GB above OpenGL (bug 79). Measure it again on a PC with 16 GB or less, where Windows sets the limits.

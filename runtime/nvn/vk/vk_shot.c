@@ -94,7 +94,9 @@ int vks_shot_capture(const tex_t *t, const int crop[4], int flip, uint8_t **rgba
     vkt_image *im = t ? vkt_by_serial(t->serial) : NULL;
     if (!im || !im->content) return -1;
     NVNcopyRegion r = {0, 0, 0, (int)im->w, (int)im->h, 1};
-    if (crop && crop[2] > 0 && crop[3] > 0 && crop[0] >= 0 && crop[1] >= 0 && (uint32_t)(crop[0] + crop[2]) <= im->w && (uint32_t)(crop[1] + crop[3]) <= im->h) { r.xoffset = crop[0]; r.yoffset = crop[1]; r.width = crop[2]; r.height = crop[3]; }
+    if (crop && crop[2] > 0 && crop[3] > 0 && crop[0] >= 0 && crop[1] >= 0 && (uint32_t)(crop[0] + crop[2]) <= im->nw && (uint32_t)(crop[1] + crop[3]) <= im->nh) {   // the picture at the size it is rendered (the resolution scale)
+        float fx = (float)im->w / im->nw, fy = (float)im->h / im->nh;
+        r.xoffset = (int)(crop[0] * fx + 0.5f); r.yoffset = (int)(crop[1] * fy + 0.5f); r.width = (int)((crop[0] + crop[2]) * fx + 0.5f) - r.xoffset; r.height = (int)((crop[1] + crop[3]) * fy + 0.5f) - r.yoffset; }
     size_t n = (size_t)r.width * r.height, bytes = n * im->fi->vbpb;
     uint8_t *raw = malloc(bytes), *out = malloc(n * 4);
     if (!raw || !out) { free(raw); free(out); return -1; }

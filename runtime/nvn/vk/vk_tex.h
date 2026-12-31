@@ -23,6 +23,8 @@ typedef struct vkt_image {
     uint32_t min_lod;   // levels under this one have no memory: its views never reach them (vk_sparse.inc)
     const vkf_info *fi; VkImage img; vk_alloc alloc; VkImageViewType vtype; VkImageAspectFlags aspect;
     uint32_t w, h, depth, layers, levels; VkSampleCountFlagBits samples;
+    uint32_t nw, nh; float scale;        // the size the game knows it by, and w / nw (vk_scale.inc: the resolution scale)
+    float unfit; uint8_t fixed, target;  // unfit: a scale it cannot have; fixed: always the game's size; target: it has been attached
     VkImageUsageFlags usage; VkImageLayout rest;   // the layout it is left in between submissions
     VkImageView view;                    // all levels and layers, the format's base mapping
     VkImageView present_view;            // UNORM view for presentation (sRGB content shown as stored)
@@ -54,6 +56,14 @@ void vkt_read_texels(const tex_t *t, unsigned level, unsigned layer0, const NVNc
 // The replay's side (M5-C). vkt_resolve: the host image of a texture, created, uploaded or uploaded again as needed (inside a submission the uploads go into
 // its upload command buffer; outside one they are submitted and waited for)
 vkt_image *vkt_resolve(const tex_t *t);
+// The resolution scale (vk_scale.inc)
+extern int g_vkt_scaling;
+float vkt_want_scale(void);
+int vkt_can_scale(const vkt_image *im, float s);
+int vkt_rescale(vkt_image *im, float s, VkCommandBuffer cb);
+vkt_image *vkt_native_copy(vkt_image *im, uint32_t level, uint32_t layer, uint32_t layers, VkCommandBuffer cb);
+void vkt_native_done(vkt_image *n);
+void vkt_scale_info(float *now, float *cap, int *w, int *h);
 VkImageView vkt_view(vkt_image *im, const view_t *v, int set_swz, uint16_t swz);   // NULL view = the default; fallbacks apply (vkf_view_format)
 VkSampler vkt_sampler(const samp_par *p);
 typedef struct { tex_t t; view_t v; uint8_t has_view, image, live, gone; } vkt_reg;

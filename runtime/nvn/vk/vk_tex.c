@@ -219,6 +219,7 @@ static size_t stage_bc(vkt_image *im, const uint8_t *data, size_t size, uint8_t 
     atomic_fetch_add(&s_bc1_saved, size / 2); return size / 2;
 }
 static vkt_image *image_create_(const tex_t *t, int cls, int no_bc1);
+static void scale_shape(vkt_image *im, float s); static __thread float t_rs_make;   // vk_scale.inc
 static vkt_image *image_create(const tex_t *t, int cls) { return image_create_(t, cls, 0); }
 static vkt_image *image_create_(const tex_t *t, int cls, int no_bc1) {
     const vkf_info *fi = vkf_get(t->d.format);
@@ -227,6 +228,7 @@ static vkt_image *image_create_(const tex_t *t, int cls, int no_bc1) {
     im->pool = t->pool; im->off = t->off; im->mem = t->mem; im->d = t->d; im->cls = cls; im->has_layout = t->has_layout; im->storage = t->L.size; im->fi = fi; im->serial = t->serial;
     VkImageType type; int cube;
     shape(&t->d, &type, &im->vtype, &im->w, &im->h, &im->depth, &im->layers, &cube);
+    scale_shape(im, t_rs_make);
     im->levels = t->d.levels ? t->d.levels : 1;
     uint32_t maxl = 1; for (uint32_t s = im->w > im->h ? im->w : im->h; s > 1; s >>= 1) maxl++;
     if (im->levels > maxl) im->levels = maxl;
@@ -904,6 +906,11 @@ void vkt_read_texels(const tex_t *t, unsigned level, unsigned layer0, const NVNc
     ReleaseSRWLockShared(&g_lk);
     if (gpu && g_vk.up) {
         int nz = r->depth ? r->depth : 1, is3d = t->d.target == NVN_TEXTURE_TARGET_3D;
+        vkt_image *small = NULL;
+        if (im->scale != 1) {   // the game asks for its own size
+            VkCommandBuffer cb = vk_once_begin(); vkt_image *n = vkt_native_copy(im, level, is3d ? 0 : layer0 + r->zoffset, is3d ? 1 : (uint32_t)nz, cb);
+            if (!vk_once_end(cb) && n) im = small = n;
+        }
         size_t wb = (size_t)r->width * im->fi->vbpb, hb = (size_t)r->height;
         uint8_t *tmp = malloc(wb * hb * nz ? wb * hb * nz : 1);
         vks_finish();
@@ -912,6 +919,7 @@ void vkt_read_texels(const tex_t *t, unsigned level, unsigned layer0, const NVNc
             NVNcopyRegion rr = *r; rr.depth = 1; if (is3d) rr.zoffset = r->zoffset + z;
             ok = !vkt_readback_region(im, level, is3d ? 0 : layer0 + r->zoffset + z, &rr, tmp + (size_t)z * wb * hb, wb * hb);
         }
+        vkt_native_done(small);
         if (ok) { for (int z = 0; z < nz; z++) for (size_t y = 0; y < hb; y++) memcpy(dst + z * img + y * row, tmp + (size_t)z * wb * hb + y * wb, wb); free(tmp); return; }
         free(tmp);
         static int n; if (n++ < 4) VKRED("ReadTexels of GPU texture ser=%llu: the readback failed, the storage is read instead", (unsigned long long)t->serial);
@@ -1024,13 +1032,16 @@ int vkt_present_source(uint64_t serial, vkp_source *out) {
     AcquireSRWLockShared(&g_lk);
     vkt_image *im = vk_hm_get(&g_serial, &serial);
     int ok = im && im->content && im->present_view;
-    if (ok) { out->view = im->present_view; out->layout = im->rest; out->w = im->w; out->h = im->h; }
+    if (ok) { out->view = im->present_view; out->layout = im->rest; out->w = im->nw; out->h = im->nh; out->scale = im->scale; }
     ReleaseSRWLockShared(&g_lk);
     return ok;
 }
 
+#include "vk_scale.inc"
+
 void vkt_frame(uint64_t frame) {
     g_frame = frame;
+    scale_frame();
     if (frame % 300) return;
     vkt_stats_t s; vkt_stats(&s); vka_stats_t a; vka_stats(&a);
     VKLOG("textures up to frame %llu: %llu images %.1f MB, uploads %llu + %llu again (%.1f MB, %.1f ms), shared %llu, CPU-written %llu, evicted %llu, samplers %llu; "

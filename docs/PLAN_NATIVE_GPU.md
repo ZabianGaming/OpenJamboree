@@ -125,6 +125,16 @@ Evidence within open milestones is recorded separately from the weighted score.
 | First-visit pipeline preparation | Setup has the driver compile the shader parts of all 20,438 programs, and the game loads a place's parts as its archive opens. Without any history, the longest first-visit pause is 0.17 to 0.28 s at Raceway, Minigame Bay and Galleria, from 3.0 to 5.3 s | Verify on other GPUs, slower PCs and more minigames |
 | NVIDIA validation | Milestone verified. Six representative routes logged zero errors on the current build | Rerun the suite after renderer changes and on other vendors |
 
+**Feature parity gate (owner decision, 2026-12-30).** Vulkan becomes the default, and this branch is merged, only once it has every feature OpenGL has.
+The list is kept beside the score and does not change it, so older percentages stay comparable.
+
+- [x] Resolution scale (2026-12-30, `runtime/nvn/vk/vk_scale.inc`)
+- [ ] Dynamic resolution
+- [ ] Texture filtering
+- [ ] Shadow option
+- [ ] F6 recording
+- [ ] F8 fast-forward
+
 #### Core renderer and playtest setup
 
 - [x] **5** Build the Windows Vulkan runtime and initialize the native renderer.
@@ -272,8 +282,7 @@ Do not add more route profiles or per-board fixes for these bugs. The design rul
    remaining non-blocking Raceway waits and other narrow optimization trials after ordinary
    gameplay and visual coverage are in place. Verify the release candidate and get owner sign-off
    before changing the default renderer. (Owner decision, 2026-12-27: the preview package already starts with Vulkan. The standard
-   package has no Vulkan and keeps OpenGL.) Resolution scale, dynamic resolution, texture filtering and the shadow option
-   do nothing on Vulkan yet. The FPS limit and the FPS counter work since 2026-12-30. Decide which of them a release needs.
+   package has no Vulkan and keeps OpenGL.) The missing features come first: see the feature parity gate in section 6.1.
 
 #### Milestone batches
 
@@ -363,6 +372,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-30 | ~85% (84/100) | Joined the Vulkan preparation to the setup step, so a new player waits once and the first Play opens at once. Cancelling, continuing, an update and OpenGL were checked with the package. No points change: the clean install was already counted. | Owner check of fullscreen and movie sound (M24), then AMD, Intel and a PC with 16 GB or less. |
 | 2026-12-30 | ~85% (84/100) | Drew the F1 menu, which had been invisible on Vulkan, and added the FPS limit and FPS counter. The game keeps its speed at 30, 60, 120 and unlimited. No points change: the scorecard has no item for these settings. | Owner check of fullscreen and movie sound (M24) and of the menu (M27), then AMD, Intel and a PC with 16 GB or less. |
 | 2026-12-30 | ~85% (84/100) | Found why the opening tour was uneven: it is a movie, and each key frame held the game up once a second on both renderers. Movies now decode on their own thread and show the pictures the game asks for. The tour holds 60.0 FPS on both. No points change: the movie item left on the scorecard is the owner's check. | Owner check of fullscreen and movie sound (M24) and of the menu (M27), then AMD, Intel and a PC with 16 GB or less. |
+| 2026-12-30 | ~85% (84/100), parity 1 of 6 | The owner decided that Vulkan waits for every OpenGL feature. Added the first, the resolution scale, which changes while playing. At 400% a board ran at 156 FPS, against 60 on OpenGL. Fixed a race that could free an image still in use (bug 83). | Dynamic resolution, then texture filtering, shadows, F6 and F8. Owner checks M24 and M27 can happen any time. |
 
 ## 7. Setting up (Windows)
 

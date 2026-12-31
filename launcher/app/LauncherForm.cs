@@ -634,7 +634,7 @@ public sealed class LauncherForm : Form
     }
 
     /// <summary>Graphics settings only OpenGL has: runtime/nvn reads the FPS limit and the FPS counter, none of the others yet.</summary>
-    static bool GlOnly(Opt o) => !o.Switch && o.Key is not ("fps_limit" or "show_fps") && Tabs[1].Contains(o) && Paths.UsesVulkan(Array.Empty<string>());
+    static bool GlOnly(Opt o) => !o.Switch && o.Key is not ("resolution" or "fps_limit" or "show_fps") && Tabs[1].Contains(o) && Paths.UsesVulkan(Array.Empty<string>());
 
     /// <summary>Two values as a switch, each named on its own side.</summary>
     static void Switch(Graphics g, Opt o, int idx, RectangleF vr)
