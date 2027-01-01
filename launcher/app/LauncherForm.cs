@@ -42,6 +42,8 @@ public sealed class LauncherForm : Form
     string updStatus;        // the card's second line while updating, or why the update failed
     bool updFailed;
 
+    string vulkanRun;        // the last game with Vulkan failed: offer OpenGL (Paths.OfferOpenGL)
+
     // Game files
     string pickGame, pickKeys, foundGame;
     string pickUpdate = "";   // the game's 1.1.0 update (.nsp), for a base game older than 1.1.0
@@ -74,6 +76,7 @@ public sealed class LauncherForm : Form
         MinimumSize = new Size((int)(860 * k), (int)(540 * k));
 
         state = Paths.LoadState();
+        vulkanRun = Paths.Built != null ? Paths.OfferOpenGL() : null;
         pickGame = state.GetValueOrDefault("game", "");
         pickKeys = state.GetValueOrDefault("keys", "");
         pickUpdate = state.GetValueOrDefault("update", "");
@@ -263,6 +266,13 @@ public sealed class LauncherForm : Form
         if (keyMode && ws.FirstOrDefault(w => w.Id == focus) is { } fw) Ui.Stroke(g, RectangleF.Inflate(fw.R, 4, 4), Ui.Focus, 10, 2);
     }
 
+    void AnswerVulkan(bool openGL)
+    {
+        if (openGL) try { Ini.Set("Graphics", "renderer", "opengl"); } catch (Exception e) { toolMsg = "The setting couldn't be saved: " + e.Message; toolColor = Ui.Bad; Go(Page.Tools); return; }
+        state["vulkan_asked"] = vulkanRun; vulkanRun = null;
+        SaveState(); Invalidate();
+    }
+
     void PaintMain(Graphics g)
     {
         const float x = 64;
@@ -312,6 +322,17 @@ public sealed class LauncherForm : Form
                 Button(g, "update", new RectangleF(r.X + 14, r.Y + 62, 90, 30), updFailed ? "Try again" : "Update", true, InstallUpdate, true, 14);
                 Button(g, "whatsnew", new RectangleF(r.X + 112, r.Y + 62, 110, 30), "What's new", false, () => Open(updUrl), true, 14);
             }
+        }
+
+        // below it: the last game with Vulkan crashed or never got going
+        if (vulkanRun != null) {
+            var r = new RectangleF(Wd - 344, updTag != null && !updDismissed ? 172 : 56, 310, 124);
+            Ui.Fill(g, r, Color.FromArgb(235, Ui.Bg2), 8); Ui.Stroke(g, r, Ui.Warn, 8, 1.5f);
+            Ui.Text_(g, "The game stopped unexpectedly", Ui.F(15, true), Ui.Text, r.X + 14, r.Y + 12);
+            Ui.Text_(g, "It was running with Vulkan. OpenGL may work", Ui.F(13.5f), Ui.Text2, r.X + 14, r.Y + 36);
+            Ui.Text_(g, "better on this PC. Your saves stay.", Ui.F(13.5f), Ui.Text2, r.X + 14, r.Y + 54);
+            Button(g, "useopengl", new RectangleF(r.X + 14, r.Y + 82, 120, 30), "Use OpenGL", true, () => AnswerVulkan(true), true, 14);
+            Button(g, "keepvulkan", new RectangleF(r.X + 142, r.Y + 82, 120, 30), "Keep Vulkan", false, () => AnswerVulkan(false), true, 14);
         }
 
         // lower right: the project, the credit for this screen's design, the version and the keys

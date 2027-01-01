@@ -338,7 +338,9 @@ input and captures, then checks the original process for the exit code.
 The package holds both renderers, embedded Python, the shader translator, SPIRV-Tools and the texture helper. The start screen uses
 Vulkan unless the switch under **Settings > Graphics > Renderer** says OpenGL.
 Play writes the choice to the `.ini` the first time (`Paths.ChooseRenderer`), and picks OpenGL there if `--vulkan-device-key` finds no
-usable card. An install from before Vulkan has no choice in its `.ini`, so its first update to this moves it to Vulkan too. The game itself
+usable card or an Intel one (`RendererFor`, and `wants_vulkan` in `prepare.py`: change both together). When the last Vulkan run failed
+(`Paths.VulkanFailure`: its log has no `Exit.` line and ends within 10 minutes, or says that the GPU or its driver gave up), the start screen
+offers OpenGL once for that run, and `--play` opens the start screen instead of the game. Not under the Recomp Launcher, or with `--renderer=`. An install from before Vulkan has no choice in its `.ini`, so its first update to this moves it to Vulkan too. The game itself
 still starts with OpenGL when its `.ini` names no renderer. Without the start screen, set
 `renderer=vulkan` or `renderer=opengl` in `recompdata/game/Jamboree.ini`.
 Play prepares what setup did not, reports progress in Game files, and reuses completed shaders after a cancellation. An update or

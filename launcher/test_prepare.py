@@ -275,7 +275,7 @@ class SetupWithVulkanTests(unittest.TestCase):
 
 @unittest.skipUnless(prepare.WIN, 'Vulkan setup is for Windows')
 class WantsVulkanTests(unittest.TestCase):
-    def wants(self, ini=None, device='card', package=True):
+    def wants(self, ini=None, device='10de-2803-98960000-00', package=True):
         with tempfile.TemporaryDirectory() as folder:
             runtime = Path(folder) / 'runtime.exe'
             runtime.touch()
@@ -289,6 +289,9 @@ class WantsVulkanTests(unittest.TestCase):
     def test_follows_the_package_the_choice_and_the_card(self):
         self.assertTrue(self.wants())
         self.assertFalse(self.wants(device=None))
+        self.assertTrue(self.wants(device='1002-15bf-00800000-00'))
+        self.assertFalse(self.wants(device='8086-9a49-00000000-00'))   # Intel: not tested with Vulkan yet
+        self.assertTrue(self.wants('[Graphics]\nrenderer=vulkan\n', device='8086-9a49-00000000-00'))
         self.assertFalse(self.wants('[Graphics]\nrenderer=opengl\n'))
         self.assertTrue(self.wants('[Graphics]\n; renderer=opengl\nrenderer = vulkan\n', device=None))
         self.assertTrue(self.wants('[Display]\nfullscreen=1\n'))

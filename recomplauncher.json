@@ -101,7 +101,7 @@
     },
     {
       "id": "renderer", "label": "Renderer", "group": "Graphics",
-      "help": "What draws the game. Without a choice the first Play picks Vulkan when the graphics card has it. Try OpenGL if the game doesn't start or looks wrong. After a change to Vulkan the next Play prepares the graphics, which takes several minutes.",
+      "help": "What draws the game. Without a choice the first Play picks Vulkan on NVIDIA and AMD cards that have it, and OpenGL on others. Try OpenGL if the game doesn't start or looks wrong. After a change to Vulkan the next Play prepares the graphics, which takes several minutes.",
       "choices": [
         { "label": "Vulkan", "set": { "Graphics/renderer": "vulkan" } },
         { "label": "OpenGL", "set": { "Graphics/renderer": "opengl" } }

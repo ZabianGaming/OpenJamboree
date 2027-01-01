@@ -30,7 +30,7 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Toad's Item Factory | each stick moves the Joy-Con of its side: forward or sideways moves blocks, going round spins them, and its button (U or O) shakes it for wind |
 | Dialogs, text, dice counters, character previews | render (they were clipped away before) |
 | Party Plaza flyover | continuous paving and softer fountain highlights on Windows OpenGL |
-| Renderer on Windows | Vulkan by default when the graphics card has it, else OpenGL. Change it under **Settings > Graphics > Renderer** on the start screen. Vulkan is tested on an RTX 4060 Ti only so far. See the [Vulkan roadmap](docs/PLAN_NATIVE_GPU.md) |
+| Renderer on Windows | Vulkan by default on NVIDIA and AMD cards that have it, else OpenGL. Change it under **Settings > Graphics > Renderer** on the start screen. Vulkan is tested on an RTX 4060 Ti only so far. See the [Vulkan roadmap](docs/PLAN_NATIVE_GPU.md) |
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
 | Local multiplayer | **done**: each paired controller is its own player (up to 8, Xbox and Switch mixed), in the order they connect; player 1 also has the keyboard |
@@ -65,8 +65,9 @@ folders), then press **Set up**. It checks the copy in seconds, fetches GCC once
 your keys and recompiles it (10 to 30 minutes the first time). With Vulkan it then prepares the game's graphics from your own
 files: 6 minutes and 2.8 GB on the test desktop, longer on smaller PCs. After that, **Play** starts the game.
 
-**Vulkan or OpenGL.** A new install, and an older one that never chose a renderer, uses Vulkan if the graphics card has it. If the
-game doesn't start or looks wrong, choose OpenGL under **Settings > Graphics > Renderer**; saves and settings stay. If you cancel
+**Vulkan or OpenGL.** A new install, and an older one that never chose a renderer, uses Vulkan if the graphics card has it.
+Intel graphics start with OpenGL, because Vulkan hasn't been tested there. If the game crashes early with Vulkan, the start screen
+offers OpenGL the next time. You can also choose OpenGL under **Settings > Graphics > Renderer** yourself; saves and settings stay. If you cancel
 while Vulkan is being prepared, **Play** or **Set up** continues it. After a change to Vulkan or a graphics driver update, the next
 Play does what is missing. Setup downloads Microsoft's .NET 10 runtime into its own folder when the PC has none. Vulkan also needs
 the Microsoft Visual C++ Redistributable (x64), which most gaming PCs have; setup says so when it is missing.

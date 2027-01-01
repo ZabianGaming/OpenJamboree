@@ -580,7 +580,7 @@ def has_vulkan():
 
 def wants_vulkan(games, runtime):
     """whether the next Play will use Vulkan, as the start screen decides it (Paths.UsesVulkan and ChooseRenderer): by the
-    player's choice, else by whether the PC has a usable card. runtime: the release's own copy, so
+    player's choice, else by the card: one that can use Vulkan and is not Intel's, which nobody has tested yet. runtime: the release's own copy, so
     that this can be asked before the game is built"""
     if not has_vulkan():
         return False
@@ -591,7 +591,8 @@ def wants_vulkan(games, runtime):
     with tempfile.TemporaryDirectory(prefix='openjamboree_', ignore_cleanup_errors=True) as folder:   # it writes a log beside itself
         try: exe = shutil.copy2(runtime, folder)
         except OSError: return False
-        return vulkan_device(folder, exe) is not None
+        device = vulkan_device(folder, exe)   # vendor-device-driver-...
+        return device is not None and not device.lower().startswith('8086-')
 
 
 def add_vulkan(data, games, build, start):

@@ -45,12 +45,15 @@ public static class Paths
 
     public const string DefaultRenderer = "vulkan";   // where this package has it. The game itself starts with OpenGL when its .ini names none
 
-    /// <summary>Before Play: a player who never chose gets Vulkan written to the .ini, or OpenGL when the game finds no usable
-    /// Vulkan card. A choice already there stays.</summary>
+    /// <summary>The renderer for a player who never chose: Vulkan, or OpenGL when the game finds no usable Vulkan card or the card is
+    /// Intel's, which nobody has tested with Vulkan yet. launcher/prepare.py wants_vulkan decides the same.</summary>
+    static string RendererFor(string device) => device == null || device.StartsWith("8086-", StringComparison.OrdinalIgnoreCase) ? "opengl" : DefaultRenderer;
+
+    /// <summary>Before Play: a player who never chose gets a renderer written to the .ini. A choice already there stays.</summary>
     public static void ChooseRenderer()
     {
         if (!HasVulkan || OpenJamboree.Ini.Get("renderer", "").Length > 0) return;
-        try { OpenJamboree.Ini.Set("Graphics", "renderer", VulkanDevice() != null ? DefaultRenderer : "opengl"); } catch { }
+        try { OpenJamboree.Ini.Set("Graphics", "renderer", RendererFor(VulkanDevice())); } catch { }
     }
 
     /// <summary>The graphics card and driver the game would use, asked from the game itself (about a third of a second),
@@ -69,6 +72,39 @@ public static class Paths
             return line?[prefix.Length..].Trim();
         } catch { return null; }
     }
+
+    /// <summary>When the last game ran with Vulkan and did not get far, or the graphics card or driver gave up: a name for that run, so that the
+    /// start screen offers OpenGL once. Null when it ended normally, still runs, or used OpenGL.</summary>
+    public static string VulkanFailure()
+    {
+        const double early = 600;   // seconds: a later crash is rarely the renderer's, unless the log says so
+        try {
+            if (!HasVulkan || OpenJamboree.Ini.Get("renderer", "") != "vulkan" || !File.Exists(Log)) return null;
+            string text;
+            using (var f = new FileStream(Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+                const int part = 1 << 18;   // the start and the end are enough
+                var b = new byte[part]; int n = f.ReadAtLeast(b, part, false);
+                text = System.Text.Encoding.UTF8.GetString(b, 0, n);
+                if (f.Length > part) { f.Position = Math.Max(part, f.Length - part); n = f.ReadAtLeast(b, part, false); text += "\n" + System.Text.Encoding.UTF8.GetString(b, 0, n); }
+            }
+            bool start = text.Contains("--gfx vulkan:");   // it could not start at all
+            if (!start && !text.Contains("[vk]")) return null;
+            var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (lines.Length == 0 || lines[^1].EndsWith("] Exit.", StringComparison.Ordinal)) return null;
+            bool gpu = start || text.Contains("the GPU stopped responding") || text.Contains("crashed inside the graphics driver");
+            double at = 0;
+            foreach (var l in lines)
+                if (l[0] == '[' && l.IndexOf(']') is > 1 and var e && double.TryParse(l.AsSpan(1, e - 1), System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out var t)) at = Math.Max(at, t);
+            if (!gpu && at > early) return null;
+            foreach (var p in Process.GetProcessesByName(Game))
+                using (p) { try { if (string.Equals(p.MainModule?.FileName, Path.GetFullPath(GameExe), StringComparison.OrdinalIgnoreCase)) return null; } catch { } }
+            return File.GetLastWriteTimeUtc(Log).Ticks.ToString();
+        } catch { return null; }
+    }
+
+    /// <summary>VulkanFailure, unless the player already answered for that run.</summary>
+    public static string OfferOpenGL() => VulkanFailure() is { } run && LoadState().GetValueOrDefault("vulkan_asked") != run ? run : null;
 
     public static bool NeedsVulkanShaders(IEnumerable<string> launchOptions)
     {

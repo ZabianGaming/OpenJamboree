@@ -180,6 +180,8 @@ a renderer to Vulkan, and Undo must still play.
 After changing the start screen's renderer switch, use a packaged install without a `renderer=` line. Play must write `renderer=vulkan`, or
 `renderer=opengl` with `VK_DRIVER_FILES` set to a missing file, and must keep a choice that is already there. A click anywhere on the row, left, right
 and Enter must work, and the other Graphics settings must not change while Vulkan is selected.
+For the OpenGL offer, end a Vulkan game within 10 minutes from Task Manager: the next `--play` must show the start screen with the offer, both
+buttons must be remembered for that run, and a normal close or an OpenGL game must not bring it up.
 For renderer recovery, select Vulkan in the Graphics settings and run a background test with
 `NXRT_VK_DEVICE=99999`. The launch should exit with a message pointing to the renderer setting. Change to
 OpenGL in the launcher and repeat with the same device override, then clear it and switch back to Vulkan.
