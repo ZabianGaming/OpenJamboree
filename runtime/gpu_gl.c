@@ -29,7 +29,7 @@ static void sub_done(u32 id, u32 n);
 static void cs_complete(int wait); static void cs_kick_async(void); static int cs_inflight(void); static void cs_submit_done(u32 id, u32 n); static void cs_stale_check(void);
 static u64 g_gpu_busy; static u64 st_tex_ok, st_tex_null, st_tex_mismatch, st_tex_rt;
 
-u64 gpu_busy_ns(void){ return __atomic_load_n(&g_gpu_busy,__ATOMIC_RELAXED); }
+u64 gpu_busy_ns(void){ extern int g_gpu_nvn; extern u64 nvn_gpu_ns(void); if(g_gpu_nvn) return nvn_gpu_ns(); return __atomic_load_n(&g_gpu_busy,__ATOMIC_RELAXED); }
 
 extern u32 g_submit_epoch;
 static u64 st_compiling, st_cb_skip, st_cb_bytes, st_vb_hashed, st_vb_up, st_tex_up; static u64 st_noshader, st_shfail, st_noprog, st_nort, st_drawn, st_clears, st_pres_rt, st_pres_cpu, st_shaders;
@@ -41,7 +41,6 @@ static void rs_update(void);
 static float g_scale=1.0f;       /* internal res scale, 0.25..4 */
 static u32 SC(u32 v){ return swr_scaled_dim(v,g_scale); }
 
-static u32 g_last_cw, g_last_ch;   /* last color target size, used to spot shadow passes */
 static float fabsf_(float x){ return x<0? -x : x; }
 
 u32 fmt_bpp_2d(u32 f);
@@ -217,6 +216,8 @@ typedef struct Tex {
   u32 huge_w, huge_h;   /* a texture too big for the host: the size the game gave it */
   u32 extw;   /* g_extw_gen when the video engine writes were last compared with this texture */
   u32 skip; u64* lhash; u8* lmask; u32 vt_next;   /* virtual textures: top mips left out, per layer hash, layers to upload */
+  u8 with_color;   /* a depth target that was drawn together with a color target: not a shadow map */
+  u8 water;   /* a water texture: the texture filtering setting leaves it alone (water_tex.inc) */
   u8 icons, icons_on;   /* button icon sheet (1 + index in k_icon_sheets) and which layout is uploaded */
   struct Tex* next;
 } Tex;
@@ -476,34 +477,17 @@ static void bc3_rows(void* c, u32 a, u32 b){ BcEnc* j=c; u32 bx=(j->w+3)/4;
 static void bc_rows(void* c, u32 a, u32 b){ DecJob* j=c; u32 bx=(j->w+3)/4; u32 y0=a*4, y1=b*4; if(y1>j->h) y1=j->h; if(y0>=y1) return;
   swr_bc_decode((int)j->kind,j->src+(u64)a*bx*j->bsz,j->w,y1-y0,(u32*)(j->dst+(u64)y0*j->w*4)); }
 
-/* ---- button icons for Xbox pads (docs/JAMBOREE_PORT.md, bug 11)
-   The game draws its button prompts with picture fonts (Parts.lyt/Font/bqfont_{small,middle,large}_extension.ffnt):
-   glyphs 6-9 are the A, B, X, Y buttons and glyphs 2-5 the face-button diamond with one button filled in, at the
-   Switch positions: 2 right (A), 3 left (Y), 4 top (X), 5 bottom (B). With the pad mapped by label (pad_buttons=0,
-   Xbox A presses A) the letters are right but the diamonds point at the wrong button: Xbox A is at the bottom, B on
-   the right, X on the left, Y on top. So those sheets are decoded on the cpu (BC7 -> RGBA8) and the diamond cells
-   swapped: right <-> bottom, left <-> top. The sheets are found by a sampled hash of their guest memory; cells are
-   (cw+1) x (ch+1) apart from (1,1), rows stored bottom-up. Nothing of the game's art ships: the cells are moved.
-   Icons the game draws as layout panes instead are turned in kernel.c (jamboree_button_icon). */
-typedef struct { u64 fp; u32 w, cw, ch, cols; } IconSheet;
-static const IconSheet k_icon_sheets[]={
-  {0x555ab61b7a6d52bcull,512,72,73,7},     /* small */
-  {0xa88538fc384ff424ull,512,96,95,5},     /* middle */
-  {0x86ef3a21bec9d05full,1024,180,177,5}}; /* large (2 layers, the diamonds are in layer 0) */
+#include "icon_tex.inc"
 static int icon_sheet_of(u64 gva, u32 w, u32 h){
-  if(h!=1024 || (w!=512 && w!=1024) || getenv("SWR_NO_ICON_SWAP")) return -1;
-  u64 n=(u64)w*h; u64* b=malloc(n); if(!b) return -1;   /* BC7: one byte a texel */
-  gmem_read(gva,b,n); u64 hh=0xcbf29ce484222325ull; for(u64 i=0;i<n/8;i+=97) hh=(hh^b[i])*0x100000001b3ull; free(b);
-  for(int k=0;k<(int)(sizeof k_icon_sheets/sizeof *k_icon_sheets);k++) if(k_icon_sheets[k].fp==hh && k_icon_sheets[k].w==w){
-    LOG("gpu: button icon sheet %d (%ux%u) at %llx: icons follow the pad's labels when pad_buttons=0\n",k,w,h,(unsigned long long)gva); return k; }
-  return -1; }
-static void icon_cells_swap(u8* px, u32 W, u32 H, const IconSheet* s, int a, int b){
-  u32 ax=1+(a%s->cols)*(s->cw+1), ay=H-(1+(a/s->cols)*(s->ch+1))-s->ch, bx=1+(b%s->cols)*(s->cw+1), by=H-(1+(b/s->cols)*(s->ch+1))-s->ch;
-  if(ax+s->cw>W || bx+s->cw>W || ay+s->ch>H || by+s->ch>H) return;
-  u8 tmp[1024*4]; for(u32 y=0;y<s->ch;y++){ u8* p=px+((size_t)(ay+y)*W+ax)*4; u8* q=px+((size_t)(by+y)*W+bx)*4;
-    memcpy(tmp,p,s->cw*4); memcpy(p,q,s->cw*4); memcpy(q,tmp,s->cw*4); } }
+  if(!icon_size(w,h)) return -1;
+  u64 n=(u64)w*h; u8* b=malloc(n); if(!b) return -1;
+  gmem_read(gva,b,n); int k=icon_sheet(b,w,h); free(b);
+  if(k>=0) LOG("gpu: button icon sheet %d (%ux%u) at %llx: icons follow the pad's labels when pad_buttons=0\n",k,w,h,(unsigned long long)gva);
+  return k; }
 
+#include "water_tex.inc"
 static void tex_upload(Tex* t){ st_tex_up+=t->size;
+  { const u8* p= t->target==GL_TEXTURE_2D && t->levels>1 && t->size>=WATER_HASHED && water_size(t->w,t->h)? gmem_ptr(t->gva,WATER_HASHED) : NULL; t->water= p && water_tex(p,t->w,t->h); }
   { static int done; const char* e= done? NULL : getenv("SWR_DUMPTEX"); u32 dw=0, dh=0; if(e && sscanf(e,"%ux%u",&dw,&dh)==2 && t->w==dw && t->h==dh && t->size){   /* debug: raw guest bytes of one texture */
       done=1; u8* b=malloc(t->size); if(b){ gmem_read(t->gva,b,t->size); FILE* f=fopen("captures/tex_raw.bin","wb"); if(f){ fwrite(b,1,t->size,f); fclose(f); } free(b); }
       LOG("dumped texture %ux%u at %llx: %llu bytes, fkey %x, block linear %u, block height %u, astc %d\n",t->w,t->h,(unsigned long long)t->gva,(unsigned long long)t->size,t->fkey,t->bl,t->bh,t->f.astc); } }
@@ -564,9 +548,7 @@ static void tex_upload(Tex* t){ st_tex_up+=t->size;
             else { rr=(v&31)*255/31; gg=((v>>5)&63)*255/63; bb=((v>>11)&31)*255/31; aa=255; }
             o[(size_t)y*lw+x]=rr|(gg<<8)|(bb<<16)|(aa<<24); } }
         if(t->icons && t->icons_on && l==0 && layer==0){
-          const IconSheet* s=&k_icon_sheets[t->icons-1];
-          icon_cells_swap(dec,lw,lh,s,2,5);
-          icon_cells_swap(dec,lw,lh,s,3,4);
+          icon_sheet_xbox(dec,lw,lh,t->icons-1);
         }
         up=dec; }
       { static int dmp=-1, nd; if(dmp<0) dmp=getenv("SWR_DUMP_TEX")!=NULL;
@@ -1096,7 +1078,7 @@ static short samp_ht[4096];
 static int g_aniso_cur, g_aniso_max=16;
 static void samp_aniso(GLuint s, const u32* tsc, int always){
   u32 a=(tsc[0]>>20)&7, min=(tsc[1]>>4)&3, mip=(tsc[1]>>6)&3; float v= a? (float)(1<<a) : 1.0f;
-  if(g_aniso_cur>1 && min==2 && mip>=2 && !((tsc[0]>>9)&1) && (float)g_aniso_cur>v) v=(float)g_aniso_cur;
+  if(g_aniso_cur>1 && !(tsc[3]>>31) && min==2 && mip>=2 && !((tsc[0]>>9)&1) && (float)g_aniso_cur>v) v=(float)g_aniso_cur;
   if(v>(float)g_aniso_max) v=(float)g_aniso_max;
   if(always || v>1.0f) glSamplerParameterf(s,0x84FE,v); }
 
@@ -2082,7 +2064,7 @@ int r3d_blit_gl(Surf2Dg* s, Surf2Dg* d, int dx, int dy, int dw, int dh, double s
     if(dx+w>(int)dt->w) w=(int)dt->w-dx; if(dy+h>(int)dt->h) h=(int)dt->h-dy;
     if(w<=0 || h<=0) return 0;
     if(TS(st)!=TS(dt)) return 0;
-    p_cis(st->id,GL_TEXTURE_2D,0,(GLint)TD(st,x0),(GLint)TD(st,y0),0,dt->id,GL_TEXTURE_2D,0,(GLint)TD(dt,dx),(GLint)TD(dt,dy),0,(GLsizei)TD(st,w),(GLsizei)TD(st,h),1);
+    p_cis(st->id,GL_TEXTURE_2D,0,(GLint)((float)x0*TS(st)),(GLint)((float)y0*TS(st)),0,dt->id,GL_TEXTURE_2D,0,(GLint)((float)dx*TS(dt)),(GLint)((float)dy*TS(dt)),0,(GLsizei)TD(st,w),(GLsizei)TD(st,h),1);
     dt->last_used=g_frame; dt->wgen++; dt->gpu_written=1;
     static int said; if(!said){ said=1; LOG("gpu: depth buffer %llx copied to %llx on the GPU (2D engine copy of a depth RT)\n",(unsigned long long)st->gva,(unsigned long long)d->addr); }
     return 1; }
@@ -2572,6 +2554,18 @@ static Tex* tex_feedback(Tex* t){
     static int said; if(said<4){ said++; LOG("gpu: render target %llx read through a snapshot while drawing into it (%ux%u)\n",(unsigned long long)t->gva,w,h); } }
   c->gva=t->gva; c->fkey=t->fkey; c->is_rt=1; return c; }
 
+/* shadow maps: the depth textures shaders read through a depth comparison, by address (their layers are targets of their own). the pass size used to
+   decide, and shadows=0 then dropped the depth pass of Jamboree's world map too: its islands were gone */
+static struct { u64 a, b; u32 frame; } g_shmap[32];
+static void shmap_note(const Tex* t){ int k=0; u64 n=t->size;
+  if(!n){ for(u32 l=0;l<t->levels;l++) n+=bl_level_size(t->w,t->h,1,&t->f,t->bh,t->bd,l,NULL);   /* a render target has no size of its own */
+    if(t->d>1) n=layer_stride(n,t->bh,t->bd,t->tws)*t->d; }
+  u64 b=t->gva+n;
+  for(int i=0;i<32;i++){ if(g_shmap[i].a==t->gva && g_shmap[i].b){ if(b>g_shmap[i].b || g_frame-g_shmap[i].frame>120) g_shmap[i].b=b; g_shmap[i].frame=g_frame; return; }
+    if(g_shmap[i].frame<g_shmap[k].frame) k=i; }
+  g_shmap[k].a=t->gva; g_shmap[k].b=b; g_shmap[k].frame=g_frame; }
+static int shmap_has(u64 gva){ for(int i=0;i<32;i++) if(gva>=g_shmap[i].a && gva<g_shmap[i].b && g_frame-g_shmap[i].frame<=120) return 1; return 0; }
+
 static void bind_textures(GpuChannel* ch, int stage, Sh* s, GLuint prog){
   u32* r=ch->r3d; u32 tcb=sh_tcb(s,r[0x982]);
   u64 tic_base=((u64)r[0x55D]<<32)|r[0x55E], tsc_base=((u64)r[0x557]<<32)|r[0x558]; g_tic_base=tic_base; g_tic_lim=r[0x55F];
@@ -2601,6 +2595,7 @@ static void bind_textures(GpuChannel* ch, int stage, Sh* s, GLuint prog){
         if(lv && lv!=t && lv->target==GL_TEXTURE_2D && lv->f.ifmt==t->f.ifmt && rt_w_fits(lv,lw) && lv->h==lh){
           lv->last_used=g_frame; t= lv->w==lw? lv : rt_crop(lv,lw,lh); tsc[2]&=~0xFFFFFFu;
           static int said; if(!said){ said=1; LOG("gpu: mip %u of %ux%u read from its own render target (sampler pinned to that level)\n",L,lv->w,lv->h); } } } }
+    if(st->shadow && t && t->f.depth) shmap_note(t);
     t=tex_feedback(t);
     int unit=(stage==0? 0 : stage==4? 1 : 2)*32+i; if(!mb) glActiveTexture(GL_TEXTURE0+unit);
     /* the shader's sampler type wins */
@@ -2661,6 +2656,7 @@ static void bind_textures(GpuChannel* ch, int stage, Sh* s, GLuint prog){
     if(st->shadow){ if(!((tsc[0]>>9)&1)){ tsc[0]|=1u<<9; tsc[0]=(tsc[0]&~(7u<<10))|(3u<<10); } } else tsc[0]&=~(1u<<9);
     if(t && (t->f.is_int || sread)) tsc[1]=(tsc[1]&~0xF3u)|0x51u;   /* int textures must be NEAREST, LINEAR makes them incomplete */
     if(srgb_raw) tsc[7]|=0x80000000u;
+    if(t && t->water) tsc[3]|=0x80000000u; else tsc[3]&=0x7FFFFFFFu;   /* bit 31: samp_aniso keeps the game's level (GL reads nothing else there) */
     if(mb) sids[i]=sampler_get(tsc); else glBindSampler(unit,sampler_get(tsc));
     /* TIC swizzle */
     if(!zc_id && t && (t->target==want || (t->view && t->view_target==want))){ static const GLint sw[8]={GL_ZERO,GL_ZERO,GL_RED,GL_GREEN,GL_BLUE,GL_ALPHA,GL_ONE,GL_ONE};
@@ -3303,9 +3299,9 @@ void r3d_draw_gl(GpuChannel* ch, int indexed, u32 topology, u32 first, u32 count
   g_draw_layered=vs->si.writes_layer || (gs && gs->si.writes_layer);
   TM(TM_STATE,bind_framebuffer(ch));
   { extern int g_opt_diag; if(g_opt_diag) rt_note_writer(ch,fs,code); }
-  if(g_nrt && g_rt[0]){ g_last_cw=g_rt[0]->w; g_last_ch=g_rt[0]->h; }
-  { extern int g_opt_shadows; /* shadows=0: skip depth-only passes at a different size (shadow maps) */
-    if(!g_opt_shadows && !g_nrt && g_zt && (g_zt->w!=g_last_cw || g_zt->h!=g_last_ch)){ trace_note("DRAW SKIPPED: shadow\n");
+  if(g_nrt && g_zt) g_zt->with_color=1;
+  { extern int g_opt_shadows; /* shadows=0: skip the draws into shadow maps */
+    if(!g_opt_shadows && !g_nrt && g_zt && !g_zt->with_color && shmap_has(g_zt->gva)){ trace_note("DRAW SKIPPED: shadow\n");
       /* ...and clear the map to far once a frame so it reads as fully lit and not black. far is 0 with reversed Z
          (GREATER/GEQUAL test): sonic frontiers' shadow maps cleared to 1.0 put the whole world in shadow */
       { extern int g_frames; if(g_zt->skipclr!=g_frames+1){ g_zt->skipclr=g_frames+1;
@@ -3531,7 +3527,7 @@ volatile i32 g_vi_crop[4]; volatile u32 g_vi_transform;   /* crop/transform from
    its own thread */
 extern volatile int g_rec_toggle; extern void backend_rec_state(int on);
 extern int rec_open(const wchar_t* path, int w, int h, int fps); extern void rec_frame(const u8* nv12, i64 t100, i64 dur100); extern void rec_close(void); extern void rec_audio_start(u64);
-extern int rec_failed(void);
+extern int rec_failed(void), rec_path(wchar_t* path);
 #define REC_N 3
 extern int g_opt_rec_fps; extern u64 guest_ns(void); static u64 g_rec_n, g_rec_vt0, g_rec_lastts;
 static int g_rec_on, g_rec_w, g_rec_h; static u64 g_rec_t0, g_rec_last; static u32 g_rec_k; static u64 g_rec_out, g_rec_base; static int g_rec_have;
@@ -3556,11 +3552,7 @@ static void rec_start(void){
     for(int k=0;k<2;k++) g_rec_xf[k]=g_rec_prog[k]?glGetUniformLocation(g_rec_prog[k],"xf"):-1; }
   int ww,wh; backend_window_size(&ww,&wh); g_rec_w=ww&~3; g_rec_h=wh&~3;
   if(g_rec_w<64 || g_rec_h<64 || !g_rec_prog[0] || !g_rec_prog[1]) return;
-  wchar_t dir[MAX_PATH], path[MAX_PATH]; GetModuleFileNameW(NULL,dir,MAX_PATH); wchar_t* sl=wcsrchr(dir,L'\\'); wchar_t name[128]=L"game";
-  if(sl){ wcsncpy(name,sl+1,127); name[127]=0; wchar_t* dot=wcsrchr(name,L'.'); if(dot) *dot=0; sl[1]=0; } else dir[0]=0;
-  wcscat(dir,L"recordings"); CreateDirectoryW(dir,NULL);
-  SYSTEMTIME st; GetLocalTime(&st);
-  _snwprintf(path,MAX_PATH,L"%ls\\%ls_%04d-%02d-%02d_%02d-%02d-%02d.mp4",dir,name,st.wYear,st.wMonth,st.wDay,st.wHour,st.wMinute,st.wSecond);
+  wchar_t path[MAX_PATH]; if(!rec_path(path)) return;
   if(!rec_open(path,g_rec_w,g_rec_h,g_opt_rec_fps)) return;
   glGenTextures(2,g_rec_tex); glGenFramebuffers(2,g_rec_fbo);
   for(int i=0;i<2;i++){ glBindTexture(GL_TEXTURE_2D,g_rec_tex[i]); glTexStorage2D(GL_TEXTURE_2D,1,i? GL_RG8 : GL_R8,i? g_rec_w/2 : g_rec_w,i? g_rec_h/2 : g_rec_h);
@@ -3601,7 +3593,7 @@ static void rec_drain(int all){
 static void rec_stop(void){ if(!g_rec_on) return; rec_drain(1); rec_close(); rec_gl_free(); g_rec_on=0; backend_rec_state(0); swr_record_clock(0); }
 
 volatile int g_rec_exit;   /* at exit: 1 = finalize, 2 = done */
-void gpu_gl_rec_finish(void){ if(!g_rec_on) return; g_rec_exit=1; u64 t0=plat_ns(); while(g_rec_exit!=2 && plat_ns()-t0<30000000000ull) plat_sleep_ns(10000000); }
+void gpu_gl_rec_finish(void){ extern int g_gpu_nvn; extern void nvn_rec_finish(void); if(g_gpu_nvn){ nvn_rec_finish(); return; } if(!g_rec_on) return; g_rec_exit=1; u64 t0=plat_ns(); while(g_rec_exit!=2 && plat_ns()-t0<30000000000ull) plat_sleep_ns(10000000); }
 
 static void rec_capture(GLuint tex, const float* xf, int tw, int th){
   if(g_rec_on && rec_failed()){ rec_stop(); return; }
@@ -3763,38 +3755,23 @@ static void screen_quad(GLuint tex, const float* xf, int tw, int th){
   glTexParameteri(GL_TEXTURE_2D,0x8A48,0x8A49); }   /* restore DECODE for when the game samples it */
 
 static u64 g_window_swaps;
-/* FPS counter (F1 settings panel, show_fps= in the ini): game frames per second and the average frame time, drawn in the
-   window's top-left corner after the game image. it isn't in F3/F7 captures or F6 recordings, which read the game
-   image. a 5x7 pixel font in a small texture, blitted with integer scaling */
-static const char g_fps_chars[]="0123456789.FPSms -";
-static const u8 g_fps_font[][7]={
-  {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},
-  {31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},
-  {0,0,0,0,0,12,12},{31,16,16,30,16,16,16},{30,17,17,30,16,16,16},{15,16,16,14,1,1,30},{0,0,26,21,21,17,17},
-  {0,0,14,16,14,1,30},{0,0,0,0,0,0,0},{0,0,0,31,0,0,0}};
-static GLuint g_fps_tex, g_fps_fbo; static int g_fps_w, g_fps_h, g_fps_n, g_fps_ok; static u64 g_fps_t, g_fps_f;
+/* FPS counter (F1 settings panel, show_fps= in the ini), drawn in the window's top-left corner after the game image. it isn't
+   in F3/F7 captures or F6 recordings, which read the game image. settings_ui.c makes the picture for both renderers */
+extern int ui_fps_frame(unsigned long long shown, int wh, const u8** px, int* w, int* h, int* scale, int* changed);
+static GLuint g_fps_tex, g_fps_fbo; static int g_fps_w, g_fps_h, g_fps_n, g_fps_ok;
 static void fps_draw(void){
-  u64 now=plat_ns();
-  if(!g_fps_tex || now-g_fps_t>=500000000ull){
-    /* counts images put on screen, not game frames: fps_limit=30 skips every other one, frame generation adds some */
-    double fps= g_fps_t && now>g_fps_t? (double)(g_window_swaps-g_fps_f)*1e9/(double)(now-g_fps_t) : 0;
-    g_fps_t=now; g_fps_f=g_window_swaps; g_fps_ok= fps>0;
-    char txt[32]; if(fps>0) snprintf(txt,sizeof txt,"%d FPS  %.1f ms",(int)(fps+0.5),1000.0/fps); else snprintf(txt,sizeof txt,"-- FPS");
-    int n=(int)strlen(txt), W=n*6+5, H=13;
-    u32* img=calloc((size_t)W*H,4); if(!img) return;
-    u32 col= fps>=55 || fps==0? 0xFF60FF60u : fps>=28? 0xFF40E0FFu : 0xFF5050FFu;   /* ABGR: green, yellow, red */
-    for(int i=0;i<W*H;i++) img[i]=0xFF101010u;
-    for(int c=0;c<n;c++){ const char* p=strchr(g_fps_chars,txt[c]); if(!p || !*p) continue; const u8* g=g_fps_font[p-g_fps_chars];
-      for(int y=0;y<7;y++) for(int x=0;x<5;x++) if(g[y]>>(4-x)&1) img[(H-1-(3+y))*W+3+c*6+x]=col; }   /* rows bottom up */
+  int ww,wh; backend_window_size(&ww,&wh); const u8* px; int k,ch; g_fps_ok=ui_fps_frame(g_window_swaps,wh,&px,&g_fps_w,&g_fps_h,&k,&ch)==2;
+  if(ch || !g_fps_tex){
     if(!g_fps_tex){ glGenTextures(1,&g_fps_tex); glGenFramebuffers(1,&g_fps_fbo); }
-    glBindTexture(GL_TEXTURE_2D,g_fps_tex); glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,W,H,0,GL_RGBA,GL_UNSIGNED_BYTE,img);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1); glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+    glBindTexture(GL_TEXTURE_2D,g_fps_tex); glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,g_fps_w,g_fps_h,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,g_fps_fbo); glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,g_fps_tex,0);
-    free(img); g_fps_w=W; g_fps_h=H; g_fps_n++; }
-  int ww,wh; backend_window_size(&ww,&wh); int k=wh/270; if(k<2) k=2; if(k>6) k=6; int m=k*3;
+    g_fps_n++; }
+  int m=k*3;
   glDisable(GL_SCISSOR_TEST); glDisable(GL_FRAMEBUFFER_SRGB); glColorMaski(0,1,1,1,1);
   glBindFramebuffer(GL_READ_FRAMEBUFFER,g_fps_fbo); glReadBuffer(GL_COLOR_ATTACHMENT0); glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
-  glBlitFramebuffer(0,0,g_fps_w,g_fps_h,m,wh-m-g_fps_h*k,m+g_fps_w*k,wh-m,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+  glBlitFramebuffer(0,0,g_fps_w,g_fps_h,m,wh-m,m+g_fps_w*k,wh-m-g_fps_h*k,GL_COLOR_BUFFER_BIT,GL_NEAREST);   /* rows are top down */
   { /* SWR_TEST_FPS_DUMP=1 (tests): the window's top-left corner as drawn, to captures/fps_overlay.ppm (a desktop capture
        of the GL window comes out black) */
     static int dump=-1, last_n; if(dump<0) dump=getenv("SWR_TEST_FPS_DUMP")!=NULL;

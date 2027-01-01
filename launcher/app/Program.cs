@@ -40,7 +40,18 @@ public static class Program
             try { return Updater.Cli(args, Say); }
             catch (Exception e) { Say("The update failed: " + e.Message + " Nothing was changed."); return 1; }
         }
-        if (args.Length > 0 && args[0] == "--play" && Paths.Built != null && !Paths.Stale) {   // straight into the game, no start screen
+        // straight into the game, no start screen, unless Vulkan failed the last time: the start screen offers OpenGL then
+        // (the Recomp Launcher has its own settings page, and a renderer among the launch options is a choice already)
+        if (args.Length > 0 && args[0] == "--play" && Paths.Built != null && !Paths.Stale &&
+            (Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1" || args.Any(a => a.StartsWith("--renderer=")) || Paths.OfferOpenGL() == null)) {
+            Paths.ChooseRenderer();
+            if (Paths.NeedsVulkanShaders(args.Skip(1))) {
+                int result = Prepare.Run(new[] { "--data=" + Paths.Data, "--prepare-vulkan" }, Say);
+                if (result != 0) {
+                    Say("Retry Play to finish preparing Vulkan shaders, or switch to OpenGL in Settings > Graphics.");
+                    return result;
+                }
+            }
             var psi = new System.Diagnostics.ProcessStartInfo(Paths.GameExe) { WorkingDirectory = Paths.GameDir, UseShellExecute = false };
             foreach (var a in args.Skip(1)) psi.ArgumentList.Add(a);   // the player's launch options (--key=value overrides)
             var game = System.Diagnostics.Process.Start(psi);

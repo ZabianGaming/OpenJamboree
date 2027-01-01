@@ -59,18 +59,301 @@ A game folder holds `<Game>` (or `<Game>.exe`), which is a copy of the runtime, 
 `<Game>_code.dll` (the recompiled game), `<Game>_data/`, `<Game>.ini` and `<Game>.log`.
 
 For a local Windows playtest, run `tools/dev/playtest-build.ps1` from the source checkout you want to test.
-A successful build updates `recompdata/game/Jamboree.exe` (the game the start screen plays) when the game is
-closed and keeps the previous executable at `recompdata/game/.playtest/Jamboree.rollback.exe`. `-GameDir` takes an
-older `Recomp.exe` install too. `tools/dev/run.ps1` starts the same game by default. If the game is running, close it and run
-`tools/dev/playtest-build.ps1 -ApplyPending` to apply the staged build without recompiling. Use `-GameDir`
-for an isolated install. The script changes only the runtime and its update files.
+In a feature checkout, the scripts select `recompdata/branches/<branch>/` in the shared repository, with slashes
+in the branch name written as hyphens. The `main` checkout selects `recompdata/game/`, which the start screen plays.
+Prepare the branch's game folder first with its own runtime, compatible code DLL, config and working saves.
+When the checkout builds the Vulkan layer (`build/nvn/libnvn.a` exists), the script refreshes it with
+`tools/build_nvn.py` before linking, so `runtime/nvn` edits reach the install.
+
+A successful build updates a closed install and saves the previous runtime in its `.playtest`
+folder. Run `tools/dev/playtest-build.ps1 -ApplyPending` to apply a staged build without recompiling.
+`tools/dev/run.ps1` starts the same branch install by default. Use `-GameDir` for an existing isolated test
+folder, including one with `Recomp.exe`. Keep each test in its own folder until it is
+finished, then delete it (see "End-of-iteration scratch cleanup"). The builder refuses updates
+to another branch's install or the launcher's install from a feature checkout.
 
 `OpenJamboree.exe prepare` puts the runtime from `recompiler/bin/` in the game when only the runtime changed. Use the
 playtest build command for source-branch builds. Use `tools/dev/build.py <output>` to build an isolated runtime without
 updating a game.
 
+### Native renderer (renderer=vulkan, in development)
+
+Plan, status and the full setup are in `docs/PLAN_NATIVE_GPU.md`. The design for shader and pipeline preparation is in
+`docs/MKW_RECOMP_STUDY.md`.
+
+`runtime/nvn` (the NVN layer on Vulkan) builds into `build/nvn/libnvn.a` with `deps/python/python.exe tools/build_nvn.py`;
+`switchrecomp.py` links it when that file exists. Rebuild this library before using `tools/dev/build.py`
+to test changes under `runtime/nvn`. Confirm the intended renderer and diagnostic switches in the replay log.
+The library build uses `deps/Vulkan-Headers/include`, `tools/glslang/bin/glslang.exe` and
+`spirv-tools-build/tools/spirv-opt.exe` from `deps/external`. See bug 36 in the port notes for the versions.
+The live shader translator (`tools/nxshader/nxs_live.py`) runs with the game and needs the .NET 10 runtime;
+set `SWR_PYTHON` to `deps/python/python.exe`. Pick the renderer with `renderer=vulkan` under `[Graphics]` in the
+game's `.ini`. Windows F7 and `run.ps1 -ShotList` save the source PNG on Vulkan and OpenGL.
+
+Use `tools/dev/prepare-replay.ps1 -Renderer vulkan` for an isolated Vulkan replay. It selects the
+renderer in the replay's INI and stages the replay directly under `_work` so live translation
+can find the checkout's shader tool. Use `-Renderer opengl` for the comparison. For a runtime
+snapshot already configured for Vulkan, `-AtWorkRoot` gives it the same placement. Pass the
+returned folder to `run.ps1 -GameDir` and `finish-replay.ps1 -GameDir`.
+
+Vulkan setup uses bundled Python 3.14, the shader translator, .NET 10 and SPIRV-Tools. Run it while the game is closed. The
+Windows release carries the same helpers under `deps/vulkan`. Where that folder exists, setup and the start screen offer Vulkan
+(`has_vulkan` in `launcher/prepare.py`, `Paths.HasVulkan`), so a source checkout without it stays with OpenGL there.
+
+The normal setup step goes on to this by itself once the game is built (`add_vulkan` in `launcher/prepare.py`), also when only the
+runtime or the release changed. It does so when the `.ini` says Vulkan, or names no renderer and the PC has a usable card (`wants_vulkan`, which
+asks a copy of the release's runtime so that it works before the build). The build marker is written first, so cancelling or a failure there keeps
+the game, and the setup still ends with 0. Play checks what is missing and runs only this part, with
+`launcher/prepare.py --data <install> --prepare-vulkan`: after a cancel, a change to Vulkan, or a new card or driver. A
+RecompLauncher with the 5-minute limit always leaves it to Play. Each step is
+skipped when it is current, so a cancelled run continues. Before translating it checks that .NET 10 and `spirv-opt` run
+(`missing_vulkan_need`, bug 80). A PC without .NET 10 gets Microsoft's runtime in
+`deps/dotnet` (`get_deps.py dotnet`, pinned and hash-checked); the game puts that folder on its live translator's PATH:
+
+| Step | Tool | Result under `<data>/game` |
+| --- | --- | --- |
+| translate every shader, the executable's too | `nxs_archive.py --all --executable <exefs/main>` | `Jamboree_nvn/cache/vk/shaders.pack` |
+| convert textures, beside it | `nxs_texture_cache.py` | `astc_cache/` |
+| add shaders kept from earlier sessions | `nxs_live.py --prewarm`, `nxs_pack.py` | the same pack |
+| list the programs | `nxs_pairs.py write` | `Jamboree_nvn/vk/pipeline-pairs.bin` |
+| compile their parts for this device and driver | `Jamboree.exe --prepare-vulkan-parts` | `Jamboree_nvn/vk/parts-<gpu>.bin` and `.idx` |
+
+The receipts are `cache/vk/preview-setup.txt`, `astc_cache/setup.txt` and `vk/parts-setup.txt`. Translation runs one batch for each
+two logical processors and each 2 GB of RAM, up to 12. To time it directly, run
+`deps/python/python.exe -I tools/nxshader/nxs_archive.py --romfs <romfs-folder> --cache <scratch-cache> --jobs N --archive <name>`
+with a fresh cache folder. The last line reports wall time and the summed time of each step. `--jobs 1` keeps
+the sequential path. When changing the batching, compare the shaders in the two packs; they must match.
+
+`tools/nxshader/nxs_pairs.py` lists every shader program in `exefs/main` and the archives, with the files that use it.
+It is made from the game, so keep it in `_work/` and never commit it:
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_pairs.py write --game <folder with exefs and romfs> --cache <vk folder> --out _work/pipeline-pairs.bin
+deps/python/python.exe -I tools/nxshader/nxs_pairs.py report _work/pipeline-pairs.bin <history or folder> --cache <vk folder>
+```
+
+`report` compares it with `pipelines-v1-*.tsv` histories, names the cause of each miss, and exits 1 below 97% coverage
+(`--min-percent`). Give `--cache` a folder where every shader is translated: `write` records the extra outputs each vertex shader
+needs for its partners, and `report` counts them. To translate the shaders in the game's executable too, add
+`--executable <exefs/main>` to the `nxs_archive.py` command above.
+
+With a program list beside the driver cache, pipelines are linked from parts. `NXRT_VK_GPL=0` or `1` overrides that.
+
+- `Jamboree.exe --prepare-vulkan-parts` builds every listed program without a window and prints `progress` lines. Exit codes: 0 done,
+  1 not possible on this device, 2 stopped for low memory, 3 the driver hung. `parts-skip.txt` lists programs that crashed or hung
+  this driver: one line is a suspect, retried alone, and two lines are left out.
+- The parts are stored in groups of 256 programs, ordered by the game files that use them (`vk_parts.c`). The log's `pipeline part groups` line says how
+  many were loaded and are held. After changing how a part is made or named, check that `prepared by setup` still equals `parts made`:
+  a driver that rejects a stored part says nothing and compiles it again.
+- `NXRT_VK_STAGING_MB` (128) and `NXRT_VK_WRITEBACK_MB` (32) set the transfer rings. The `memory up to frame` line says how full they got.
+- `NXRT_VK_FLIGHT=1` turns on the recorder of the last 120 frames (0.6 GB, and a copy of every frame).
+- To test the limits: `NXRT_VK_PARTS_FAULT=crash:<n>` or `hang:<n>` (record n of the list), `NXRT_VK_STALL_S`, `NXRT_VK_RAM_FLOOR_MB`.
+- `Jamboree.exe --vulkan-device-key` prints the device and driver that the parts belong to.
+- In play, the programs of `exefs/main` load at launch and those of each archive when the game first reads it. The log has a
+  `pipeline pairs: loading` line for each and says when they are ready.
+- `NXRT_VK_PAIRS` names other sources to load at launch: `all`, or beginnings of names separated by commas, such as
+  `exefs/main,chara~,bd~bd04`. `off` loads none, then or later. It also narrows the windowless build.
+- `NXRT_VK_PAIRS_THREADS` sets the worker count (default: half the logical processors, at most 8, in play; all but one in setup).
+- A shader's code is unloaded when nothing is being made from it (`vksh_hold`, `vksh_drop`). Hold it before using `mod` or `words`.
+- `NXRT_VK_TEX_PREFETCH=0` turns off reading prepared textures ahead of their first use.
+- `NXRT_VK_GPL_OPTIMIZE=0` keeps linked pipelines instead of replacing them with optimized builds.
+
+The log names each shader part that was `not prepared`, and the periodic report counts them. During a prepared place's entry there
+should be none, apart from variants that depend on the bound textures or vertex formats.
+
+The drawing thread never compiles a graphics shader. A draw whose pipeline is not ready is left out until workers have built it, except:
+- it waits as long as needed when it goes into a target that is not drawn every frame, writes memory, or is counted by a query;
+- it waits for up to 33 ms per frame, shared, when it covers half its target or more.
+
+The log line `a draw's pipeline was not ready` says which case applied, and `draws whose pipeline was not ready so far` counts them.
+- `NXRT_VK_MISSING=wait` makes every such draw wait, to compare pictures and timing.
+- `NXRT_VK_MISSING_TEST` treats prepared shader parts as missing. Give shader keys, `every:<n>` for one shader in n, and
+  `delay:<ms>` to slow each build down, separated by commas: `NXRT_VK_MISSING_TEST=every:10,delay:300`.
+
+To prepare the textures of single archives, run
+`deps/python/python.exe -I tools/nxshader/nxs_texture_cache.py --romfs <romfs-folder> --cache <game>/astc_cache --archive bd~bd05.nx.bea`.
+The tool builds a helper with the Windows NVN toolchain and reads single-layer, block-linear 2D
+ASTC textures from selected Switch 1 archives. It uses the Vulkan runtime's conversion code and
+writes `astc_cache/index2.bin` and `pack2.bin` beside the game executable. Close the target game
+before preparing its pack. A second setup reuses existing levels. The current tool also prepares
+small mip levels, including ones that may never use the runtime's disk pack. A texture it cannot read is
+skipped and counted in that archive's line.
+
+Setup prepares the same pack for every character, board and minigame
+archive beside the shader batches and records `astc_cache/setup.txt`. Delete that receipt to prepare the pack again.
+
+To investigate missing objects, set `NXRT_VK_PASSDUMP` to the present immediately before the
+captured frame. For example, pair `NXRT_VK_PASSDUMP=5569` with a source capture at frame 5570. Follow
+the numbered draw attempts in the log. If a shader is unavailable, the trace names the program's
+registered keys. Descriptor records show writes and reuse, including null texture views and array
+bindings left unwritten. The trace counts written array bindings and reports how many elements
+have real image views. The current indexed path handles combined texture and sampler words from
+one uniform-buffer table with eight-byte entries on devices with null descriptor support. Empty
+or invalid handles use null views. Use the same checkpoint, scene controls and shader cache for
+a follow-up.
+
+The Windows Vulkan control pipe accepts `texdump trace` for a live isolated replay. It
+records the pass log and texture output for one frame from a single request. Match the
+pass header's preceding present to the `.tex-<present>-...` filename. With
+`NXRT_VK_TD_PASSES=1`, the per-pass `.pass-...` files use the following present's number.
+
+For pixel tracing, add `NXRT_VK_PIXELTRACE=5569,1152,648,658,151` to a Vulkan replay. The
+arguments select the preceding present, the colour target's width and height, and its pixel
+coordinates. The trace samples colour attachment zero for eligible single-sample, four-byte
+formats, along with depth when a compatible attachment is present. It logs the draw number,
+shader key, image subresource and raw pixel value after each draw. The 1,024-sample limit bounds
+readback work. Use the pass dump to identify the image format and relate the values to surrounding
+draws, clears and copies. For the packed R11G11B10 HDR target, append `,mark` to set the probe pixel
+to magenta before each eligible draw. This makes writes of the same colour visible in the log.
+Collect a separate ordinary capture for visual comparison because the marker changes the probe pixel.
+
+Use the fragment probe to display a sampled texture colour or selected intermediate values.
+Pass an existing local SPIR-V file and a new output path.
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_probe_sample.py <source.spv> <probe.spv> --binding 5
+deps/python/python.exe -I tools/nxshader/nxs_probe_sample.py <source.spv> <probe.spv> --rgb-values <R-id> <G-id> <B-id>
+```
+
+The tool supports direct vec4 samples from combined samplers in set zero. If the binding has
+multiple sample sites, select one with the one-based `--site` argument. For intermediate colours,
+use the numeric result IDs from `spirv-dis --raw-id` without the percent signs. Choose float32
+values available on every path that returns from the fragment entry point. The probe retains the
+original alpha and validates the modified shader. To test it, replace the matching `.spv` in a
+fresh, isolated replay cache while keeping its reflection JSON and `CHAIN`. Use the ordinary
+shader cache for the comparison run.
+
+To find the OpenGL shader for an archived Switch 1 Vulkan graphics shader, pass a local archive,
+the OpenGL replay's saved shader inputs, and one or more Vulkan keys.
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_match_gl.py <archive.nx.bea> <shader_inputs_v1.bin> <vulkan-key>
+```
+
+The matcher checks the stage and the recorded instruction bytes. Use the returned OpenGL key to
+search a frame trace. Confirm the draw's target and vertex shader when the same material appears
+in several passes. The script reads the local archive and shader cache in place.
+
+The driver cache of play is written only during loading screens (12 frames in a row with at most 30 draws, at most every 20 s) and when
+the game closes. Ending the process another way loses what was made since. Each run also records the pipelines it made in `pipelines-v1-*.tsv` beside the driver cache, and the next launch makes them
+again in the background. With setup's parts this only matters for the few shader variants that depend on bound state. A row
+names the shaders, their variants and the render state, and the header the GPU and its dynamic state.
+
+For a validation run, enable the Vulkan validation layer and give the completed replay to
+the log checker. Vulkan loader messages, such as a missing layer manifest left by another program, are logged
+as `[vk] loader:` and are not counted as validation errors. In Git Bash, set `MSYS_NO_PATHCONV=1` so
+`--landmark /Archive/...` is passed unchanged. Use ordered RomFS landmarks to confirm the route reached its intended scene.
+
+```powershell
+deps/python/python.exe tools/dev/check-vk-validation.py --landmark /Archive/mgm~mgm00.nx.bea --landmark /Archive/mgm~mgm01.nx.bea <replay-folder>
+```
+
+The JSON groups emitted messages by Vulkan rule ID where the layer provides one. It
+also includes the most recent runtime totals when available, which may precede the end
+of the replay. The checker returns 1 for validation errors and 2 for an incomplete or
+mismatched run. Check the matching gameplay capture to confirm the scene rendered.
+
+Use a local replay log to find additional archives worth preparing for a scene.
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_archive_coverage.py <Jamboree.log> --romfs <romfs-folder> --scene bd~bd05.nx.bea
+```
+
+The report checks archives opened by the end of the measurement window and suggests the archives covering
+the most remaining shader misses first. The default window is 20 seconds from the selected archive's first
+read. Setup prepares every archive, so a miss means a shader outside the game's files or a failed translation. Unmatched keys and unreadable archives are
+reported separately for follow-up. Run another replay with the new cache to verify coverage on screen.
+
+Use an exact RomFS endpoint for full-route comparisons when replays reach the same
+scenes at different speeds. For Lumber Tumble, start at the minigame archive and
+stop when the results track opens.
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_archive_coverage.py <Jamboree.log> --romfs <romfs-folder> --scene mgm~mgm01.nx.bea --until-romfs /stream/SM_BGM_MGM01_RESULT.dspadpcm.bfstm
+```
+
+For a scene that reuses the current board archive, use an exact `romfs:` path as the start
+marker. Raceway's final minigame picker, for example, opens
+`/stream/SM_BGM_BD00_MGSELECT.dspadpcm.bfstm` before it opens the selected minigame archive.
+Use `--lead-in 1` to include the one-time backdrop draw before that music cue. The
+ending landmark must still occur after the cue. A fixed duration still runs for the
+requested time after the cue.
+
+Add `--draw-skips` to include the cumulative shader, pipeline and target skip deltas
+between the last sample at or before the start and the first sample at or after the
+end. The report shows both sample timestamps. Positive counts can include draws just
+outside the requested window. Zero deltas mean the sampled counters stayed constant
+across the window. A missing pair of samples or regressing counters produces `null`.
+Distinct missing shader keys are reported separately for the exact RomFS window.
+
+To prewarm a Vulkan replay from a previous run's local shader dumps, run this from the repo root while the
+destination replay is closed:
+
+```powershell
+deps/python/python.exe -I tools/nxshader/nxs_live.py --prewarm --dump _work/previous/Jamboree_nvn/cache/dumps --cache _work/next/Jamboree_nvn/cache
+```
+
+The command takes a snapshot of complete `.ctl`/`.code` pairs and reports how many shaders it reused, translated,
+or failed to prepare. It returns nonzero if there are no complete pairs or any translation fails. For an isolated
+replay, use its normal cache path or set `NXRT_SHADER_CACHE` to the absolute path of the prepared cache before invoking
+`run.ps1`. Shaders outside the capture set still translate during play. Keep shader dumps and caches local.
+
+For Vulkan texture timing, use the first board archive open to align the logs. `NXRT_VK_SLOW_MS` sets the
+slow-frame threshold in milliseconds (default 50). The slow-frame line's ASTC joins measure time spent
+finishing queued ASTC work during uploads, including when the replay thread helps run a job. This time is
+part of its texture upload total. Compare it with the five-second ASTC pack report for reads and transcodes.
+The same slow-frame line reports wall time spent walking command lists. That interval includes work done
+during the walk, such as pipeline creation and texture uploads, and can also include blocked time.
+Set `NXRT_VK_OP_TIMING=1` before launch to log the busiest timed opcode on each slow frame. Decode the opcode
+with the enum in `runtime/nvn/gfx/nvn_obj.h`. Time attributed to a draw includes work the draw calls, and
+child commands are timed individually. Leave this switch off for frame-time comparisons.
+
+Set `NXRT_VK_PHASES=1` to see the slow frame's draw totals at the same frame number. The report separates flight
+recording, shader lookup and variants, render targets, pipeline creation and binding, draw state, draw issue,
+and descriptor creation and binding. Flight recording may resolve shaders before the main draw looks them up.
+Memory sync includes work across command replay, and texture binding is part of descriptor setup. Use the
+timings to locate stalls within one replay, then turn the switch off for pacing comparisons.
+The report also shows time spent reading shader-cache files and time spent creating Vulkan shader objects.
+These totals can include background work.
+
+`NXRT_VK_GPL=1` uses graphics pipeline libraries without a program list, on devices that support them.
+The Vulkan log reports how many pipelines were linked, how many fell back to whole pipelines, and
+how much time it took to build the reusable parts. Those parts are saved in the local driver cache
+by the same incremental writer used for whole pipelines, unless setup already prepared them.
+
+`NXRT_VK_ASTC_PACK_RAM_MB=64` preloads up to 64 MiB from the existing ASTC pack during Vulkan startup.
+The limit defaults to zero and is capped at 1,024 MiB. Pack entries that fall outside the snapshot or arrive
+later still use the disk path. Verify the preload size, time and per-window count served from RAM in the
+Vulkan log. The pack's read time includes expanding compact opaque entries back to BC3 and can include
+work on multiple threads. Compare it with slow-frame ASTC joins and archive-relative present gaps.
+
+`NXRT_VK_SHOT=600,1800` with `NXRT_VK_SHOT_DIR=<dir>` schedules Vulkan PNGs by present number.
+Set `NXRT_VK_SHOT_WINDOW=1` to also save the scaled, letterboxed window image beside each source PNG.
+In background runs, post Q+E together for L+R at the title.
+If Vulkan relaunches to reserve guest memory, the runner uses the restarted game's window for scheduled
+input and captures, then checks the original process for the exit code.
+
 ### OpenJamboree release package and Recomp Launcher
 
+The package holds both renderers, embedded Python, the shader translator, SPIRV-Tools and the texture helper. The start screen uses
+Vulkan unless the switch under **Settings > Graphics > Renderer** says OpenGL.
+Play writes the choice to the `.ini` the first time (`Paths.ChooseRenderer`), and picks OpenGL there if `--vulkan-device-key` finds no
+usable card or an Intel one (`RendererFor`, and `wants_vulkan` in `prepare.py`: change both together). When the last Vulkan run failed
+(`Paths.VulkanFailure`: its log has no `Exit.` line and ends within 10 minutes, or says that the GPU or its driver gave up), the start screen
+offers OpenGL once for that run, and `--play` opens the start screen instead of the game. Not under the Recomp Launcher, or with `--renderer=`. An install from before Vulkan has no choice in its `.ini`, so its first update to this moves it to Vulkan too. The game itself
+still starts with OpenGL when its `.ini` names no renderer. Without the start screen, set
+`renderer=vulkan` or `renderer=opengl` in `recompdata/game/Jamboree.ini`.
+Play prepares what setup did not, reports progress in Game files, and reuses completed shaders after a cancellation. An update or
+removal of `Jamboree_nvn/cache/vk` prompts another check. The readiness receipt lives with the published shaders.
+The `--play` shortcut uses the same preparation, and an OpenGL launch skips it. To prepare without starting the game, run
+`OpenJamboree.exe prepare --data recompdata --prepare-vulkan`.
+
+Number a test build `x.y.z-preview.N`. It is offered the finished `x.y.z`, and an older release is not offered a GitHub pre-release. To
+test the updater, point `OPENJAMBOREE_UPDATE_API` at a loopback fixture that serves a release record and the ZIP with its
+SHA-256. From the older release, run `OpenJamboree.exe update` and `OpenJamboree.exe prepare`, then use
+`OpenJamboree.exe update --undo` and prepare again to restore the earlier runtime.
+
+Packages are for releases and for testing the release process, not for everyday testing (see `AGENTS.md`).
 `launcher/make_release.ps1 -Version <x.y.z>` builds `dist/OpenJamboree-v<x.y.z>-Windows-x64.zip`: the tracked and new
 source (without `_work/`), `recomplauncher.json` at the top, the runtime built from this source with GCC,
 `OpenJamboree.exe` and a clean embedded Python from NuGet (hash-checked), without the parts setup never imports
@@ -93,7 +376,7 @@ then moves each file it replaces into `update-previous/` and the new one into pl
 moved, not overwritten. Files the old release listed in `release-files.txt` (written by `make_release.ps1`) and the new
 one lacks move to `update-previous/` too; releases before it have no list, so nothing is removed for them. On any
 failure every file goes back. Undo swaps `update-previous/` back the same way. Never touched: `recompdata/`,
-`deps/gcc`, `deps/lib`. What was moved aside while running goes to `update-old/` and is removed on the next start.
+`deps/gcc`, `deps/lib`, `deps/dotnet`. What was moved aside while running goes to `update-old/` and is removed on the next start.
 Off with `RECOMPLAUNCHER=1` and without `VERSION.txt` (a source checkout). The program finds its folder once at start
 (`Prepare.Home`): a lookup during a swap would climb to a folder above it. To test without a release, stage two
 releases with `make_release.ps1 -NoZip`, serve the newer one's zip and a `releases/latest` JSON (`tag_name`,
@@ -168,7 +451,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `runtime/gpu.c` | GPU thread front end: pushbuffer parsing, `gpu_submit`, semaphores, syncpoint waits |
 | `runtime/gpu_engines.c`, `gpu_3d.c` | Maxwell engines (3D, compute, 2D, DMA, inline-to-memory, macros) |
 | `runtime/gpu_gl.c` | The OpenGL renderer (~4000 lines): textures, render targets, draws, compute, traces, profiler |
-| `runtime/shader.c` | Maxwell shader → GLSL translator (`shader_to_glsl`) |
+| `runtime/shader.c` | Maxwell shader â†’ GLSL translator (`shader_to_glsl`) |
 | `runtime/glq.c`, `glq_gen.c` | GL call queue: the GPU thread records GL calls, a GL thread runs them. Driver lock for Intel |
 | `runtime/shader_proc.c` | Optional helper process that compiles shaders (Intel crash isolation) |
 | `runtime/astc.c`, `bcn/` | Texture decoders |
@@ -181,7 +464,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `tools/dev/tools_sym.py` | Symbolizes trace addresses against the game's modules |
 
 ### How a frame flows
-1. The game writes GPU commands and calls `nvdrv` SubmitGpfifo → `gpu_submit()` queues the work for the GPU thread
+1. The game writes GPU commands and calls `nvdrv` SubmitGpfifo â†’ `gpu_submit()` queues the work for the GPU thread
    (a submit with a wait fence is waited on by the GPU thread, not by the game thread).
 2. The GPU thread parses the pushbuffer (`gpu.c`) and runs engine methods (`gpu_engines.c`, `gpu_3d.c`).
 3. Draws, clears and dispatches become GL calls in `gpu_gl.c`. Those calls go through `glq.c` to the GL thread.
@@ -216,7 +499,7 @@ Regression checks (builds, unit tests, homebrew GPU tests, games) are in REGRESS
 | `captures/rt_*.ppm`, `screenshot_*.ppm` | after F5 | The render targets and the presented image |
 
 Press **F5** for a trace of the next frame, **F6** to record on Windows, **F7** for a full-resolution PNG, or
-**F8** to cycle fast-forward on OpenGL and **F10** to go back to 1x. **F1** opens the in-game settings menu (Controls, Hotkeys and
+**F8** to cycle fast-forward and **F10** to go back to 1x. **F1** opens the in-game settings menu (Controls, Hotkeys and
 Graphics tabs), and **F11** toggles fullscreen. Those function keys are defaults: the Hotkeys tab rebinds them
 (`settings_ui.c` `g_hk`, `[Hotkeys] key_*` in the ini), and the backends turn their key codes into `HK_*` and run
 `hk_action()`.
@@ -245,27 +528,55 @@ one trace when enabled. Specify a larger maximum only for a problem that needs r
 #### Sharing replay binaries
 
 Keep one immutable binary snapshot per build you still need to replay. A replay can use hard links to
-that snapshot's `Recomp.exe` and `Recomp_code.dll` when both directories are on the same NTFS volume.
+that snapshot's executable and code DLL when both directories are on the same NTFS volume.
 Create a new snapshot directory for a rebuild so existing replays continue to use their original binaries.
 Avoid linking to a working executable or DLL that a build might overwrite.
 
 Keep a separate working save for every replay because the game autosaves. Logs, settings, and
-`Recomp.hints` also belong to the individual replay. For a cold-load test, give the replay its own
+the hints file also belong to the individual replay. For a cold-load test, give the replay its own
 empty shader cache. Restore the original start point by preparing a fresh replay from its named checkpoint.
 
-The save-library helper can stage hard links from a prepared build snapshot. Supply the snapshot
-directory, which must contain both binaries and its replay configuration (`Recomp.ini`).
+The save-library helper can stage hard links from a prepared build snapshot. It accepts the
+`Jamboree` and `Recomp` executable, code DLL, and configuration names and stages matching replay
+paths. Pass `-CheckpointLibrary` when a linked checkout reads checkpoints from a shared save library.
+The working save and the replay output stay in the checkout's own `_work` folder.
 
 ```powershell
 $replay = tools/dev/prepare-replay.ps1 -Checkpoint raceway-turn-02 -RuntimeDir $snapshot -ShareBinaries
 ```
 
-Once a dated replay is complete, keep the small set of evidence needed for review and record the
-result in the port notes. Move selected screenshots into the evidence folder to avoid storing them twice.
-Preview and clear generated artifacts by replay name. The script
-keeps logs and saves, including text traces within the capture directory. It also clears an isolated
-NVIDIA driver cache in the replay's `nvcache` folder. Pass `-Binaries` when
-the replay's copied executable and code DLL can be removed too. A fresh replay can be prepared from
+After an isolated replay closes normally, save its current autosave under a new checkpoint name.
+Use the same `-CheckpointLibrary` for capture and staging when sharing fixtures across checkouts.
+The command copies both save files and records their SHA-256 checksums. Stage the checkpoint
+and verify what it resumes before relying on it for a follow-up test. The autosave may be
+earlier than the final scene you saw.
+
+```powershell
+tools/dev/capture-checkpoint.ps1 -GameDir $replay -Checkpoint raceway-late-turn-10
+```
+
+When a background replay reaches an unscripted prompt, target its exact replay directory from
+a second PowerShell session. Wait for any scheduled inputs or captures at that prompt before
+sending new ones. The screenshot command returns the completed source PNG in the replay's
+capture folder. Move the needed evidence before running replay cleanup.
+
+```powershell
+tools/dev/replay-control.ps1 -GameDir $replay -Shot
+tools/dev/replay-control.ps1 -GameDir $replay -Keys '0x0D+0x08' -HoldMs 1500
+tools/dev/replay-control.ps1 -GameDir $replay -Close
+```
+
+Add `-Wait` to `-Close` before capturing a checkpoint or starting another replay.
+The command waits up to ten seconds for the game process chain to exit and checks
+the replay log for a normal shutdown.
+
+Once a dated replay is complete, record what it showed in the port notes, then delete the replay with its screenshots
+and logs. Keep a file only while an open bug or owner check names it. To clear only the large generated files of a
+replay still in use, run the script below with its name. The script
+keeps logs and saves, including text traces within the capture directory. It clears an isolated
+NVIDIA driver cache in the replay's `nvcache` folder, the Vulkan shader cache and dumps in
+`Jamboree_nvn/cache`, and the replay's `astc_cache` texture pack. The Vulkan translator log stays with the replay.
+Pass `-Binaries` when the replay's copied executable and code DLL can be removed too. Prepare a fresh replay from
 the original checkpoint. For other isolated copies under `_work`, supply their directory with
 `-GameDir` instead of a dated replay name.
 
@@ -273,6 +584,93 @@ the original checkpoint. For other isolated copies under `_work`, supply their d
 tools/dev/finish-replay.ps1 -Replay minigame-bay-20261127-001232143
 tools/dev/finish-replay.ps1 -Replay minigame-bay-20261127-001232143 -Binaries -Apply
 ```
+
+### End-of-iteration scratch cleanup
+
+Keep a list of the scratch folders used in the current iteration. Before closing it out:
+
+1. Record the results in the roadmap and local handoff. Write down what the logs, measurements
+   and captures showed, and save new checkpoints. Identify any shader or pipeline cache planned for reuse.
+2. Preview completed replays with `tools/dev/finish-replay.ps1 -GameDir <isolated-game-dir>` or `-Replay <name>`.
+   Review the list, then repeat with `-Apply`. Add `-Binaries` in both calls if the replay's runtime is expendable.
+3. Review this iteration's packaging and build folders and any older scratch folders used in the batch. Clear
+   temporary build output and duplicate extracted packages after checking the retained ZIP or the means to rebuild
+   them. Delete screenshots and logs that are written up, unless an open bug names them.
+   Preserve saves and checkpoints. Clear superseded caches only after
+   checking which ones the handoff calls for. Old test builds can go too: a committed version can be built again.
+   Look for links to shared folders (`deps`, `runtime`, `tools`) inside a folder before deleting it, and remove
+   the link itself first, or the shared folder is emptied with it.
+4. Record what was cleared and why any large artifact was kept. A hard-linked DLL may show up under several
+   paths, so the preview's file sizes can exceed the amount of disk space recovered.
+
+Keep this pass inside the branch checkout's `_work` folder. Check resolved paths before moving or removing
+directories. The branch playtest install and the shared library's checkpoints are outside this cleanup scope; replays you made in its
+`runs` folder are not.
+
+### Board-load timing
+
+Compare completed replays with the same settings, save, input sequence and equivalent cache conditions.
+Set `SWR_TRACE_PRESENTS=1` for the same build on OpenGL and native Vulkan, then use the exact archive
+from the log:
+
+```powershell
+deps/python/python.exe tools/dev/measure-vk-replay.py --host-presents --archive /Archive/bd~bd04.nx.bea _work/opengl _work/vulkan
+```
+
+The host trace measures when the graphics API returns from a successful presentation call. It uses the
+same clock as the archive log, whose timestamps are rounded to 10 ms. Check the captured gameplay to
+confirm what actually rendered. Record entry and later gameplay separately, and flag a run if the
+renderer skipped scene draws. The timestamps describe presentation calls and leave display latency
+and the first playable frame to separate checks.
+
+Add `--largest-gaps 3` to report the start and end of the longest pauses on the log clock. Look
+for slow-frame diagnostics near those timestamps. When a scene transitions to results or another
+mode, `--end-before` requires a later RomFS cue and rejects a sample that reaches it.
+
+The NVIDIA benchmark used seconds 0–8 and 11–18 after the Raceway board archive opened,
+seconds 0–8 after the Minigame Bay archive, and seconds 26–35 after the Lumber Tumble archive,
+before the win jingle. For Party Plaza, leave the Balloon map and confirm the character is
+on foot by Guide Toad during the sample. When first-use pauses delay a menu, cue the next inputs
+from the scene load and verify the selected activity before collecting timings. Capture outside
+the measurement window.
+
+For the legacy Vulkan guest-pacing trace, leave off `--host-presents`:
+
+```powershell
+deps/python/python.exe tools/dev/measure-vk-replay.py --archive /Archive/bd~bd04.nx.bea _work/control _work/candidate
+```
+
+The report aligns present timestamps to the log using shared frame numbers and measures the 20 seconds
+after the first matching archive open by default. Use `--seconds` to change the duration for all supplied
+replays. Use `--offset 10 --seconds 10` to compare seconds 10 through 20 after the same archive opens.
+Compare the longest gap, gaps over 50 ms, and median and 95th-percentile frame times. Check that
+every replay reached the intended gameplay landmark as well. Include the cache condition when recording
+the results.
+
+Run a separate replay with `SWR_LOAD_TIMING=1` and match the route and cache seeds used for the performance
+run. The Vulkan slow-frame line labeled `outside replay` reports time accumulated since the previous frame
+sample in memory-pool add/remove, submission setup and commit, frame upkeep, and present handoff. Other
+threads may contribute, so these are sampled operation totals. Do not sum them as a complete frame breakdown.
+
+Search for `load timing:` to find RomFS reads and lock waits of at least 25 ms and individual NVN pool
+initializations of at least 5 ms. NVN pool initialization includes some of the Vulkan pool work. Shorter
+operations can accumulate without appearing in those individual logs.
+
+Use `SWR_GUEST_TIMING=1` on a diagnostic replay to trace gaps of at least 50 ms between the same thread's
+NVN present calls. The `guest timing:` line shows host CPU time for that thread and elapsed time in NVN,
+guest sleep, synchronization, service requests and other guest syscalls. Host CPU time includes work
+inside those calls. Nested calls are charged to the outer call. Other threads can work during the interval,
+so use these totals to follow the presenting thread and compare the same route with diagnostics off for
+end-to-end measurements.
+
+For a closer look at board entry, set `SWR_GUEST_FOCUS` to a path substring such as
+`/Archive/bd~bd04.nx.bea` and replay from an extracted RomFS. The first matching file read opens a
+three-second window. `guest focus wait:` reports the longest actual kernel wait of at least 1 ms from
+each traced main-thread call, its caller and the thread that woke it, when available. The result is the
+return value of the whole call. A zero waker ID indicates a timeout or a wake without a guest thread.
+On Windows the same trigger writes `load-samples.tsv` beside the executable. It samples the main
+thread from 0.8 to 2.3 seconds after the file read. Join samples to the slow frame by time and symbolize
+the module-relative offsets with the binaries from that replay. Use diagnostics-off runs for player timings.
 
 ## 5. Reading an F5 trace
 
@@ -305,7 +703,7 @@ Files next to it:
 4. Check the shader: the GLSL of its `fs=` hash. The G-buffer flags, the constants it reads, and its loops.
 
 ### 5.2 Constants
-`fs cbN @addr bound=... data=cbdata.bin+OFF (SIZE bytes)` → read with Python
+`fs cbN @addr bound=... data=cbdata.bin+OFF (SIZE bytes)` â†’ read with Python
 `struct.unpack_from('<4f', data, OFF + 16*index)` to get `cbN.d[index]`.
 
 ### 5.3 Comparing two runs
@@ -425,14 +823,14 @@ next to the old code, so match what is already there.
 The changelog, Discord announcements and anything the user publishes have to sound like a person wrote them. Before
 handing text over, check it for these AI patterns and rewrite them out:
 
-1. **No em dashes (—) or en dashes (–).** Use a period, comma, colon or parentheses.
+1. **No em dashes (â€”) or en dashes (â€“).** Use a period, comma, colon or parentheses.
 2. **No inflated words:** crucial, pivotal, vital, robust, seamless, comprehensive, leverage, delve, enhance,
    foster, showcase, underscore, testament, landscape, tapestry, vibrant, groundbreaking, game-changer, elevate.
 3. **No sales tone** ("boasts", "stunning", "breathtaking", "a major step forward", "exciting times ahead").
 4. **No "not just X, it's Y"** or "not only... but also" constructions, and no forced groups of three.
 5. **No "-ing" add-ons that fake depth** ("..., ensuring smooth gameplay", "..., highlighting the progress").
 6. **Plain verbs:** "is", "has", "fixes", not "serves as", "stands as", "features".
-7. **No filler or hedging:** "in order to" → "to"; cut "it's important to note that", "basically", "could
+7. **No filler or hedging:** "in order to" â†’ "to"; cut "it's important to note that", "basically", "could
    potentially".
 8. **No chatbot leftovers:** "I hope this helps", "Let me know if...", "Great question", "Here's a...".
 9. **No bold mini-headings in lists** ("**Performance:** improved..."), no emoji bullets, no Title Case Headings.

@@ -178,6 +178,16 @@ static DWORD WINAPI enc_thread(LPVOID arg){
 
 static FILE* g_raw;   /* SWR_REC_RAW=1 dumps raw NV12, handy to test capture without MF */
 
+/* the next recording's name, recordings/<game>_<date>_<time>.mp4 beside the game, in a MAX_PATH buffer */
+int rec_path(wchar_t* path){
+  wchar_t dir[MAX_PATH]; GetModuleFileNameW(NULL,dir,MAX_PATH); wchar_t* sl=wcsrchr(dir,L'\\'); wchar_t name[128]=L"game";
+  if(sl){ wcsncpy(name,sl+1,127); name[127]=0; wchar_t* dot=wcsrchr(name,L'.'); if(dot) *dot=0; sl[1]=0; } else dir[0]=0;
+  if(wcslen(dir)+12>MAX_PATH) return 0;
+  wcscat(dir,L"recordings"); CreateDirectoryW(dir,NULL);
+  SYSTEMTIME st; GetLocalTime(&st);
+  int n=_snwprintf(path,MAX_PATH,L"%ls\\%ls_%04d-%02d-%02d_%02d-%02d-%02d.mp4",dir,name,st.wYear,st.wMonth,st.wDay,st.wHour,st.wMinute,st.wSecond);
+  return n>0 && n<MAX_PATH; }
+
 int rec_open(const wchar_t* path, int w, int h, int fps){
   if(g_th && WaitForSingleObject(g_th,0)==WAIT_OBJECT_0){ CloseHandle(g_th); g_th=NULL; CloseHandle(g_ev); CloseHandle(g_ready_ev); CloseHandle(g_space_ev); }
   if(g_th || g_raw){ WARN("recorder: previous encoder is still closing; capture remains disabled until it responds\n"); return 0; }

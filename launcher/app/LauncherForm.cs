@@ -18,7 +18,7 @@ public sealed class LauncherForm : Form
 
     sealed class W { public RectangleF R; public string Id; public Action Ok; public Action<int> Change; public float Split; }
 
-    sealed record Opt(string Section, string Key, string Name, string Help, string Def, (string v, string label)[] Values);
+    sealed record Opt(string Section, string Key, string Name, string Help, string Def, (string v, string label)[] Values, bool Switch = false);
 
     Page page = Page.Main;
     readonly List<W> ws = new();
@@ -41,6 +41,8 @@ public sealed class LauncherForm : Form
     bool updating;           // downloading or installing: the window waits for it
     string updStatus;        // the card's second line while updating, or why the update failed
     bool updFailed;
+
+    string vulkanRun;        // the last game with Vulkan failed: offer OpenGL (Paths.OfferOpenGL)
 
     // Game files
     string pickGame, pickKeys, foundGame;
@@ -74,6 +76,7 @@ public sealed class LauncherForm : Form
         MinimumSize = new Size((int)(860 * k), (int)(540 * k));
 
         state = Paths.LoadState();
+        vulkanRun = Paths.Built != null ? Paths.OfferOpenGL() : null;
         pickGame = state.GetValueOrDefault("game", "");
         pickKeys = state.GetValueOrDefault("keys", "");
         pickUpdate = state.GetValueOrDefault("update", "");
@@ -181,8 +184,8 @@ public sealed class LauncherForm : Form
         var w = Hit(e.Location);
         if (w == null) return;
         focus = w.Id; keyMode = false;
-        if (w.Change != null) w.Change(e.X / s < w.Split ? -1 : 1);
-        else w.Ok?.Invoke();
+        if (w.Ok != null) w.Ok();   // a switch has both: a click anywhere on its row flips it
+        else w.Change?.Invoke(e.X / s < w.Split ? -1 : 1);
         Invalidate();
     }
 
@@ -263,6 +266,13 @@ public sealed class LauncherForm : Form
         if (keyMode && ws.FirstOrDefault(w => w.Id == focus) is { } fw) Ui.Stroke(g, RectangleF.Inflate(fw.R, 4, 4), Ui.Focus, 10, 2);
     }
 
+    void AnswerVulkan(bool openGL)
+    {
+        if (openGL) try { Ini.Set("Graphics", "renderer", "opengl"); } catch (Exception e) { toolMsg = "The setting couldn't be saved: " + e.Message; toolColor = Ui.Bad; Go(Page.Tools); return; }
+        state["vulkan_asked"] = vulkanRun; vulkanRun = null;
+        SaveState(); Invalidate();
+    }
+
     void PaintMain(Graphics g)
     {
         const float x = 64;
@@ -297,8 +307,8 @@ public sealed class LauncherForm : Form
         }
 
         // lower left: the game files
-        string st = built != null ? $"Game files ready (game code {built.Value.version})  ›" : running != null ? $"Setting up: {progText ?? "starting"}  ›" : "Game files not set up yet  ›";
-        Ui.Dot(g, x + 5, H - 24, 4, built != null ? Ui.Good : running != null ? Ui.Accent : Ui.Warn);
+        string st = running != null ? $"Setting up: {progText ?? "starting"}  ›" : built != null ? $"Game files ready (game code {built.Value.version})  ›" : "Game files not set up yet  ›";
+        Ui.Dot(g, x + 5, H - 24, 4, running != null ? Ui.Accent : built != null ? Ui.Good : Ui.Warn);
         Link(g, "status", x + 16, H - 35, st, () => Go(Page.Files), 14, Ui.Text2);
 
         // upper right: an update
@@ -312,6 +322,17 @@ public sealed class LauncherForm : Form
                 Button(g, "update", new RectangleF(r.X + 14, r.Y + 62, 90, 30), updFailed ? "Try again" : "Update", true, InstallUpdate, true, 14);
                 Button(g, "whatsnew", new RectangleF(r.X + 112, r.Y + 62, 110, 30), "What's new", false, () => Open(updUrl), true, 14);
             }
+        }
+
+        // below it: the last game with Vulkan crashed or never got going
+        if (vulkanRun != null) {
+            var r = new RectangleF(Wd - 344, updTag != null && !updDismissed ? 172 : 56, 310, 124);
+            Ui.Fill(g, r, Color.FromArgb(235, Ui.Bg2), 8); Ui.Stroke(g, r, Ui.Warn, 8, 1.5f);
+            Ui.Text_(g, "The game stopped unexpectedly", Ui.F(15, true), Ui.Text, r.X + 14, r.Y + 12);
+            Ui.Text_(g, "It was running with Vulkan. OpenGL may work", Ui.F(13.5f), Ui.Text2, r.X + 14, r.Y + 36);
+            Ui.Text_(g, "better on this PC. Your saves stay.", Ui.F(13.5f), Ui.Text2, r.X + 14, r.Y + 54);
+            Button(g, "useopengl", new RectangleF(r.X + 14, r.Y + 82, 120, 30), "Use OpenGL", true, () => AnswerVulkan(true), true, 14);
+            Button(g, "keepvulkan", new RectangleF(r.X + 142, r.Y + 82, 120, 30), "Keep Vulkan", false, () => AnswerVulkan(false), true, 14);
         }
 
         // lower right: the project, the credit for this screen's design, the version and the keys
@@ -339,8 +360,8 @@ public sealed class LauncherForm : Form
 
     bool PickIsFolder => pickGame.Length > 0 && Directory.Exists(pickGame);
     bool PickIsFile => pickGame.Length > 0 && File.Exists(pickGame);
-    bool Busy => running != null && !running.HasExited;
-    bool playAfter;   // the setup running is an update's catch-up: start the game when it ends well
+    bool Busy { get; set; }
+    bool playAfter, preparingShaders;
 
     void PaintFiles(Graphics g)
     {
@@ -351,7 +372,8 @@ public sealed class LauncherForm : Form
         var sr = new RectangleF(x, 158, cw, 58);
         Ui.Fill(g, sr, Ui.Card, 8); Ui.Stroke(g, sr, Ui.Edge, 8, 1);
         Ui.Dot(g, sr.X + 18, sr.Y + 29, 5, built != null ? Ui.Good : Ui.Warn);
-        string st = built != null ? $"Ready to play · game code {built.Value.version} · built from {built.Value.source}"
+        string st = built != null ? (Busy ? "The game is built" : "Ready to play") + $" · game code {built.Value.version} · built from {built.Value.source}"
+                  : Paths.UsesVulkan(Array.Empty<string>()) ? "Not set up yet · the first setup takes 25 minutes or more and about 18 GB of space"
                                   : "Not set up yet · the first build takes 10 to 30 minutes and about 15 GB of space";
         Ui.TextIn(g, st, Ui.F(15), Ui.Text, new RectangleF(sr.X + 34, sr.Y, sr.Width - 48, sr.Height));
 
@@ -446,22 +468,29 @@ public sealed class LauncherForm : Form
 
     void StartOrCancel() => StartSetup(false);
 
-    void StartSetup(bool update)
+    void StartSetup(bool update, bool shadersOnly = false)
     {
         if (Busy) { cancelled = true; Kill(); return; }
-        playAfter = update;
+        Busy = true;
+        playAfter = update || shadersOnly;
+        preparingShaders = shadersOnly;
         SaveState();
         lock (log) log.Clear();
         lastLines.Clear();
         prog = 0; progText = "Starting…"; progColor = Ui.Text; cancelled = false;
         var args = new List<string> { "--data=" + Paths.Data };
-        if (!update) {   // an update rebuilds from what the last setup kept, without asking for the copy again
+        if (shadersOnly) args.Add("--prepare-vulkan");
+        else if (!update) {   // an update rebuilds from what the last setup kept, without asking for the copy again
             if (pickGame.Length > 0) args.Add("--game=" + pickGame);
             if (PickIsFile) args.Add("--keys=" + pickKeys);
             if (PickIsFile && PickHasUpdate) args.Add("--update=" + pickUpdate);
         }
         var t = new Thread(() => {
-            int code = Prepare.Run(args, line => BeginInvoke(() => OnLine(line)), p => { running = p; BeginInvoke(Invalidate); }, fromStartScreen: true);
+            int code = Prepare.Run(args, line => BeginInvoke(() => OnLine(line)), p => BeginInvoke(() => {
+                running = p;
+                if (cancelled) Kill();
+                Invalidate();
+            }), fromStartScreen: true);
             BeginInvoke(() => Finished(code));
         }) { IsBackground = true };
         t.Start();
@@ -484,12 +513,32 @@ public sealed class LauncherForm : Form
     void Finished(int code)
     {
         running = null;
+        Busy = false;
         if (code == 0 && playAfter && !cancelled) { playAfter = false; Play(); return; }
         playAfter = false;
-        if (code == 0) { prog = 1; progText = "Ready to play."; progColor = Ui.Good; }
+        if (preparingShaders && cancelled) { progText = "Stopped. Press Play to resume shader preparation."; progColor = Ui.Text2; }
+        else if (preparingShaders && code != 0) {
+            progText = "Couldn’t prepare Vulkan shaders. Retry Play or switch to OpenGL in Settings.";
+            progColor = Ui.Bad;
+            showLog = true;
+        }
+        else if ((code == 0 || cancelled) && VulkanLeft()) {   // the setup's last part: the game itself is ready
+            progText = cancelled ? "Stopped. The game is built. Press Play to finish preparing Vulkan."
+                                 : "The game is built, but Vulkan isn’t ready. Press Play to retry or switch to OpenGL.";
+            progColor = cancelled ? Ui.Text2 : Ui.Warn;
+            showLog |= !cancelled;
+        }
+        else if (code == 0) { prog = 1; progText = "Ready to play."; progColor = Ui.Good; }
         else if (cancelled) { progText = "Stopped. Press Set up to continue; finished parts are kept."; progColor = Ui.Text2; }
         else { progText = lastLines.Count > 0 ? lastLines[^1] : "The setup stopped with code " + code + "."; progColor = Ui.Bad; showLog = true; }
         Invalidate();
+    }
+
+    static bool VulkanLeft()
+    {
+        if (Paths.Built == null || Paths.Stale) return false;
+        Paths.ChooseRenderer();
+        return Paths.NeedsVulkanShaders(Array.Empty<string>());
     }
 
     // started by the Recomp Launcher, which installs and updates OpenJamboree itself: no update check of our own
@@ -512,7 +561,10 @@ public sealed class LauncherForm : Form
                              ("7", "Korean"), ("6", "Chinese"), ("11", "Taiwanese") }),
             new Opt("Audio", "audio_slowdown", "Smooth audio slowdown", "When the PC can't keep up, slow the sound down smoothly instead of crackling.", "1", OnOff),
         },
-        new[] {
+        (Paths.HasVulkan ? new[] {
+            new Opt("Graphics", "renderer", "Renderer", "What draws the game. Applies the next time it starts. After a change to Vulkan, the next Play prepares the graphics, which takes several minutes.",
+                    Paths.DefaultRenderer, new[] { ("opengl", "OpenGL"), ("vulkan", "Vulkan") }, Switch: true),
+        } : Array.Empty<Opt>()).Concat(new[] {
             new Opt("Graphics", "resolution", "Resolution scale", "Internal 3D resolution. Above 100% is sharper and needs a faster graphics card. Also F1 in game.", "1",
                     new[] { ("0.25", "25%"), ("0.5", "50%"), ("0.75", "75%"), ("1", "100%"), ("1.25", "125%"), ("1.5", "150%"), ("2", "200%"), ("2.5", "250%"), ("3", "300%"), ("4", "400%") }),
             new Opt("Graphics", "dynamic_resolution", "Dynamic resolution", "Lowers the resolution by itself when the graphics card can't keep up.", "0", OnOff),
@@ -522,7 +574,7 @@ public sealed class LauncherForm : Form
             new Opt("Performance", "fps_limit", "FPS limit", "The game runs at its normal speed at every limit. 30 shows every other image.", "60",
                     new[] { ("30", "30"), ("60", "60"), ("90", "90"), ("120", "120"), ("0", "Unlimited") }),
             new Opt("Graphics", "show_fps", "FPS counter", "Shows the frame rate in the top-left corner while playing.", "0", OnOff),
-        },
+        }).ToArray(),
         new[] {
             new Opt("Controls", "mouse_right_stick", "Right stick", "Which keys move the right stick on the keyboard: IJKL, or the mouse.", "0", new[] { ("0", "IJKL keys"), ("1", "Mouse") }),
             new Opt("Controls", "mouse_sensitivity", "Mouse sensitivity", "How fast the mouse turns the right stick.", "1.00",
@@ -578,6 +630,11 @@ public sealed class LauncherForm : Form
             Ui.TextIn(g, o.Name, Ui.F(16), Ui.Text, new RectangleF(r.X + 16, r.Y, r.Width * 0.45f, r.Height));
             int idx = IndexOf(o, Ini.Get(o.Key, o.Def));
             var vr = new RectangleF(r.X + r.Width * 0.45f, r.Y, r.Width * 0.55f - 14, r.Height);
+            if (o.Switch) {
+                Switch(g, o, idx, vr); var so = o; Add(id, r, () => SetOpt(so, idx == 0 ? 1 : -1), d => SetOpt(so, d));
+                y += 52;
+                continue;
+            }
             string val = (idx > 0 ? "‹   " : "     ") + o.Values[idx].label + (idx < o.Values.Length - 1 ? "   ›" : "     ");
             Ui.TextIn(g, val, Ui.F(16), f ? Ui.Text : Ui.Text2, vr, StringAlignment.Far);
             var oo = o;
@@ -593,6 +650,18 @@ public sealed class LauncherForm : Form
         }
         Button(g, "openini", new RectangleF(x, H - 84, 200, 40), "Open the .ini file", false, () => Open(Paths.Ini), File.Exists(Paths.Ini), 14);
         if (!File.Exists(Paths.Ini)) Ui.Text_(g, "Settings are saved once the game is set up or a value is changed.", Ui.F(13.5f), Ui.Text3, x + 214, H - 72);
+    }
+
+    /// <summary>Two values as a switch, each named on its own side.</summary>
+    static void Switch(Graphics g, Opt o, int idx, RectangleF vr)
+    {
+        const float w = 46, h = 24, gap = 12;
+        float right = vr.Right - 14, my = vr.Y + vr.Height / 2, rw = Ui.Width(g, o.Values[1].label, Ui.F(16));
+        var track = new RectangleF(right - rw - gap - w, my - h / 2, w, h);
+        Ui.TextIn(g, o.Values[1].label, Ui.F(16), idx == 1 ? Ui.Text : Ui.Text3, new RectangleF(right - rw - 1, vr.Y, rw + 4, vr.Height), ellipsis: false);
+        Ui.TextIn(g, o.Values[0].label, Ui.F(16), idx == 0 ? Ui.Text : Ui.Text3, new RectangleF(vr.X, vr.Y, track.X - gap - vr.X, vr.Height), StringAlignment.Far);
+        Ui.Fill(g, track, Ui.Accent, h / 2);   // the same colour both ways: neither side is "off"
+        Ui.Dot(g, idx == 0 ? track.X + h / 2 : track.Right - h / 2, my, h / 2 - 3, Ui.Text);
     }
 
     void SetOpt(Opt o, int d)
@@ -666,9 +735,16 @@ public sealed class LauncherForm : Form
 
     void Play()
     {
+        if (Busy) return;
         if (Paths.Built == null) { Go(Page.Files, "setup"); return; }
         if (Paths.Stale) {   // a new release was unzipped over the built game: bring the build up to it first
-            if (!Busy) { Go(Page.Files); StartSetup(true); progText = "Updating the game for OpenJamboree " + Paths.Version + "…"; }
+            Go(Page.Files); StartSetup(true); progText = "Updating the game for OpenJamboree " + Paths.Version + "…";
+            return;
+        }
+        Paths.ChooseRenderer();
+        if (Paths.NeedsVulkanShaders(Array.Empty<string>())) {
+            Go(Page.Files);
+            StartSetup(false, shadersOnly: true);
             return;
         }
         try {

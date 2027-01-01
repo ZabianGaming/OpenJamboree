@@ -22,6 +22,25 @@
 #define _putenv(s) putenv(strdup(s))
 #endif
 
+#ifdef _WIN32
+/* setup without a window. device_key: only print which card and driver the parts would be for */
+int swr_prepare_vulkan(int device_key){
+#ifdef SWR_HAVE_NVN
+  extern int vk_prepare_parts(void), vk_print_device_key(void);
+  char path[1400];
+  snprintf(path,sizeof path,"NXRT_SHADER_CACHE=%s%s_nvn\\cache",g_exedir,g_exename);
+  if(_putenv(path)) return 1;
+  snprintf(path,sizeof path,"NXRT_VK_CACHE_DIR=%s%s_nvn\\vk",g_exedir,g_exename);
+  if(_putenv(path)) return 1;
+  snprintf(g_exename,sizeof g_exename,device_key? "vulkan-device" : "pipeline-setup");
+  return device_key? vk_print_device_key() : vk_prepare_parts();
+#else
+  WARN("Pipeline cache preparation requires the Windows Vulkan preview runtime.\n");
+  return 1;
+#endif
+}
+#endif
+
 #define NVN_SLOTS 2048
 #define NVN_THREADS 96
 u64 g_nvn_lo, g_nvn_hi;                          /* the synthetic range; set by nvn_hook_reserve */
@@ -103,11 +122,39 @@ void nvn_census_tick(void){
 
 /* ---------------------------------------------------------------- SWR_GPU=nvn: the game's NVN calls land in runtime/nvn, nothing of the driver in sdk runs */
 #ifdef SWR_HAVE_NVN
+#include "gpu.h"
 #include "nvn/host/nvn_rt_api.h"
 int g_gpu_nvn;
+/* a romfs file is read for the first time: the renderer loads the pipelines of the archives (vk_pairs.c) */
+/* the video hardware writes a picture into guest memory. Before (done=0) the pages the renderer watches are opened in one
+   go instead of by a page fault each, after it (done=1) the renderer knows there is a new picture */
+void nvn_video_picture(void* p, u64 n, int done){ extern void dm_guest_write_prepare(void*,size_t), nvn_video_written(const void*,size_t);
+  if(!g_gpu_nvn || !p || !n) return; if(done) nvn_video_written(p,(size_t)n); else dm_guest_write_prepare(p,(size_t)n); }
+/* for the F1 menu: the resolution scale in use, the largest that fits in video memory, the size of the 3D scene. 0: not this renderer */
+float nvn_res_info(float* cap, int* w, int* h){ extern void vkt_scale_info(float*,float*,int*,int*); float s=0;
+  if(g_gpu_nvn) vkt_scale_info(&s,cap,w,h); return s; }
+void nvn_file_opened(const char* path){
+  extern void vkpairs_open(const char* archive);
+  static const char dir[]="/Archive/";
+  if(!strncmp(path,dir,sizeof dir-1)) vkpairs_open(path+sizeof dir-1);
+}
+/* the player closes the game: pipelines made since the last quiet moment go to the cache file (vk_pcache.c) */
+/* smooth recording slows the game's clock by the work of a frame: the GPU's here, the thread that presents adds its own (main.c vt_frame) */
+u64 nvn_gpu_ns(void){ extern uint64_t vkr_gpu_ns(void); return vkr_gpu_ns(); }
+void nvn_rec_finish(void){ extern void vkrec_finish(void); vkrec_finish(); }
+void nvn_closing(void){ extern void vkpc_closing(void); vkpc_closing(); }
 static GuestFn g_hle_boot;
+static u32 g_present_slot=NVN_SLOTS;
 static void nvn_hle_thunk(CPU* RESTRICT c, u64 e){
-  nxrt_hle_table[(e-g_nvn_lo)>>2].adapter((void*)c); c->pc=c->x[30]; }
+  u32 slot=(u32)((e-g_nvn_lo)>>2);
+  u64 start=0;
+  if(g_guest_timing){
+    if(slot==g_present_slot) guest_timing_present();
+    start=guest_timing_begin();
+  }
+  nxrt_hle_table[slot].adapter((void*)c);
+  if(start) guest_timing_end(start,GT_NVN,nxrt_hle_table[slot].name,0);
+  c->pc=c->x[30]; }
 
 int gpu_nvn_wanted(void){ const char* g=getenv("SWR_GPU"); return g && !strcmp(g,"nvn"); }
 
@@ -119,13 +166,16 @@ static void nvn_hle_install(u64 (*find)(const char*)){
   if(!a) fatal("SWR_GPU=nvn: this game has no nvnBootstrapLoader");
   if(nxrt_hle_count>NVN_SLOTS) fatal("too many NVN entries");
   _Static_assert(offsetof(CPU,v)==280,"the layout nvn/host/nxw/guest_cpu.h copies");
-  for(u32 i=0;i<nxrt_hle_count;i++) g_disp[((g_nvn_lo-g_code_lo)>>2)+i]=nvn_hle_thunk;
+  for(u32 i=0;i<nxrt_hle_count;i++){
+    g_disp[((g_nvn_lo-g_code_lo)>>2)+i]=nvn_hle_thunk;
+    if(g_guest_timing && !strcmp(nxrt_hle_table[i].name,"nvnQueuePresentTexture")) g_present_slot=i;
+  }
   g_hle_boot=g_disp[(a-g_code_lo)>>2]; g_disp[(a-g_code_lo)>>2]=nvn_hle_boot;
-  g_gpu_nvn=1; nvn_host_init();
+  g_gpu_nvn=1; nvn_host_init(gob_native_on());
   { char e[1400]; /* the shader cache from tools/nxshader and the driver's pipeline cache: in the game's folder, C: is not for this */
     if(!getenv("NXRT_SHADER_CACHE")){ snprintf(e,sizeof e,"NXRT_SHADER_CACHE=%s%s_nvn" SWR_SEP "cache",g_exedir,g_exename); _putenv(e); }
     if(!getenv("NXRT_SHADER_TOOL")) _putenv("NXRT_SHADER_TOOL=off");
-    if(!getenv("NXRT_VK_STAGING_MB")) _putenv("NXRT_VK_STAGING_MB=256");
+    if(!getenv("NXRT_VK_STAGING_MB")) _putenv("NXRT_VK_STAGING_MB=128");   /* all of it is resident; board entries and minigames held 70 MB at most */
     if(!getenv("NXRT_VK_CACHE_DIR")){ snprintf(e,sizeof e,"NXRT_VK_CACHE_DIR=%s%s_nvn" SWR_SEP "vk",g_exedir,g_exename); _putenv(e); } }
   { extern void nvn_host_sdk(u64,u64); for(u32 m=0;m<g_mod->nmods;m++) if(!strcmp(g_mod->mods[m].name,"sdk")) nvn_host_sdk(g_mod->mods[m].base,g_mod->mods[m].size); }
   { /* the live shader translator (tools/nxshader/nxs_live.py): started once, translates what the game dumps while it runs */
@@ -133,7 +183,18 @@ static void nvn_hle_install(u64 (*find)(const char*)){
     for(int i=0;i<4 && !sc[0];i++){ snprintf(x,sizeof x,"%s%stools" SWR_SEP "nxshader" SWR_SEP "nxs_live.py",g_exedir,up[i]); FILE* f=fopen(x,"rb"); if(f){ fclose(f); snprintf(sc,sizeof sc,"%s",x); }
       if(!sc[0]){ snprintf(x,sizeof x,"%s%snxshader" SWR_SEP "nxs_live.py",g_exedir,up[i]); f=fopen(x,"rb"); if(f){ fclose(f); snprintf(sc,sizeof sc,"%s",x); } } }
 #ifdef _WIN32
-    for(int i=0;i<4 && !py[0];i++){ snprintf(x,sizeof x,"%s%spython\\python.exe",g_exedir,up[i]); FILE* f=fopen(x,"rb"); if(f){ fclose(f); snprintf(py,sizeof py,"%s",x); } }
+    for(int i=0;i<4 && !py[0];i++){
+      snprintf(x,sizeof x,"%s%sdeps\\python\\python.exe",g_exedir,up[i]); FILE* f=fopen(x,"rb");
+      if(!f){ snprintf(x,sizeof x,"%s%spython\\python.exe",g_exedir,up[i]); f=fopen(x,"rb"); }
+      if(f){ fclose(f); snprintf(py,sizeof py,"%s",x); }
+    }
+    { /* the translator's .NET: the one setup fetched because the PC has none (tools/get_deps.py dotnet) comes first on its PATH, the place
+         Microsoft's installer uses last, in case it isn't on the PATH */
+      char dn[1400]=""; const char *old=getenv("PATH"), *pf=getenv("ProgramFiles"); if(!old) old="";
+      for(int i=0;i<4 && !dn[0];i++){ snprintf(x,sizeof x,"%s%sdeps\\dotnet\\dotnet.exe",g_exedir,up[i]); FILE* f=fopen(x,"rb"); if(f){ fclose(f); *strrchr(x,'\\')=0; snprintf(dn,sizeof dn,"%s",x); } }
+      size_t n=strlen(dn)+strlen(old)+(pf? strlen(pf) : 0)+32; char* e3=malloc(n);
+      if(e3 && (dn[0] || pf)){ if(dn[0]) snprintf(e3,n,"PATH=%s;%s",dn,old); else snprintf(e3,n,"PATH=%s;%s\\dotnet",old,pf); _putenv(e3); }
+      free(e3); }
     if(!py[0]) snprintf(py,sizeof py,"python");
 #else
     snprintf(py,sizeof py,"python3");
@@ -157,11 +218,18 @@ static void nvn_hle_install(u64 (*find)(const char*)){
 
 void swr_nvn_log(const char* s){ logf_(1,"%s",s); }
 int swr_nvn_native_mem(u32 h, u64* a, u64* n){ extern int ns2_native_image_mem(u32,u64*,u64*); return ns2_native_image_mem(h,a,n) && *a; }   /* h: a native image id */
-void swr_nvn_fatal(const char* s){ fatal("%s",s); }
+void swr_nvn_fatal(const char* s){
+#ifdef _WIN32
+  if(!strncmp(s,"--gfx vulkan:",sizeof("--gfx vulkan:")-1))
+    fatal("%s\n\nTo play with OpenGL, switch Renderer to OpenGL in Settings > Graphics on the start screen, or set renderer=opengl in the game's .ini.",s);
+#endif
+  fatal("%s",s);
+}
 u64 swr_nvn_slot_addr(unsigned i){ return g_nvn_lo+(u64)i*4; }
 const char* swr_nvn_log_dir(void){ static char p[1200]; if(!p[0]) snprintf(p,sizeof p,"%s%s.log",g_exedir,g_exename); return p; }
 void swr_nvn_vi_crop(int c[4]){ extern volatile i32 g_vi_crop[4]; for(int i=0;i<4;i++) c[i]=g_vi_crop[i]; }
 void* swr_nvn_cur_cpu(void){ KThread* t=kthread_cur(); return t? (void*)&t->cpu : NULL; }
+u64 swr_nvn_mapped(u64 a){ extern u64 mem_readable_run(u64 a); return mem_readable_run(a); }
 u64 swr_nvn_guest_ns(void){ extern u64 guest_ns(void); return guest_ns(); }
 void swr_nvn_symbol(u64 a, char* out, size_t n){ snprintf(out,n,"%llx",(unsigned long long)a); }
 #define RETURN_TO_HOST 0xFFFFFFFFFFFF0000ull
@@ -189,9 +257,15 @@ void swr_nvn_frame(void){
 /* the next presented frame as a PNG; waits a moment for it, the final screenshot is followed by ExitProcess */
 void nvn_shot(const char* path){ char p[1200]; snprintf(p,sizeof p,"%s.png",path); remove(p); { extern void plat_mkdir_for(const char*); plat_mkdir_for(p); } dm_gfx_shot_at(p);
   for(int i=0;i<600;i++){ FILE* f=fopen(p,"rb"); if(f){ fclose(f); plat_sleep_ns(100000000); return; } plat_sleep_ns(10000000); } }
+/* The window message thread keeps responding while the renderer processes an F7 request. */
+void nvn_request_capture(const char* path){
+  const char* backend=getenv("NXRT_GFX");
+  if(backend && !strcmp(backend,"vulkan")){ extern void vks_shot_request(const char*); vks_shot_request(path); }
+}
 #else
-int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; }
+int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; } float nvn_res_info(float* cap, int* w, int* h){ (void)cap; (void)w; (void)h; return 0; } void nvn_file_opened(const char* path){ (void)path; } void nvn_video_picture(void* p, u64 n, int done){ (void)p; (void)n; (void)done; } void nvn_closing(void){} void nvn_rec_finish(void){} u64 nvn_gpu_ns(void){ return 0; }
 void nvn_window_set(void* h){ (void)h; }
 void nvn_window_resized(int w, int h){ (void)w; (void)h; }
 void nvn_shot(const char* path){ (void)path; }
+void nvn_request_capture(const char* path){ (void)path; }
 #endif

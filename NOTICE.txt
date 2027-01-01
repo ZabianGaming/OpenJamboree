@@ -57,9 +57,21 @@ on nxnative (https://github.com/seedds/nxnative, MIT, (c) seedds) and pokopia-na
 (AGPL v3, part of this work). Their licences are in runtime/nvn/third_party. runtime/nvn/vk/third_party holds
 astc-encoder (Apache-2.0), bc7enc_rdo (MIT or Unlicense), stb_dxt by Sean Barrett (public domain or MIT) and RenderDoc's
 renderdoc_app.h ((c) Baldur Karlsson, MIT), each with its licence text.
+The shader pack is read with the inflate part of miniz 3.0.2 (https://github.com/richgel999/miniz, MIT, (c) 2013-2014 RAD Game Tools
+and Valve Software, (c) 2010-2014 Rich Geldreich and Tenacious Software LLC), with its licence in runtime/nvn/gfx/third_party/miniz.
+The pipeline pair list (tools/nxshader/nxs_pairs.py) follows the design of mkw-recomp's tools/shaders/pipeline_pairs.py
+(https://github.com/adriadam10/mkw-recomp, MIT, (c) 2026 Adrià); the code here was written for this game's files.
+The parts built from it (runtime/nvn/vk/vk_pairs.c and the library section of vk_pipe.c) follow the design of the same project's
+runtime/gfx/vk/pipe/vk_pipe_pairs.c and vk_pipe_gpl.c. What a draw does without its pipeline (vk_pipe.c, vk_replay.c) follows its
+vk_pipe_keys.c, vk_exec_draw.c and vk_exec_rt.c.
 
-Its shaders were translated by tools/nxshader (nxnative's translator built on Ryujinx's, MIT), which this port does
-not include since it ships without the Vulkan renderer.
+Its shaders are translated by tools/nxshader (nxnative's translator built on Ryujinx's, MIT; the prebuilt translator in
+tools/nxshader/xlate_bin carries LICENSE-Ryujinx.txt and LICENSE-nxnative.txt). Both came from the Switch2Recomp
+repository (https://github.com/SwitchRECOMP-Dev/Switch2RECOMP, AGPL v3) for the native renderer work.
+The Windows release includes Khronos SPIRV-Tools 2026.4 from conda-forge under Apache-2.0.
+Its license is in deps/vulkan/LICENSE-SPIRV-Tools.txt. The translator runs on the .NET 10 runtime (Microsoft, MIT): the installed one, or one that setup downloads
+to deps/dotnet with its LICENSE.txt and ThirdPartyNotices.txt. Vulkan also uses the installed
+Microsoft Visual C++ x64 runtime and Vulkan-capable graphics driver.
 
 Eden renderer (renderer=eden): runtime/edenvk/src contains video_core, shader_recompiler and parts of common from the
 Eden Emulator Project (GPL-3.0-or-later, https://git.eden-emu.dev/eden-emu/eden), which includes code from the yuzu

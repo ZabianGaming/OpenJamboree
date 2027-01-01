@@ -84,6 +84,8 @@ int swr_speed(void){ return __atomic_load_n(&g_speed,__ATOMIC_RELAXED); }
 
 int swr_smooth_clock(void){ return __atomic_load_n(&g_vt_on,__ATOMIC_RELAXED); }
 
+int swr_recording(void){ return __atomic_load_n(&g_rec_active,__ATOMIC_RELAXED); }
+
 int swr_speed_available(void){ return g_speed_available; }
 
 static u64 speed_clock_raw(u64 r){ return g_speed_av+(r-g_speed_ar)*(u64)swr_speed(); }
@@ -142,10 +144,10 @@ static void vt_frame(void){
   u64 r=plat_ns()-g_t0;
   /* count CPU work too: a CPU bound game can take 50ms per frame while the GPU thread only needs 8ms. wall clock
      frame times include the game's own waits (30fps games mostly), so those don't go in */
-  { extern u64 gpu_busy_ns(void); u64 b=gpu_busy_ns(),cpu=plat_thread_cpu_ns(); static u64 lb; static __thread u64 last_cpu;
-    if(g_vt_lastfr){ double d=(double)(b-lb); double cd=last_cpu && cpu>=last_cpu?(double)(cpu-last_cpu):0; if(cd>d) d=cd; if(d>2e9) d=2e9;
+  { extern u64 gpu_busy_ns(void); extern u64 plat_thread_work_ns(void); u64 b=gpu_busy_ns(); static u64 lb; double cd=(double)plat_thread_work_ns();
+    if(g_vt_lastfr){ double d=(double)(b-lb); if(cd>d) d=cd; if(d>2e9) d=2e9;
       /* attack fast, release slow */
-      if(g_vt_fr<=0 || d>g_vt_fr) g_vt_fr=d; else g_vt_fr=g_vt_fr*0.92+d*0.08; } lb=b; last_cpu=cpu; }
+      if(g_vt_fr<=0 || d>g_vt_fr) g_vt_fr=d; else g_vt_fr=g_vt_fr*0.92+d*0.08; } lb=b; }
   g_vt_lastfr=r;
   double s=1.0; if(g_vt_fr>0){ s=(1e9/(double)g_opt_rec_fps)/(g_vt_fr*1.25); if(s>1) s=1; if(s<0.02) s=0.02; }
   { static double fs=-1; if(fs<0){ const char* e=getenv("SWR_VT_SCALE"); fs= e? atof(e) : 0; } if(fs>0) s=fs; }   /* test hook: force the clock rate */
@@ -221,7 +223,8 @@ float g_opt_aspect=16.0f/9.0f; int g_opt_wide_hud=1;
    inverse) are changed, and only while the camera still looks like that, so anything unexpected is left alone. */
 static void swr_hud_camera(float h){
   u64 ga=(u64)g_swr_tune[2]|(u64)g_swr_tune[3]<<32;
-  if(!ga || !g_mem) return;
+  extern int g_identity_mem;   /* renderer=vulkan: guest addresses are host addresses and g_mem stays 0 */
+  if(!ga || (!g_mem && !g_identity_mem)) return;
   volatile float* f=(volatile float*)(g_mem+ga); volatile u32* u=(volatile u32*)(g_mem+ga);
   float m=f[48];   /* projection x scale = 1/half-width (read from it, not the rect, so a half-written camera is caught) */
   if(!(m>0) || u[120]!=3 || f[112]!=-f[113] || f[114]!=-540.0f || f[115]!=540.0f) return;
@@ -387,7 +390,7 @@ static const IniOpt INI_HOTKEYS[]={   /* the defaults match g_hk in settings_ui.
   {"key_trace","F5","Diagnostic trace"},
   {"key_record","F6","Record video (Windows)"},
   {"key_capture","F7","Full resolution capture"},
-  {"key_fast_forward","F8","Fast-forward: 1x, 2x, 4x (OpenGL)"},
+  {"key_fast_forward","F8","Fast-forward: 1x, 2x, 4x"},
   {"key_normal_speed","F10","Back to normal speed (1x)"},
   {"key_controller_mode","F9","Player 1: Pro Controller / one Joy-Con (motion minigames)"},
   {"key_fullscreen","F11","Fullscreen (Alt+Enter works too)"},
@@ -662,6 +665,13 @@ static void log_header(void){
 
 int swr_main(int argc, char** argv){
   split_path(argv[0]);
+#ifdef _WIN32
+  if(argc==2){
+    extern int swr_prepare_vulkan(int device_key);
+    if(!strcmp(argv[1],"--prepare-vulkan-parts")) return swr_prepare_vulkan(0);
+    if(!strcmp(argv[1],"--vulkan-device-key")) return swr_prepare_vulkan(1);
+  }
+#endif
   char ini[1400];
   snprintf(ini,sizeof ini,"%s%s.ini",g_exedir,g_exename); ini_open(ini);
   for(int i=1;i<argc;i++){ if(!strcmp(argv[i],"-v")) g_verbose=2; else if(!strncmp(argv[i],"--",2) && strchr(argv[i],'=')){ char k[256]; snprintf(k,sizeof k,"%s",argv[i]+2); char* e=strchr(k,'='); if(!e) continue; *e=0; backend_ini(k,e+1); if(!strcmp(k,"docked")) g_opt_docked=atoi(e+1); if(!strcmp(k,"fps_limit")){ g_opt_fps=atoi(e+1); if(g_opt_fps!=30 && g_opt_fps<60 && g_opt_fps!=0) g_opt_fps=60; } } }
@@ -674,9 +684,10 @@ int swr_main(int argc, char** argv){
   pm_init(&g_vt_m);
   g_vt_mi=1;
   LOG("SwitchRecomp - %s (runtime %s, built %s)\n",g_exename,SWR_RUNTIME_VERSION,__DATE__);
+  { extern void host_present_trace_init(void); host_present_trace_init(); }
   log_header();
-  extern int g_edenvk_want, gpu_nvn_wanted(void);
-  g_speed_available=!g_edenvk_want && !gpu_nvn_wanted();
+  extern int g_edenvk_want;
+  g_speed_available=!g_edenvk_want;
   const char* speed_option=getenv("SWR_SPEED");
   if(speed_option && (!strcmp(speed_option,"2") || !strcmp(speed_option,"4"))){
     if(swr_speed_available()){
@@ -684,7 +695,7 @@ int swr_main(int argc, char** argv){
       speed_set_locked(speed_option[0]-'0');
       pm_unlock(&g_vt_m);
       LOG("fast-forward: %dx\n",swr_speed());
-    } else WARN("fast-forward: SWR_SPEED requires the OpenGL renderer; using 1x\n");
+    } else WARN("fast-forward: this renderer has no fast-forward; using 1x\n");
   } else if(speed_option && strcmp(speed_option,"1")) WARN("fast-forward: SWR_SPEED must be 1, 2, or 4; using 1x\n");
   if(load_code()) fatal("Could not load the game's recompiled code.");
   if(g_mod->abi!=2) fatal("The recompiled code is from another SwitchRecomp version.");
@@ -752,7 +763,7 @@ int swr_main(int argc, char** argv){
     now=plat_ns();
     if(wake>now) plat_sleep_ns((i64)(wake-now));
   }
-  save_hints(); { extern void gpu_gl_rec_finish(void); gpu_gl_rec_finish(); } LOG("Exit.\n"); fflush(NULL);
+  save_hints(); { extern void gpu_gl_rec_finish(void); gpu_gl_rec_finish(); } { extern void nvn_closing(void); nvn_closing(); } LOG("Exit.\n"); fflush(NULL);
 #if defined(_WIN32)
   TerminateProcess(GetCurrentProcess(),0);   /* don't join the guest threads */
 #endif

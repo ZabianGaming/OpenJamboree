@@ -52,6 +52,17 @@ int mem_is_free(u64 a, u64 s){
   if(first<nblk && blk[first].addr<a+s) return 0;
   return 1; }
 
+/* bytes from a to the end of its block when the whole block is committed host memory, else 0 (free, inaccessible, or
+   committed page by page: plat_vm_commit) */
+int plat_vm_lazy(void);
+u64 mem_readable_run(u64 a){
+  if(plat_vm_lazy()) return 0;
+  pm_lock(&g_memlock);
+  int first=0,last=nblk;
+  while(first<last){ int mid=first+(last-first)/2; if(blk[mid].addr+blk[mid].size<=a) first=mid+1; else last=mid; }
+  u64 n= first<nblk && blk[first].addr<=a && blk[first].state!=MS_INACCESSIBLE ? blk[first].addr+blk[first].size-a : 0;
+  pm_unlock(&g_memlock); return n; }
+
 int mem_map(u64 a, u64 s, u32 state, u32 perm){
   if(!s) return 0;
   a&=~0xFFFull; s=(s+0xFFF)&~0xFFFull;

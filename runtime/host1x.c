@@ -17,7 +17,7 @@ u64 nvmap_addr(u32 h); u64 nvmap_addr_by_id(u32 id);
 u32 syncpt_read(u32 id); void syncpt_incr(u32 id); u32 syncpt_alloc(void);
 
 /* ------------------------------------------------------------ IOVA (what the video engines see through the SMMU) */
-typedef struct { u32 iova, size; u64 addr; u32 h; } IoMap;
+typedef struct { u32 iova, size; u64 addr; u32 h; int maps; u64 used; } IoMap;
 
 static IoMap g_iom[1024]; static int g_niom; static u32 g_iova_next=0x10000000u; static PMutex g_hlk; static int g_hinit;
 
@@ -41,12 +41,28 @@ void vp9_note_file(const char* path){
 
 static u32 iova_map(u32 h){
   u64 a=nvmap_addr(h); if(!a) a=nvmap_addr_by_id(h); if(!a) return 0;
-  for(int i=0;i<g_niom;i++) if(g_iom[i].h==h && g_iom[i].addr==a) return g_iom[i].iova;
   extern u32 nvmap_size(u32 h); u32 sz=nvmap_size(h); if(!sz) sz=0x100000;
-  if(g_niom>=1024) return 0;
-  u32 base=g_iova_next; g_iova_next+=(sz+0xFFFFu)&~0xFFFFu; g_iova_next+=0x10000u;
-  g_iom[g_niom].iova=base; g_iom[g_niom].size=sz; g_iom[g_niom].addr=a; g_iom[g_niom].h=h; g_niom++;
-  return base; }
+  static u64 clock;
+  for(int i=0;i<g_niom;i++) if(g_iom[i].h==h && g_iom[i].addr==a && g_iom[i].size==sz){ IoMap* m=&g_iom[i]; m->maps++; m->used=++clock; return m->iova; }
+  /* the movie player makes a new handle for every picture and frees it after use: a buffer goes with its handle. An
+     unmapped one stays readable until its place is needed, the longest unused one first */
+  extern int nv_native_alive(u32 h); int n=0;
+  for(int i=0;i<g_niom;i++) if(nv_native_alive(g_iom[i].h)) g_iom[n++]=g_iom[i];
+  g_niom=n;
+  u32 span=((sz+0xFFFFu)&~0xFFFFu)+0x10000u; u64 base; const u64 lo=0x10000000u, hi=0xF0000000u;
+  for(;;){
+    int full= g_niom>=1024, wrapped=0; base=g_iova_next;   /* the addresses go round below 4 GB, past the buffers in use */
+    for(int i=0;i<g_niom && !full;i++){ IoMap* o=&g_iom[i];
+      if(base+span>hi){ if(wrapped++) full=1; base=lo; i=-1; }
+      else if(base<(u64)o->iova+o->size && o->iova<base+span){ base=((u64)o->iova+o->size+0x1FFFFu)&~0xFFFFull; i=-1; } }
+    if(!full && base+span<=hi) break;
+    int old=-1; for(int i=0;i<g_niom;i++) if(g_iom[i].maps<=0 && (old<0 || g_iom[i].used<g_iom[old].used)) old=i;
+    if(old<0){ static int said; if(!said){ said=1; LOG("video: no room for a %u byte buffer of the video hardware (%d in use)\n",sz,g_niom); } return 0; }
+    g_iom[old]=g_iom[--g_niom]; }
+  g_iova_next=(u32)(base+span); g_iom[g_niom++]=(IoMap){(u32)base,sz,a,h,1,++clock};
+  return (u32)base; }
+
+static void iova_unmap(u32 h){ for(int i=0;i<g_niom;i++) if(g_iom[i].h==h && g_iom[i].maps>0){ g_iom[i].maps--; return; } }
 
 /* 40-bit iova (engines get it >>8) -> host pointer */
 static u8* iova_ptr(u64 iova, u64 len){
@@ -121,7 +137,10 @@ static u32 build_headers(const u8* ps, u8* out, u32 cap){
 static ISVCDecoder* g_dec;
 #endif
 static int g_dec_fail;
-static u8* g_fy; static u8* g_fuv; static u32 g_fw, g_fh, g_fcap, g_fuv_cap; static u32 g_vframes;
+static u8* g_fy; static u8* g_fuv; static u32 g_fw, g_fh; static u32 g_vframes;
+#ifdef SWR_HAVE_VP9
+static u32 g_fcap, g_fuv_cap;
+#endif
 /* Keep VP9 pictures associated with their NVDEC output surface so VIC reads the right frame. */
 #ifdef SWR_HAVE_VP9
 typedef struct { u64 luma,display,used,owner; u8* y,*uv; u32 w,h,cap,frame; } DecodedSurface;
@@ -155,6 +174,83 @@ static DecodedSurface* decoded_surface_find(u64 luma){
 #endif
 static u8 g_last_hdr[512]; static u32 g_last_hdr_n;
 
+
+#ifndef SWR_NO_H264
+/* H.264 pictures are decoded on a thread of their own, as the console's decoder works beside the game: a 1080p key
+   frame takes longer than one 60 FPS frame, and decoded inside the submit it held up the game once a second. A submit
+   copies the bitstream and returns; the player works a few pictures ahead, which covers the long ones. Each picture
+   goes with the surface its job named (the decoder hands pictures out in display order, some of them jobs later, so
+   the job number travels as the timestamp), and VIC waits only for the surface it reads. All of this is under g_hlk
+   except the decoding and the copy out of the decoder. */
+#define H264_PICS 32
+#define H264_JOBS 32
+typedef struct { u64 luma, job; int ready; u8* y, *uv; u32 w, h, cap; } H264Pic;
+typedef struct { u64 id; u8* data; u32 n, cap; } H264Job;
+static H264Pic g_pic[H264_PICS]; static H264Pic* g_pic_last;   /* g_pic_last: the picture that came out last */
+static H264Job g_job[H264_JOBS]; static u64 g_job_in, g_job_done;   /* jobs handed in and jobs decoded; an id is its place in this count, from 1 */
+static int g_dec_flush, g_dec_thread; static PCond g_job_cv, g_pic_cv;
+
+static H264Pic* h264_find(u64 luma){ if(luma) for(int i=0;i<H264_PICS;i++) if(g_pic[i].job && g_pic[i].luma==luma) return &g_pic[i]; return NULL; }
+
+/* the picture leaves the decoder: copied without the lock, then exchanged with the old one of its surface */
+static void h264_out(unsigned char** pl, SBufferInfo* bi){
+  static H264Pic spare;
+  u32 w=(u32)bi->UsrData.sSystemBuffer.iWidth, h=(u32)bi->UsrData.sSystemBuffer.iHeight; int sy=bi->UsrData.sSystemBuffer.iStride[0], sc=bi->UsrData.sSystemBuffer.iStride[1];
+  if(bi->iBufferStatus!=1 || !pl[0] || !w || !h || w>4096 || h>4096) return;
+  u32 need=w*h; if(spare.cap<need){ free(spare.y); free(spare.uv); spare.y=malloc(need); spare.uv=malloc(need/2+w+16); spare.cap= spare.y && spare.uv? need : 0; }
+  if(!spare.cap) return;
+  for(u32 y=0;y<h;y++) memcpy(spare.y+(u64)y*w,pl[0]+(u64)y*sy,w);
+  for(u32 y=0;y<h/2;y++){ u8* d=spare.uv+(u64)y*w; const u8* u=pl[1]+(u64)y*sc; const u8* v=pl[2]+(u64)y*sc; for(u32 x=0;x<w/2;x++){ d[2*x]=u[x]; d[2*x+1]=v[x]; } }
+  pm_lock(&g_hlk);
+  g_vframes++;
+  for(int i=0;i<H264_PICS;i++){ H264Pic* k=&g_pic[i]; if(!k->job || k->job!=bi->uiOutYuvTimeStamp) continue;   /* none: the game used the surface again without showing this one */
+    H264Pic old=*k; k->y=spare.y; k->uv=spare.uv; k->cap=spare.cap; k->w=w; k->h=h; k->ready=1;
+    spare=old; g_pic_last=k; pc_broadcast(&g_pic_cv); break; }
+  pm_unlock(&g_hlk); }
+
+static void h264_thread(void* a){ (void)a;
+  pm_lock(&g_hlk);
+  for(;;){
+    while(g_job_done==g_job_in && !g_dec_flush) pc_wait(&g_job_cv,&g_hlk,-1);
+    unsigned char* pl[3]={0,0,0}; SBufferInfo bi; memset(&bi,0,sizeof bi);
+    if(g_job_done==g_job_in){   /* nothing left to decode and VIC waits for a picture the decoder keeps for its order (the end of a movie) */
+      int left=0; pm_unlock(&g_hlk);
+      (*g_dec)->GetOption(g_dec,DECODER_OPTION_NUM_OF_FRAMES_REMAINING_IN_BUFFER,&left);
+      if(left>0){ (*g_dec)->FlushFrame(g_dec,pl,&bi); h264_out(pl,&bi); }
+      pm_lock(&g_hlk); if(left<=0) g_dec_flush=0; pc_broadcast(&g_pic_cv); continue; }
+    H264Job* j=&g_job[g_job_done%H264_JOBS]; pm_unlock(&g_hlk);
+    bi.uiInBsTimeStamp=j->id;
+    DECODING_STATE st=(*g_dec)->DecodeFrameNoDelay(g_dec,j->data,(int)j->n,pl,&bi);
+    h264_out(pl,&bi);
+    { static int said; if(said<3 || (st && said<8)){ said++; LOG("video: H.264 picture %llu: %u bytes, decoder state %x, %s\n",(unsigned long long)j->id,j->n,(unsigned)st,bi.iBufferStatus==1? "a picture came out" : "no picture yet"); } }
+    pm_lock(&g_hlk); g_job_done++; pc_broadcast(&g_pic_cv);
+  } }
+
+/* room for a job of n bytes, waiting while the decoder is a whole queue behind */
+static H264Job* h264_job_begin(u32 n){
+  while(g_job_in-g_job_done>=H264_JOBS) pc_wait(&g_pic_cv,&g_hlk,20000000);
+  H264Job* j=&g_job[g_job_in%H264_JOBS];
+  if(j->cap<n){ u8* d=realloc(j->data,n); if(!d) return NULL; j->data=d; j->cap=n; }
+  j->n=0; j->id=g_job_in+1; return j; }
+
+static void h264_job_submit(u64 luma){
+  H264Pic* k=h264_find(luma);
+  if(!k){ k=&g_pic[0]; for(int i=1;i<H264_PICS;i++) if(g_pic[i].job<k->job) k=&g_pic[i]; }
+  if(g_pic_last==k) g_pic_last=NULL;
+  k->luma=luma; k->job=++g_job_in; k->ready=0; pc_signal(&g_job_cv); }
+
+/* the picture of the surface VIC reads, once it is decoded. A surface no job named: the last picture */
+static H264Pic* h264_picture(u64 luma){
+  H264Pic* k=h264_find(luma); if(!k) return g_pic_last;
+  u64 job=k->job, t0=plat_ns(); int asked=0;
+  while(k->job==job && !k->ready && plat_ns()-t0<500000000ull){
+    if(g_job_done==g_job_in && !g_dec_flush){ if(asked) break; asked=1; g_dec_flush=1; pc_signal(&g_job_cv); }
+    pc_wait(&g_pic_cv,&g_hlk,20000000); }
+  if(k->job==job && k->ready) return k;
+  { static int said; if(said<4){ said++; LOG("video: the picture of job %llu did not come out of the decoder, the last one is shown\n",(unsigned long long)job); } }
+  return g_pic_last; }
+#endif
+
 static int dec_open(void){
 #ifdef SWR_NO_H264
   if(!g_dec_fail){ g_dec_fail=1; LOG("video: this build has no H.264 decoder (the game's videos stay black)\n"); } return 0;
@@ -163,20 +259,11 @@ static int dec_open(void){
   if(WelsCreateDecoder(&g_dec) || !g_dec){ g_dec_fail=1; LOG("video: OpenH264 decoder could not be created\n"); return 0; }
   SDecodingParam p; memset(&p,0,sizeof p); p.sVideoProperty.eVideoBsType=VIDEO_BITSTREAM_AVC; p.eEcActiveIdc=ERROR_CON_SLICE_COPY;
   if((*g_dec)->Initialize(g_dec,&p)){ g_dec_fail=1; LOG("video: OpenH264 decoder initialize failed\n"); return 0; }
-  LOG("video: H.264 decoder ready (OpenH264, NVDEC jobs are decoded on the CPU)\n"); return 1;
+  if(!g_dec_thread){ pc_init(&g_job_cv); pc_init(&g_pic_cv);
+    if(plat_thread(h264_thread,NULL,1<<20)){ g_dec_fail=1; LOG("video: the H.264 decoder's thread could not be started\n"); return 0; } g_dec_thread=1; }
+  LOG("video: H.264 decoder ready (OpenH264, NVDEC jobs are decoded on the CPU, on a thread of their own)\n"); return 1;
 #endif
 }
-
-#ifndef SWR_NO_H264
-static void keep_frame(unsigned char** pl, SBufferInfo* bi){
-  u32 w=(u32)bi->UsrData.sSystemBuffer.iWidth, h=(u32)bi->UsrData.sSystemBuffer.iHeight; int sy=bi->UsrData.sSystemBuffer.iStride[0], sc=bi->UsrData.sSystemBuffer.iStride[1];
-  if(!w || !h || w>4096 || h>4096) return;
-  u32 need=w*h; if(g_fcap<need){ free(g_fy); free(g_fuv); g_fy=malloc(need); g_fuv=malloc(need/2+w+16); g_fuv_cap=need/2+w+16; g_fcap=need; }
-  if(!g_fy || !g_fuv) return;
-  for(u32 y=0;y<h;y++) memcpy(g_fy+(u64)y*w,pl[0]+(u64)y*sy,w);
-  for(u32 y=0;y<h/2;y++){ u8* d=g_fuv+(u64)y*w; const u8* u=pl[1]+(u64)y*sc; const u8* v=pl[2]+(u64)y*sc; for(u32 x=0;x<w/2;x++){ d[2*x]=u[x]; d[2*x+1]=v[x]; } }
-  g_fw=w; g_fh=h; g_vframes++; }
-#endif
 
 #ifdef SWR_HAVE_VP9
 #define SWR_NATIVE_VIDEO_RETIRE 1
@@ -208,25 +295,27 @@ static void nvdec_execute(u32* r){
   u32 slen=rd32(ps,0x48); if(!slen || slen>(16u<<20)) return;
   u8* bs=iova_ptr(bs_iova,slen); if(!bs){ static int said; if(said<4){ said++; LOG("video: NVDEC bitstream at iova %llx (%u bytes) not mapped\n",(unsigned long long)bs_iova,slen); } return; }
   u8 hdr[512]; u32 hn=build_headers(ps,hdr,sizeof hdr);
-  static u8* buf; static u32 bcap; u32 need=hn+slen+8; if(bcap<need){ buf=realloc(buf,need); bcap=need; }
-  u32 o=0;
+  /* mp4 style 4 byte BE lengths -> start codes; a stream without either gets one in front */
+  u32 nals=0; if(!(bs[0]==0 && bs[1]==0 && (bs[2]==1 || (bs[2]==0 && bs[3]==1)))){ u32 p=0;
+    while(p+4<=slen){ u32 L=((u32)bs[p]<<24)|((u32)bs[p+1]<<16)|((u32)bs[p+2]<<8)|bs[p+3]; if(!L || (u64)p+4+L>slen || (bs[p+4]&0x80)){ nals=0; break; }   /* 64-bit: a huge L must not wrap past the check */ p+=4+L; nals++; }
+    if(p!=slen) nals=0; if(!nals) nals=~0u; }
+  H264Job* j=h264_job_begin(hn+slen+16); if(!j) return;
+  u32 o=0; u8* buf=j->data;
   if(hn!=g_last_hdr_n || memcmp(hdr,g_last_hdr,hn)){ memcpy(buf,hdr,hn); o=hn; memcpy(g_last_hdr,hdr,hn); g_last_hdr_n=hn; }
-  if(bs[0]==0 && bs[1]==0 && (bs[2]==1 || (bs[2]==0 && bs[3]==1))){ memcpy(buf+o,bs,slen); o+=slen; }
-  else {
-    /* mp4 style 4 byte BE lengths -> start codes, if not just put one in front */
-    u32 p=0, ok=1; while(p+4<=slen){ u32 L=((u32)bs[p]<<24)|((u32)bs[p+1]<<16)|((u32)bs[p+2]<<8)|bs[p+3]; if(!L || (u64)p+4+L>slen || (bs[p+4]&0x80)){ ok=0; break; }   /* 64-bit: a huge L must not wrap past the check */ p+=4+L; }
-    if(ok && p==slen){ static u8* t; static u32 tc; if(tc<slen+64){ t=realloc(t,slen+64); tc=slen+64; } (void)t;
-      if(bcap<o+slen+slen/4+16){ bcap=o+slen+slen/4+16; buf=realloc(buf,bcap); }
-      for(p=0;p<slen;){ u32 L=((u32)bs[p]<<24)|((u32)bs[p+1]<<16)|((u32)bs[p+2]<<8)|bs[p+3]; buf[o++]=0; buf[o++]=0; buf[o++]=0; buf[o++]=1; memcpy(buf+o,bs+p+4,L); o+=L; p+=4+L; } }
-    else { buf[o++]=0; buf[o++]=0; buf[o++]=1; memcpy(buf+o,bs,slen); o+=slen; } }
-  unsigned char* pl[3]={0,0,0}; SBufferInfo bi; memset(&bi,0,sizeof bi);
-  DECODING_STATE st=(*g_dec)->DecodeFrameNoDelay(g_dec,buf,(int)o,pl,&bi);
-  if(bi.iBufferStatus==1 && pl[0]) keep_frame(pl,&bi);
+  if(nals==~0u){ buf[o++]=0; buf[o++]=0; buf[o++]=1; }
+  memcpy(buf+o,bs,slen);
+  if(nals && nals!=~0u) for(u32 p=0;p<slen;){ u8* q=buf+o+p; u32 L=((u32)q[0]<<24)|((u32)q[1]<<16)|((u32)q[2]<<8)|q[3]; q[0]=q[1]=q[2]=0; q[3]=1; p+=4+L; }
+  j->n=o+slen;
+  u32 idx=(rd32(ps,0xB4)>>2)&0x7F; u64 luma= idx<17? (u64)r[(0x430+4*idx)/4]<<8 : 0;   /* CurrPicIdx: which of the picture surfaces it is decoded into */
+#ifdef SWR_HAVE_VP9
+  for(int i=0;i<32;i++) if(decoded_surfaces[i].luma==luma) decoded_surfaces[i].used=0;
+#endif
+  h264_job_submit(luma);
   /* nvdec_status_s at method 0x424. players check it, a status of all zeros means the frame failed */
   { u64 st_iova=(u64)r[0x424/4]<<8; u8* sp= st_iova? iova_ptr(st_iova,16) : NULL;
-    if(sp){ u32 mbs=rd32(ps,0x64)*rd32(ps,0x68); u32 v[4]={ st? 0 : mbs, st? mbs : 0, 100000, st? 1 : 0 }; memcpy(sp,v,16); } }
-  { static u32 njobs; njobs++; if(njobs%120==0) LOG("video: %u NVDEC jobs so far, %u pictures decoded\n",njobs,g_vframes); }
-  { static int said; if(said<3 || (st && said<8)){ said++; LOG("video: NVDEC H.264 job: %ux%u MBs, %u bytes, decoder state %x, picture %s (%ux%u)\n",rd32(ps,0x64),rd32(ps,0x68),slen,(unsigned)st,bi.iBufferStatus==1? "out" : "pending",g_fw,g_fh); } }
+    if(sp){ u32 v[4]={ rd32(ps,0x64)*rd32(ps,0x68), 0, 100000, 0 }; memcpy(sp,v,16); } }
+  { static u32 njobs; njobs++; if(njobs%120==0) LOG("video: %u NVDEC jobs so far, %u pictures decoded\n",njobs,g_vframes);
+    if(njobs<=3) LOG("video: NVDEC H.264 job: %ux%u MBs, %u bytes\n",rd32(ps,0x64),rd32(ps,0x68),slen); }
 #endif
 }
 
@@ -287,17 +376,22 @@ static void vic_rgba_row(u8* row, const u8* y_plane, const u8* uv, u32 width, in
 }
 
 static void vic_put(u8* base, u64 off, const u8* src, u32 n, u64 lim){ if(off+n<=lim) memcpy(base+off,src,n); }
+void nvn_video_picture(void* p, u64 n, int done);   /* nvn_hook.c */
 void gpu_note_ext_write(const void* p, u64 len);   /* textures over a VIC output are checked again on their next use */
 
 static void vic_execute(u32* r){
-  if(!g_vframes) return;
-#ifdef SWR_HAVE_VP9
   u8* fy=g_fy; u8* fuv=g_fuv; u32 fw=g_fw, fh=g_fh;
+#ifdef SWR_HAVE_VP9
   DecodedSurface* picture=decoded_surface_find((u64)r[0x400/4]<<8);
   if(picture){ fy=picture->y; fuv=picture->uv; fw=picture->w; fh=picture->h; }
-#else
-  u8* fy=g_fy; u8* fuv=g_fuv; u32 fw=g_fw, fh=g_fh;
+  else
 #endif
+  {
+#ifndef SWR_NO_H264
+    H264Pic* k= g_dec_thread? h264_picture((u64)r[0x400/4]<<8) : NULL; if(k){ fy=k->y; fuv=k->uv; fw=k->w; fh=k->h; }
+#endif
+  }
+  if(!fy || !fuv || !fw || !fh) return;
   { static u32 nv; nv++; if(nv%120==0) LOG("video: %u VIC jobs so far\n",nv); }
   u64 ly=(u64)r[0x720/4]<<8, lc=(u64)r[0x724/4]<<8, cfg_iova=(u64)r[0x708/4]<<8;
   u8* cs=iova_ptr(cfg_iova,0x28); u64 cfg=0; if(cs) memcpy(&cfg,cs+0x20,8);
@@ -306,32 +400,35 @@ static void vic_execute(u32* r){
   if(!cs){ fmt=0x44; sw=fw; sh=fh; }
   if(getenv("SWR_VIC_FMT")) fmt=(u32)strtoul(getenv("SWR_VIC_FMT"),0,0);
   u32 w=fw<sw? fw : sw, h=fh<sh? fh : sh;
-  { static int said; if(said<3){ said++; LOG("video: VIC config %016llx: format %x, %s (block height %u), surface %ux%u, picture %ux%u\n",(unsigned long long)cfg,fmt,blk? "block linear" : "pitch linear",1u<<bh,sw,sh,fw,fh); } }
+  { static int said; static u32 size; if(said<3 || (size!=(sw<<16|sh) && said<12)){ said++; size=sw<<16|sh; LOG("video: VIC config %016llx: format %x, %s (block height %u), surface %ux%u, picture %ux%u\n",(unsigned long long)cfg,fmt,blk? "block linear" : "pitch linear",1u<<bh,sw,sh,fw,fh); } }
   if(fmt==0x1F || fmt==0x20){
-    u32 pitch=sw*4; u64 lim= blk? (u64)pitch*(((sh+(8u<<bh)-1)/(8u<<bh))*(8u<<bh)) : (u64)pitch*sh;
+    u32 pitch=sw*4; u64 lim= blk? (u64)((pitch+63)&~63u)*(((sh+(8u<<bh)-1)/(8u<<bh))*(8u<<bh)) : (u64)pitch*sh;
     u8* py=iova_ptr(ly,lim); if(!py){ py=iova_ptr(ly,(u64)pitch*h); lim=(u64)pitch*h; }
     if(!py){ static int said; if(said<4){ said++; LOG("video: VIC output at iova %llx not mapped\n",(unsigned long long)ly); } return; }
+    nvn_video_picture(py,lim,0);
     static u8* row; static u32 rcap; if(rcap<pitch){ row=realloc(row,pitch); rcap=pitch; }
     for(u32 y=0;y<h;y++){
       const u8* Y=fy+(u64)y*fw; const u8* UV=fuv+(u64)(y/2)*fw;
       vic_rgba_row(row,Y,UV,w,fmt==0x1F);
       if(!blk) vic_put(py,(u64)y*pitch,row,w*4,lim);
       else for(u32 xb=0;xb<w*4;xb+=16){ u32 n=w*4-xb<16? w*4-xb : 16; vic_put(py,bl_offset(xb,y,0,pitch,sh,bh,0),row+xb,n,lim); } }
-    gpu_note_ext_write(py,lim);
+    nvn_video_picture(py,lim,1); gpu_note_ext_write(py,lim);
     { static int said; if(said<2){ said++; LOG("video: VIC wrote a %ux%u RGBA picture at iova %llx\n",w,h,(unsigned long long)ly); } }
     return; }
   /* NV12. pitch linear rows are 256 aligned */
   u32 pitch= blk? sw : (sw+255)&~255u;
   u64 ylim=(u64)pitch*sh, clim=(u64)pitch*((sh+1)/2);
-  if(blk){ u32 gy=8u<<bh; ylim=(u64)pitch*((sh+gy-1)/gy*gy); clim=(u64)pitch*(((sh+1)/2+gy-1)/gy*gy); }
+  if(blk){ u32 gy=8u<<bh; u64 row=(pitch+63)&~63u; ylim=row*((sh+gy-1)/gy*gy); clim=row*(((sh+1)/2+gy-1)/gy*gy); }
   u8* py=iova_ptr(ly,ylim); u8* pc= lc? iova_ptr(lc,clim) : NULL;
   if(!py){ static int said; if(said<4){ said++; LOG("video: VIC output luma at iova %llx not mapped\n",(unsigned long long)ly); } return; }
+  nvn_video_picture(py,ylim,0); if(pc) nvn_video_picture(pc,clim,0);
   for(u32 y=0;y<h;y++){ const u8* s=fy+(u64)y*fw;
     if(!blk) vic_put(py,(u64)y*pitch,s,w,ylim);
     else for(u32 x=0;x<w;x+=16){ u32 n=w-x<16? w-x : 16; vic_put(py,bl_offset(x,y,0,pitch,sh,bh,0),s+x,n,ylim); } }
   if(pc) for(u32 y=0;y<h/2;y++){ const u8* s=fuv+(u64)y*fw;
     if(!blk) vic_put(pc,(u64)y*pitch,s,w,clim);
     else for(u32 x=0;x<w;x+=16){ u32 n=w-x<16? w-x : 16; vic_put(pc,bl_offset(x,y,0,pitch,(sh+1)/2,bh,0),s+x,n,clim); } }
+  nvn_video_picture(py,ylim,1); if(pc) nvn_video_picture(pc,clim,1);
   gpu_note_ext_write(py,ylim); if(pc) gpu_note_ext_write(pc,clim);
   { static int said; if(said<2){ said++; LOG("video: VIC wrote a %ux%u NV12 picture (luma iova %llx, chroma %llx, pitch %u)\n",w,h,(unsigned long long)ly,(unsigned long long)lc,pitch); } } }
 
@@ -388,7 +485,7 @@ u32 host1x_ioctl(int is_vic, u32 cmd, u8* d, u32 n){
     case 0x03: { u32 v=0; memcpy(d+4,&v,4); break; }                    /* GET_WAITBASE */
     case 0x07: break;                                                   /* SET_SUBMIT_TIMEOUT */
     case 0x09: { u32 ne=rd32(d,0); for(u32 i=0;i<ne && 12+i*8+8<=n;i++){ u32 h=rd32(d,12+i*8); u32 io=iova_map(h); memcpy(d+12+i*8+4,&io,4); } break; }   /* MAP_BUFFER */
-    case 0x0A: break;                                                   /* UNMAP_BUFFER: we leave the iova mapped */
+    case 0x0A: { u32 ne=rd32(d,0); for(u32 i=0;i<ne && 12+i*8+8<=n;i++) iova_unmap(rd32(d,12+i*8)); break; }   /* UNMAP_BUFFER */
     default: { static int said; if(said<8){ said++; LOG("video: %s ioctl %08x not handled\n",is_vic? "vic" : "nvdec",cmd); } break; }
   }
   else { static int said; if(said<8){ said++; LOG("video: %s ioctl %08x not handled\n",is_vic? "vic" : "nvdec",cmd); } }

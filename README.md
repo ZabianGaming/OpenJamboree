@@ -22,17 +22,20 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Saves | created and loaded; intro skippable once a save exists |
 | Menus, Party Plaza hub, tutorial, balloon tour, mode list | works |
 | Boards | all seven load and play their first turn; Mega Wiggler's Tree Party plays further (minigame and back, autosave), 55-60 FPS. Full 10-turn parties not played through yet |
-| Minigames | 107 of 112 played to the results in Minigame Bay (the other 5 are locked on the test save) |
-| Fast-forward | F8 cycles 1x, 2x and 4x on OpenGL, F10 goes back to 1x. Actual speed depends on the scene and hardware |
+| Minigames | All 112 played to the results in Minigame Bay |
+| Fast-forward | F8 cycles 1x, 2x and 4x, F10 goes back to 1x. Actual speed depends on the scene and hardware |
 | Hotkeys | the F1 menu's Hotkeys tab lists the function keys and changes them (also `[Hotkeys]` in `Jamboree.ini`) |
 | Motion minigames | play as one Joy-Con: press F9, then the right stick (IJKL) tilts and O shakes |
+| Paratroopa Flight School | the two sticks (WASD and IJKL) are your arms: both forward dives, both back climbs, both to a side turns. Hold ZL + ZR (1 and 3) or both stick buttons (U and O) to flap |
+| Toad's Item Factory | each stick moves the Joy-Con of its side: forward or sideways moves blocks, going round spins them, and its button (U or O) shakes it for wind |
 | Dialogs, text, dice counters, character previews | render (they were clipped away before) |
 | Party Plaza flyover | continuous paving and softer fountain highlights on Windows OpenGL |
+| Renderer on Windows | Vulkan by default on NVIDIA and AMD cards that have it, else OpenGL. Change it under **Settings > Graphics > Renderer** on the start screen. Vulkan is tested on an RTX 4060 Ti only so far. See the [Vulkan roadmap](docs/PLAN_NATIVE_GPU.md) |
 | Board spaces | render along the paths |
 | Minigame select | roulette over the board (bonus, 1 vs 3, 2 vs 2 and 4-player rounds seen) |
 | Local multiplayer | **done**: each paired controller is its own player (up to 8, Xbox and Switch mixed), in the order they connect; player 1 also has the keyboard |
 | Widescreen | 16:10, 21:9, 32:9 or the window's shape from the F1 menu (Graphics: Aspect ratio), applied straight away; the HUD keeps its normal shape in the middle. Some scenes show their edge at 32:9 |
-| Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows OpenGL, including the board turn menu and balloon destination selector. With several players they follow the player who pressed last |
+| Button prompts | Follow the active Xbox or Nintendo Switch Pro Controller on Windows, including the board turn menu and balloon destination selector. With several players they follow the player who pressed last |
 | Tested on | Confirmed working on NVIDIA graphics (Windows 11, RTX 4060 Ti). **AMD graphics have known compatibility issues:** some Radeon cards (RX 9070, RX 7800 XT on driver 26.11.2) crash about 3 s in; 1.0.5 has a new fix, not yet confirmed on those cards (issue #32), and AMD integrated graphics (Ryzen Z1 Extreme) run but slowly. Intel graphics haven't been tested. Reports are welcome |
 | Known issues | first entry to some boards stalls for a few seconds; occasional small lag spikes; the first time a new scene appears its shaders are compiled, which can hitch once; the Hot-Air Balloon map sometimes runs at 45-50 FPS for a whole session (restarting the game usually brings back 60); full 10-turn parties and later board events not yet played through (see the playtest log in the port notes) |
 
@@ -41,9 +44,9 @@ by release: [`docs/CHANGELOG.txt`](docs/CHANGELOG.txt).
 
 ## What you need
 
-- Windows 10/11 x64 and a GPU with OpenGL 4.3 or newer, 4.6 recommended. NVIDIA graphics are confirmed working (tested
+- Windows 10/11 x64 and a GPU with Vulkan 1.3, or with OpenGL 4.3 or newer (4.6 recommended). NVIDIA graphics are confirmed working (tested
   on an RTX 4060 Ti); AMD graphics have known compatibility issues (see "Tested on" above). Keep the graphics driver up
-  to date. About 15 GB free.
+  to date. About 20 GB free.
 - Your own Super Mario Party Jamboree, dumped from your own Switch: the base game as a `.nsp` or `.xci` together with
   your `prod.keys`, or an unpacked folder with `exefs/` and `romfs/`. The port needs the game's **1.1.0** code. Newer
   copies of the game are 1.1.0 already. If yours is **1.0.0** (the launch build), add its **1.1.0 update** as well
@@ -59,11 +62,19 @@ start screen has **Play**, **Settings**, **Game files** and **Tools**, and works
 controller. The first time, **Set up the game** opens Game files: pick your game file and `prod.keys` (it finds
 `prod.keys` where Ryujinx and the yuzu family keep it, and offers a Jamboree `.nsp`/`.xci` it finds in your usual
 folders), then press **Set up**. It checks the copy in seconds, fetches GCC once (hash-checked), unpacks the game with
-your keys and recompiles it (10 to 30 minutes the first time). After that, **Play** starts the game.
+your keys and recompiles it (10 to 30 minutes the first time). With Vulkan it then prepares the game's graphics from your own
+files: 6 minutes and 2.8 GB on the test desktop, longer on smaller PCs. After that, **Play** starts the game.
+
+**Vulkan or OpenGL.** A new install, and an older one that never chose a renderer, uses Vulkan if the graphics card has it.
+Intel graphics start with OpenGL, because Vulkan hasn't been tested there. If the game crashes early with Vulkan, the start screen
+offers OpenGL the next time. You can also choose OpenGL under **Settings > Graphics > Renderer** yourself; saves and settings stay. If you cancel
+while Vulkan is being prepared, **Play** or **Set up** continues it. After a change to Vulkan or a graphics driver update, the next
+Play does what is missing. Setup downloads Microsoft's .NET 10 runtime into its own folder when the PC has none. Vulkan also needs
+the Microsoft Visual C++ Redistributable (x64), which most gaming PCs have; setup says so when it is missing.
 
 **Updating.** When a new release is out, the start screen offers it at the top right: press **Update**. It downloads
-the release (about 36 MB), checks it, installs it over this folder and restarts. The next **Play** brings the game up
-to the new release first (usually seconds, as it reuses what the last setup kept). Your saves, settings and the built
+the release (about 44 MB), checks it, installs it over this folder and restarts. The next **Play** brings the game up
+to the new release first (usually seconds, as it reuses what the last setup kept; the first version with Vulkan also prepares that). Your saves, settings and the built
 game stay. **Tools > Undo the last update** goes back to the version before. Unzipping a new release over the same
 folder by hand works too.
 
@@ -98,7 +109,7 @@ update the launcher straight away instead of failing with "Its setup step took t
 Each controller is its own player for local multiplayer, in the order they connect: the first is player 1 (which
 also has the keyboard), the next player 2, and so on. A controller keeps its player while it stays connected.
 `multi_controller=0` in the `.ini` makes every controller play as player 1.
-Button prompts on OpenGL follow the controller used last, so on the board they show the layout of the player whose
+Button prompts follow the controller used last, so on the board they show the layout of the player whose
 turn it is (all players share one set of prompts, so they show one layout at a time). A confirms the
 selected Dice Block or balloon destination, X opens Look Around and Y opens Board. The button icons inside
 minigames follow it too, Lost and Pound picks the pad in the position of the button you press, and Two-Axis Taxi steers in its direction. `pad_buttons=1` in the `.ini`
@@ -125,10 +136,10 @@ the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap 
 | --- | --- |
 | F3 | screenshot |
 | F4 | FPS limit on / off (60 or unlimited) |
-| F5 | diagnostic trace (to `captures/`, for bug reports) |
-| F6 | record an `.mp4` video (Windows) |
+| F5 | diagnostic trace (to `captures/`, for bug reports; OpenGL) |
+| F6 | record an `.mp4` video, with its sound in a `.wav` beside it (Windows) |
 | F7 | full-resolution PNG |
-| F8 | fast-forward: 1x, 2x, 4x (OpenGL) |
+| F8 | fast-forward: 1x, 2x, 4x |
 | F9 | player 1: Pro Controller / one Joy-Con (motion minigames: the right stick tilts, O shakes; saved as `single_joycon=`) |
 | F10 | back to normal speed (1x) |
 | F11 or Alt+Enter | fullscreen |
@@ -161,7 +172,7 @@ likely to want:
 | `pad_buttons=0` | 1 = Switch button positions on any controller |
 | `multi_controller=1` | 1 = one player per controller, 0 = every controller plays as player 1 |
 | `key_*` | the hotkeys (see above) |
-| `lsfg=1` | frame generation with your own copy of Lossless Scaling (its `Lossless.dll` is read at run time, never included or copied) |
+| `lsfg=1` | OpenGL: frame generation with your own copy of Lossless Scaling (its `Lossless.dll` is read at run time, never included or copied) |
 | `log=1` | 2 = log everything (for bug reports) |
 | `crash_dump=0` | 1 = when the game crashes, also write a small `crash_*.dmp` (call stacks and program files, none of the game's memory) next to the log. Only when a bug report asks for it |
 
@@ -184,6 +195,8 @@ likely to want:
   again**.
 
 ## Developers
+
+A source checkout starts with OpenGL. See [the Vulkan renderer](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development) to build it there.
 
 **From source.**
 

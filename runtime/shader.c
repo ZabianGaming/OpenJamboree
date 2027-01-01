@@ -495,6 +495,11 @@ static int addr_op(int id, int* breg, int* creg){
   }
   return 0; }
 
+/* FSET/ISET/PSET result: 1.0 or all ones when true, else 0. not written as "cond ? floatBitsToUint(1.0) : 0u": NVIDIA
+   (610.88) turns fma(that, b-a, a) into a wrong value in separable programs, and hue tinted rocks came out pure green */
+static const char* bool_result(const char* cond, int as_float){
+  return as_float? T("floatBitsToUint(float(%s))",cond) : T("(%s ? 0xFFFFFFFFu : 0u)",cond); }
+
 static void inst(Ctx* c, u32 idx, u64 w, const Op* op){
   u32 d=B(w,0,8), a=B(w,8,8);
   int id=op->id;
@@ -535,7 +540,7 @@ static void inst(Ctx* c, u32 idx, u64 w, const Op* op){
     char* A=fneg_abs(RF(c,a),B(w,43,1),B(w,54,1)); char* Bv=fneg_abs(opBf(c,w,id-O_FSET_R),B(w,53,1),B(w,44,1));
     const char* t=bop(B(w,45,2),fcmp_expr(B(w,48,4),A,Bv),PN(c,B(w,39,3),B(w,42,1)));
     set_cmp_cc(c,w,t,B(w,52,1));
-    setr(c,d,T("(%s ? %s : 0u)",t,B(w,52,1)? "floatBitsToUint(1.0)" : "0xFFFFFFFFu")); break; }
+    setr(c,d,bool_result(t,B(w,52,1))); break; }
   case O_FCMP_R: case O_FCMP_RC: case O_FCMP_CR: case O_FCMP_I: {
     char *Bv,*Cv;
     if(id==O_FCMP_R){ Bv=R(c,B(w,20,8)); Cv=RF(c,B(w,39,8)); } else if(id==O_FCMP_RC){ Bv=R(c,B(w,39,8)); Cv=CBF(c,cb_idx(w),cb_off(w)); }
@@ -637,7 +642,7 @@ static void inst(Ctx* c, u32 idx, u64 w, const Op* op){
   case O_ISET_R: case O_ISET_C: case O_ISET_I: {
     const char* t=bop(B(w,45,2),icmp_expr(B(w,49,3),R(c,a),opB(c,w,id-O_ISET_R),B(w,48,1)),PN(c,B(w,39,3),B(w,42,1)));
     set_cmp_cc(c,w,t,B(w,44,1));
-    setr(c,d,T("(%s ? %s : 0u)",t,B(w,44,1)? "floatBitsToUint(1.0)" : "0xFFFFFFFFu")); break; }
+    setr(c,d,bool_result(t,B(w,44,1))); break; }
   case O_ICMP_R: case O_ICMP_RC: case O_ICMP_CR: case O_ICMP_I: {
     char *Bv,*Cv;
     if(id==O_ICMP_R){ Bv=R(c,B(w,20,8)); Cv=R(c,B(w,39,8)); } else if(id==O_ICMP_RC){ Bv=R(c,B(w,39,8)); Cv=CB(c,cb_idx(w),cb_off(w)); }
@@ -753,7 +758,7 @@ static void inst(Ctx* c, u32 idx, u64 w, const Op* op){
   case O_PSET: {
     const char* ab=bop(B(w,24,2),PN(c,B(w,12,3),B(w,15,1)),PN(c,B(w,29,3),B(w,32,1)));
     const char* t=bop(B(w,45,2),ab,PN(c,B(w,39,3),B(w,42,1)));
-    setr(c,d,T("(%s ? %s : 0u)",t,B(w,44,1)? "floatBitsToUint(1.0)" : "0xFFFFFFFFu")); break; }
+    setr(c,d,bool_result(t,B(w,44,1))); break; }
   case O_P2R_R: case O_P2R_C: case O_P2R_I: {
     char* M=opB(c,w,id-O_P2R_R); u32 sh=B(w,41,2)*8;
     Sb e={0}; sb_put(&e,"(0u"); for(int i=0;i<7;i++) sb_f(&e," | (%s ? %du : 0u)",P(c,i),1<<i); sb_put(&e,")");

@@ -23,7 +23,7 @@ public static class Updater
 {
     public const string FileList = "release-files.txt";            // every file of a release, written by make_release.ps1
     const string AddedList = ".update-added.txt";                   // in update-previous/: the files the update added
-    static readonly string[] KeptDirs = { "recompdata/", "deps/gcc/", "deps/lib/", "update-previous/", "update-previous.last/", "update-old/", ".git/" };
+    static readonly string[] KeptDirs = { "recompdata/", "deps/gcc/", "deps/lib/", "deps/dotnet/", "update-previous/", "update-previous.last/", "update-old/", ".git/" };
 
     static string Api => Environment.GetEnvironmentVariable("OPENJAMBOREE_UPDATE_API") is { Length: > 0 } a
         ? a.TrimEnd('/') : $"https://api.github.com/repos/{Paths.Repo}";
@@ -62,10 +62,11 @@ public static class Updater
         resp.EnsureSuccessStatusCode();
         var j = JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement;
         string tag = j.GetProperty("tag_name").GetString() ?? "", page = j.TryGetProperty("html_url", out var h) ? h.GetString() : null;
+        const string suffix = "-Windows-x64.zip";
         if (j.TryGetProperty("assets", out var assets))
             foreach (var a in assets.EnumerateArray()) {
                 string name = a.GetProperty("name").GetString() ?? "";
-                if (!name.EndsWith("-Windows-x64.zip", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
                 string digest = a.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
                 return new Release(tag, page, name, a.GetProperty("browser_download_url").GetString(), a.GetProperty("size").GetInt64(),
                                    digest != null && digest.StartsWith("sha256:") ? digest[7..].ToLowerInvariant() : null);
@@ -77,7 +78,7 @@ public static class Updater
     {
         static Version V(string t) { t = t.TrimStart('v', 'V'); int dash = t.IndexOf('-'); if (dash > 0) t = t[..dash]; return Version.TryParse(t, out var v) ? v : null; }
         var a = V(tag); var b = V(cur);
-        return a != null && b != null && a > b;
+        return a != null && b != null && (a > b || a == b && cur.Contains('-') && !tag.Contains('-'));   // a test build x.y.z-preview.N comes before x.y.z
     }
 
     /// <summary>Downloads and checks the release's Windows zip; returns its path. progress gets (bytes done, bytes in all).</summary>

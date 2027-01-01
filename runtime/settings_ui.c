@@ -41,7 +41,7 @@ static const char* const g_help[UI_NG]={
   "The lowest scale dynamic resolution may use.",
   "Anisotropic filtering keeps roads and floors sharp at an angle. Game default uses the game's own setting. 16x costs little on most GPUs.",
   "Off skips shadow maps, which is faster on weak GPUs.",
-  "60 matches the console. 30 draws every other frame while the game keeps its normal speed.",
+  "60 matches the console. 30 shows every other image while the game keeps its normal speed.",
   "Shows frames per second and frame time in the top-left corner. It isn't included in screenshots or recordings."};
 /* aspect ratio steps (aspect_ratio= in the ini, main.c); 0 = the window's shape */
 extern float g_opt_aspect; extern int g_opt_wide_hud;
@@ -53,9 +53,13 @@ static void ui_aspect_text(char* o, size_t n){ int k=-1; for(int j=0;j<UI_NAR;j+
   if(k>=0) snprintf(o,n,"%s",ui_ar_name[k]); else snprintf(o,n,"%.2f:1",g_opt_aspect); }
 static int ui_wide(void){ return g_opt_aspect==0 || g_opt_aspect>1.79f; }
 static int ui_gl(void){ return gpu_gl_render_scale()>0; }
-static float ui_vram_cap(void){ float m; int w,h; gpu_gl_res_info(&m,&w,&h); return m>1? m : 1; }   /* never below 100% */
+extern int g_gpu_nvn; extern float nvn_res_info(float*, int*, int*);
+/* the resolution scale in use (0: this renderer has none), the largest that fits, and the size of the 3D scene */
+static float ui_res_info(float* cap, int* w, int* h){ if(g_gpu_nvn) return nvn_res_info(cap,w,h); gpu_gl_res_info(cap,w,h); return gpu_gl_render_scale(); }
+static float ui_res_scale(void){ float m; int w,h; return ui_res_info(&m,&w,&h); }
+static float ui_vram_cap(void){ float m; int w,h; ui_res_info(&m,&w,&h); return m>1? m : 1; }   /* never below 100% */
 static void ui_res_text(float f, char* o, size_t n){
-  float m; int bw, bh; gpu_gl_res_info(&m,&bw,&bh);   /* the game's largest render target: its 3D scene */
+  float m; int bw, bh; ui_res_info(&m,&bw,&bh);   /* the game's largest render target: its 3D scene */
   if(bw<=0 || bh<=0){ bw=g_opt_docked? 1920 : 1280; bh=g_opt_docked? 1080 : 720; }
   snprintf(o,n,"%d%%  (%d x %d)",(int)(f*100+0.5f),(int)(bw*f+0.5f),(int)(bh*f+0.5f)); }
 
@@ -77,7 +81,7 @@ static const char* const hk_help[ACT_N]={
   "Video recording is only available on Windows.",
 #endif
   "Saves the game image at its full render resolution (PNG in the captures folder).",
-  "Steps the game speed 1x, 2x, 4x and back to 1x (OpenGL renderer). The title bar shows the speed.",
+  "Steps the game speed 1x, 2x, 4x and back to 1x. The title bar shows the speed.",
   "Goes straight back to normal speed after fast-forward.",
   "Player 1 as a Pro Controller or one Joy-Con held sideways, which motion minigames ask for.",
   "Switches fullscreen on and off. Alt+Enter works too."};
@@ -119,7 +123,7 @@ static const char* row_help(int tab, int i){
   return i<backend_opt_count()? backend_opt_help(i) : "When the PC can't keep up, live audio slows down smoothly instead of crackling. Every queued sample still plays."; }
 static int row_enabled(int tab, int i){
   if(tab!=UI_TAB_GRAPHICS) return 1;
-  return i==4? ui_gl() && g_opt_resdyn : i==2? ui_wide() : (i==0 || i==3 || i==5)? ui_gl() : 1; }
+  return i==4? ui_res_scale()>0 && g_opt_resdyn : i==2? ui_wide() : (i==0 || i==3)? ui_res_scale()>0 : i==5? ui_gl() || g_gpu_nvn : 1; }
 static void row_value(int tab, int i, char* o, size_t n){
   char v[64];
   if(tab==UI_TAB_HOTKEYS){
@@ -128,7 +132,7 @@ static void row_value(int tab, int i, char* o, size_t n){
     return; }
   if(tab!=UI_TAB_GRAPHICS){ if(i<backend_opt_count()) backend_opt_value(i,v,sizeof v); else snprintf(v,sizeof v,"%s",g_opt_audio_slowdown? "On" : "Off"); }
   else switch(i){
-    case 0: if(!ui_gl()){ snprintf(o,n,"OpenGL only"); return; } ui_res_text(g_opt_resf,v,sizeof v); break;
+    case 0: if(!(ui_res_scale()>0)){ snprintf(o,n,"OpenGL only"); return; } ui_res_text(g_opt_resf,v,sizeof v); break;
     case 1: ui_aspect_text(v,sizeof v); break;
     case 2: snprintf(v,sizeof v,"%s",!ui_wide()? "Off (16:9)" : g_opt_wide_hud? "On" : "Off"); break;
     case 3: snprintf(v,sizeof v,"%s",g_opt_resdyn? "On" : "Off"); break;
@@ -325,12 +329,12 @@ static void ui_draw(float s){
     snprintf(tx,sizeof tx,"%s",g_ui_note? g_ui_note : "Press the new key. Esc cancels, Backspace leaves it with no key.");
     text_wrap(m,fs,tx,S(44),y0,W-S(88),S(24),g_ui_note? 0xFFC864 : white); }
   else text_wrap(m,fs,row_help(t,sel),S(44),y0,W-S(88),S(24),dim);
-  if(t==UI_TAB_GRAPHICS){ float cur=gpu_gl_render_scale(), cap=ui_vram_cap(); char tx[128], r[48];
+  if(t==UI_TAB_GRAPHICS){ float cur=ui_res_scale(), cap=ui_vram_cap(); char tx[128], r[48];
     if(cur>0){ ui_res_text(cur,r,sizeof r);
       if(g_opt_resf>cur+0.01f && !g_opt_resdyn) snprintf(tx,sizeof tx,"Rendering now at %s, limited by free video memory",r);
       else if(cap<4.0f) snprintf(tx,sizeof tx,"Rendering now at %s. Video memory allows up to %d%%",r,(int)(cap*100+0.5f));
       else snprintf(tx,sizeof tx,"Rendering now at %s",r); }
-    else snprintf(tx,sizeof tx,"Resolution scale needs the OpenGL renderer (renderer=opengl)");
+    else snprintf(tx,sizeof tx,"The OpenGL only settings need the OpenGL renderer");
     text_box(m,fs,tx,S(44),y0+S(52),W-S(88),S(28),0,cur>0? white : dim); }
   else if(t==UI_TAB_HOTKEYS)
     text_box(m,fs,"F1 always opens this menu.   " UI_ESC ".",S(44),y0+S(52),W-S(88),S(22),0,dim);
@@ -363,3 +367,30 @@ int ui_settings_frame(int ww, int wh, const u8** px, int* x, int* y, int* w, int
     g_img_ww=ww; g_img_wh=wh; g_ui_dirty=0; g_ui_drawn_t=now; ui_draw(s); *changed=1; }
   g_ui_s=s; g_ui_pw=pw; g_ui_ph=ph; g_ui_px=(ww-pw)/2; g_ui_py=(wh-ph)/2;
   *px=g_img.p; *x=g_ui_px; *y=g_ui_py; *w=pw; *h=ph; return 1; }
+
+/* ---------------------------------------------------------------- FPS counter (show_fps=), for both renderers */
+/* images put on screen per second and the average time of one, twice a second: a 5x7 pixel font in a small image (RGBA,
+   rows top down) that the renderer draws *scale times larger, 3 of its pixels from the window's top-left corner. Counts
+   images shown, not game frames: fps_limit=30 leaves out every other one, frame generation adds some.
+   Returns 2 when it has a rate, 1 before that. *changed is 1 when the image is new */
+static const char fps_chars[]="0123456789.FPSms -";
+static const u8 fps_font[][7]={
+  {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},
+  {31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},
+  {0,0,0,0,0,12,12},{31,16,16,30,16,16,16},{30,17,17,30,16,16,16},{15,16,16,14,1,1,30},{0,0,26,21,21,17,17},
+  {0,0,14,16,14,1,30},{0,0,0,0,0,0,0},{0,0,0,31,0,0,0}};
+int ui_fps_frame(unsigned long long shown, int wh, const u8** px, int* w, int* h, int* scale, int* changed){
+  enum { FPS_H=13, FPS_W=31*6+5 };
+  static u32 img[FPS_H*FPS_W]; static int W, ok; static u64 t; static unsigned long long f;
+  u64 now=plat_ns(); *changed=0;
+  if(!W || now-t>=500000000ull){
+    double fps= t && now>t && shown>=f? (double)(shown-f)*1e9/(double)(now-t) : 0;
+    t=now; f=shown; ok= fps>0; *changed=1;
+    char txt[32]; if(ok) snprintf(txt,sizeof txt,"%d FPS  %.1f ms",(int)(fps+0.5),1000.0/fps); else snprintf(txt,sizeof txt,"-- FPS");
+    int n=(int)strlen(txt); W=n*6+5;
+    u32 col= fps>=55 || !ok? 0xFF60FF60u : fps>=28? 0xFF40E0FFu : 0xFF5050FFu;   /* ABGR: green, yellow, red */
+    for(int i=0;i<W*FPS_H;i++) img[i]=0xFF101010u;
+    for(int c=0;c<n;c++){ const char* p=strchr(fps_chars,txt[c]); if(!p || !*p) continue; const u8* g=fps_font[p-fps_chars];
+      for(int y=0;y<7;y++) for(int x=0;x<5;x++) if(g[y]>>(4-x)&1) img[(3+y)*W+3+c*6+x]=col; } }
+  int k=wh/270; if(k<2) k=2; if(k>6) k=6;
+  *px=(const u8*)img; *w=W; *h=FPS_H; *scale=k; return ok? 2 : 1; }

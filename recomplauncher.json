@@ -40,7 +40,7 @@
   "prepare": {
     "program": ["OpenJamboree.exe", "OpenJamboree"],
     "args": ["prepare", "--game={input:game}", "--keys={input:keys}", "--title-keys={input:title-keys}", "--update={input:update}", "--data={data}"],
-    "label": "Building the game from your copy (10 to 30 minutes the first time; downloads the compiler once, about 100 MB)",
+    "label": "Building the game from your copy and preparing its graphics (15 to 40 minutes the first time; downloads the compiler and, if missing, .NET once, about 140 MB)",
     "done": ["{data}/game/openjamboree_build.json"],
     "keeps_copy": true
   },
@@ -98,6 +98,15 @@
         { "label": "Taiwanese", "set": { "Display/language": "11" } }
       ],
       "defaults": { "Display/language": "1" }
+    },
+    {
+      "id": "renderer", "label": "Renderer", "group": "Graphics",
+      "help": "What draws the game. Without a choice the first Play picks Vulkan on NVIDIA and AMD cards that have it, and OpenGL on others. Try OpenGL if the game doesn't start or looks wrong. After a change to Vulkan the next Play prepares the graphics, which takes several minutes.",
+      "choices": [
+        { "label": "Vulkan", "set": { "Graphics/renderer": "vulkan" } },
+        { "label": "OpenGL", "set": { "Graphics/renderer": "opengl" } }
+      ],
+      "defaults": { "Graphics/renderer": "vulkan" }
     },
     {
       "id": "resolution", "label": "Resolution scale", "group": "Graphics",
