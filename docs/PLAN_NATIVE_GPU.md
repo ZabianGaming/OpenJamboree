@@ -291,6 +291,9 @@ means resume the current milestone batch from the handoff. If that batch is comp
 priority from the iteration order above. Group related implementation, playtests and documentation
 around a verifiable outcome, such as a matched renderer timing baseline across several routes.
 
+Give each change in the batch a short check and its own commit, then test the whole batch once at the end. Changes to
+shaders, pipeline caches, memory or saves get a full pass of their own. The rule is in `AGENTS.md`, "Build and test".
+
 Work through the batch in one turn. Make routine choices as needed, send progress updates, and record
 completed work and evidence in the handoff so an interruption can resume at the next unfinished step.
 If a task is blocked, keep going on the independent tasks. Finish with verification, the progress

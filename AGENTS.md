@@ -121,6 +121,14 @@ https://github.com/adriadam10/mkw-recomp). `docs/MKW_RECOMP_STUDY.md` holds the 
   the owner's pad and keyboard ignored, so tests don't interrupt someone using the PC. Don't launch the game in the
   foreground (`-Foreground`, or `Recomp.exe` directly) unless the owner says it's fine at that time.
 - Record each bug's evidence, cause and fix in `docs/JAMBOREE_PORT.md` in the same PR as the fix.
+- Test in batches, at two levels (owner decision, 2027-01-01). Group related changes, each in its own commit:
+  - After each change: build it, run the unit tests that cover it, and do one short background run that shows it works.
+  - After each batch: one full pass over the boards, menus and minigames the changes can affect, on both renderers where it
+    matters, with validation on for Vulkan. Write up the results, scorecard and PR text, and clean up, once for the batch.
+  - Changes to shaders, pipeline caches, memory or saves get a full pass of their own, because their faults look like
+    something else's. If a batch fails, its separate commits show which change did it.
+  - Docs a change makes wrong (controls, options, rules) still go in that change's commit. Report a change as tested only after
+    the batch pass.
 - The docs in the repo are the lasting record; local test output is not. Write what a screenshot, log or measurement showed
   into the docs (scene, renderer, build, result), then delete the file in the same iteration. Don't make archive or
   evidence folders. Keep a file only while an open bug or an open owner check needs it, name it in that entry, and delete it when the
