@@ -43,7 +43,7 @@ public static class Program
         if (args.Length > 0 && args[0] == "--play" && Paths.Built != null && !Paths.Stale) {   // straight into the game, no start screen
             Paths.ChooseRenderer();
             if (Paths.NeedsVulkanShaders(args.Skip(1))) {
-                int result = Prepare.Run(new[] { "--data=" + Paths.Data, "--prepare-vulkan-preview" }, Say);
+                int result = Prepare.Run(new[] { "--data=" + Paths.Data, "--prepare-vulkan" }, Say);
                 if (result != 0) {
                     Say("Retry Play to finish preparing Vulkan shaders, or switch to OpenGL in Settings > Graphics.");
                     return result;

@@ -120,16 +120,14 @@ With `--largest-gaps 3`, check that gap timestamps are on the game log clock, in
 legacy Vulkan replay with a different trace clock. Use `--end-before <RomFS path>` to accept a
 window inside a minigame and reject a window that reaches results or has no later results cue.
 
-For a Windows Vulkan preview package check, build with `-VulkanPreview` and unpack the ZIP in an empty folder.
+For a package check, build it with `make_release.ps1` and unpack the ZIP in an empty folder.
 Compare its files with `release-files.txt` and check for game data, logs and caches before adding local fixtures.
-Run the packaged SPIRV-Tools with the SDK and development directories removed from `PATH`. Prepare a route
-from the unpacked launcher and check that an off-screen replay can translate shader misses using the package.
-Also build the standard package with a Vulkan library present in the checkout and verify it has no Vulkan helpers
-or native Vulkan renderer.
+Run setup once with no .NET to be found (a short `PATH`, `ProgramFiles` pointing at an empty folder, no `DOTNET_ROOT`): it must fetch the
+runtime into `deps/dotnet`, prepare Vulkan with it, and the game's log must say that the live shader translator started.
 
-For automatic preview preparation, run `deps/python/python.exe -m unittest launcher.test_prepare`. In the
-unpacked preview, set up an isolated game, choose Vulkan and start with empty graphics caches. Verify Play
-creates the shader receipt before launching, the next Play skips setup, and clearing the published `vk`
+For automatic Vulkan preparation, run `deps/python/python.exe -m unittest launcher.test_prepare`. In the
+unpacked package, set up an isolated game and start with empty graphics caches. Verify setup
+creates the shader receipt, the next Play skips preparation, and clearing the published `vk`
 shader directory triggers preparation again. Cancel a fresh preparation and retry to verify existing shaders
 are reused without a receipt from the cancelled run. Check that OpenGL, including `--play --renderer=opengl`,
 launches without invoking the Vulkan preparation.
@@ -153,7 +151,7 @@ After changing pipeline parts, the pair list reader or shader variants, build a 
 `--prepare-vulkan-parts` under validation, then replay its entry with that cache. The entry
 must log no `shader part not prepared` line at Raceway or Minigame Bay, and no validation error. Compare captures with
 the default path. A cut, renamed or older `pipeline-pairs.bin` must be ignored with one log line.
-After changing setup's Vulkan steps, run `launcher/prepare.py --data <scratch> --prepare-vulkan-preview` on a scratch install with an
+After changing setup's Vulkan steps, run `launcher/prepare.py --data <scratch> --prepare-vulkan` on a scratch install with an
 empty driver cache. Cancel it once and let it continue, then run it again: the third run must only take a few seconds. Replay a
 board from its output with no `NXRT_VK_*` switches. The log must show `pipeline parts prepared by setup`, no
 `is not in the shader cache` line, and no more than three parts that were not prepared. The longest gap after the board's archive opens
@@ -172,17 +170,17 @@ already in progress to replace the failure marker. Check the explicit pipeline t
 fixture. Repeat with a compatible pipeline history and the Khronos validation layer to check
 background preparation and descriptor binding through normal gameplay.
 
-For a packaged preview update check, serve two consecutive preview revisions using the loopback update
-fixture described in the developer guide. The older preview must pick the newer preview ZIP even if the
-standard ZIP appears first. Check that a stable-only offer, an older preview and a mismatched checksum
-leave the install intact. Repeat with a built game and hashes of the settings, game module and saves.
+For a packaged update check, set up the last published release, give it a save, and serve the new ZIP with the loopback update
+fixture described in the developer guide. A mismatched checksum must
+leave the install intact. Compare hashes of the settings, game module and saves before and after.
 Run setup after the update and after Undo, check the runtime and release in the build marker, and repeat
-setup once more to confirm that the rebuilt install is current.
+setup once more to confirm that the rebuilt install is current. From a release without Vulkan, the update must move a player who never chose
+a renderer to Vulkan, and Undo must still play.
 
-After changing the start screen's renderer switch, use a preview install without a `renderer=` line. Play must write `renderer=vulkan`, or
+After changing the start screen's renderer switch, use a packaged install without a `renderer=` line. Play must write `renderer=vulkan`, or
 `renderer=opengl` with `VK_DRIVER_FILES` set to a missing file, and must keep a choice that is already there. A click anywhere on the row, left, right
 and Enter must work, and the other Graphics settings must not change while Vulkan is selected.
-For renderer recovery, select Vulkan in the preview's Graphics settings and run a background test with
+For renderer recovery, select Vulkan in the Graphics settings and run a background test with
 `NXRT_VK_DEVICE=99999`. The launch should exit with a message pointing to the renderer setting. Change to
 OpenGL in the launcher and repeat with the same device override, then clear it and switch back to Vulkan.
 Check both renderer logs, exit codes and that the copied saves and other settings are preserved.
@@ -405,6 +403,7 @@ own menu, not a save state. For each game: does it reach the scene, does it look
 | Any game (Vulkan) | any | `SWR_TEST_GPU_LOAD=1`, `resolution=2`, `dynamic_resolution=1`, a board at rest; then `set gpu_load 20` and, after 45 s, `set gpu_load 0` on the control pipe | the log shows `dynamic resolution:` steps down within 5 s and back to 200% within 50 s, the game holds 60 FPS under the load (without validation), F7 pictures differ only in sharpness, and without a load there is no step at all, loading screens included |
 | Any game (Vulkan) | any | on a board at rest with a road or floor seen at an angle, F1, Graphics tab, step Texture filtering up to 16x and back, F7 at both ends, `NXRT_VK_VALIDATION=1` | the log shows `texture filtering: at least 16x`, then `as the game sets it`; the 16x picture is sharper in the distance, shadows are the same (drifting cloud shadows aside), on the world map the sea looks the same at both ends, and there are no validation errors |
 | Any game (both renderers) | any | on a board with a character standing in the light and on the world map, F1, Graphics tab, Shadows off and on, F7 each time; repeat after a start with `shadows=0` | off removes the character's shadow and nothing else, the board's own shadows stay, the world map keeps its islands, on brings the shadow back, and there are no validation errors on Vulkan |
+| Any game (both renderers) | any | at the island map, change `pad_buttons=` in the running game's `.ini` between 0 and 1, F7 each time | the dots beside Map and Zoom move: top and left at 0 (Xbox), left and top at 1 (Switch), and the log names the button icon sheets |
 | Any game (Vulkan) | any | F1, Graphics tab, FPS counter on, then step FPS limit through 30, 60, 90, 120 and unlimited, with `NXRT_VK_SHOT_WINDOW=1`, `NXRT_VK_VALIDATION=1` and F7 | the `.window.png` shows the menu and the counter, the source PNG does not, OpenGL only settings are marked, the log changes between `FIFO (vsync)` and `mailbox` at 60, and there are no validation errors |
 
 Compare against the previous runtime when something looks different: same scene, both screenshots side by side.

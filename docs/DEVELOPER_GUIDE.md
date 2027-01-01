@@ -97,16 +97,18 @@ snapshot already configured for Vulkan, `-AtWorkRoot` gives it the same placemen
 returned folder to `run.ps1 -GameDir` and `finish-replay.ps1 -GameDir`.
 
 Vulkan setup uses bundled Python 3.14, the shader translator, .NET 10 and SPIRV-Tools. Run it while the game is closed. The
-Windows Vulkan preview carries the same helpers under `deps/vulkan`.
+Windows release carries the same helpers under `deps/vulkan`. Where that folder exists, setup and the start screen offer Vulkan
+(`has_vulkan` in `launcher/prepare.py`, `Paths.HasVulkan`), so a source checkout without it stays with OpenGL there.
 
-The normal setup step of a preview goes on to this by itself once the game is built (`add_vulkan` in `launcher/prepare.py`), also when only the
+The normal setup step goes on to this by itself once the game is built (`add_vulkan` in `launcher/prepare.py`), also when only the
 runtime or the release changed. It does so when the `.ini` says Vulkan, or names no renderer and the PC has a usable card (`wants_vulkan`, which
 asks a copy of the release's runtime so that it works before the build). The build marker is written first, so cancelling or a failure there keeps
 the game, and the setup still ends with 0. Play checks what is missing and runs only this part, with
-`launcher/prepare.py --data <install> --prepare-vulkan-preview`: after a cancel, a change to Vulkan, or a new card or driver. A
+`launcher/prepare.py --data <install> --prepare-vulkan`: after a cancel, a change to Vulkan, or a new card or driver. A
 RecompLauncher with the 5-minute limit always leaves it to Play. Each step is
 skipped when it is current, so a cancelled run continues. Before translating it checks that .NET 10 and `spirv-opt` run
-(`missing_vulkan_need`, bug 80):
+(`missing_vulkan_need`, bug 80). A PC without .NET 10 gets Microsoft's runtime in
+`deps/dotnet` (`get_deps.py dotnet`, pinned and hash-checked); the game puts that folder on its live translator's PATH:
 
 | Step | Tool | Result under `<data>/game` |
 | --- | --- | --- |
@@ -177,7 +179,7 @@ before preparing its pack. A second setup reuses existing levels. The current to
 small mip levels, including ones that may never use the runtime's disk pack. A texture it cannot read is
 skipped and counted in that archive's line.
 
-The Windows Vulkan preview's setup prepares the same pack for every character, board and minigame
+Setup prepares the same pack for every character, board and minigame
 archive beside the shader batches and records `astc_cache/setup.txt`. Delete that receipt to prepare the pack again.
 
 To investigate missing objects, set `NXRT_VK_PASSDUMP` to the present immediately before the
@@ -333,32 +335,20 @@ input and captures, then checks the original process for the exit code.
 
 ### OpenJamboree release package and Recomp Launcher
 
-To make a separate Windows Vulkan preview ZIP, run the following from a Vulkan development checkout:
-
-```powershell
-powershell -File launcher/make_release.ps1 -Version 1.0.6-preview.1 -VulkanPreview
-```
-
-Unpack the `-VulkanPreview.zip` into its own directory. The preview needs a Vulkan-capable Windows driver,
-the .NET 10 Runtime (x64), and the Microsoft Visual C++ Redistributable (x64). It includes embedded Python,
-the shader translator, SPIRV-Tools and the texture helper. The standard package still runs OpenGL.
-Run normal game setup first. The preview's start screen uses Vulkan unless the switch under **Settings > Graphics > Renderer** says OpenGL.
+The package holds both renderers, embedded Python, the shader translator, SPIRV-Tools and the texture helper. The start screen uses
+Vulkan unless the switch under **Settings > Graphics > Renderer** says OpenGL.
 Play writes the choice to the `.ini` the first time (`Paths.ChooseRenderer`), and picks OpenGL there if `--vulkan-device-key` finds no
-usable card. The game itself still starts with OpenGL when its `.ini` names no renderer. Without the start screen, set
+usable card. An install from before Vulkan has no choice in its `.ini`, so its first update to this moves it to Vulkan too. The game itself
+still starts with OpenGL when its `.ini` names no renderer. Without the start screen, set
 `renderer=vulkan` or `renderer=opengl` in `recompdata/game/Jamboree.ini`.
-Play prepares the whole game from the player's local files. It reports progress in Game files. Play after a cancellation retries
-and reuses completed shaders. A preview update or removal of `Jamboree_nvn/cache/vk` prompts another check.
-Existing valid shaders are reused where available. The readiness receipt lives with the published shaders.
-The `--play` shortcut uses the same preparation, and an OpenGL launch skips it.
+Play prepares what setup did not, reports progress in Game files, and reuses completed shaders after a cancellation. An update or
+removal of `Jamboree_nvn/cache/vk` prompts another check. The readiness receipt lives with the published shaders.
+The `--play` shortcut uses the same preparation, and an OpenGL launch skips it. To prepare without starting the game, run
+`OpenJamboree.exe prepare --data recompdata --prepare-vulkan`.
 
-To prepare shaders without starting the game, run
-`OpenJamboree.exe prepare --data recompdata --prepare-vulkan-preview`.
-
-Use a fresh directory if overriding `-Stage`. Number Vulkan packages as `x.y.z-preview.N` and install
-them in their own folder. A preview checks for a newer preview ZIP, and a standard install checks for a
-standard ZIP. The draft preview packages are local builds. To test the updater, point
-`OPENJAMBOREE_UPDATE_API` at a loopback fixture that serves a release record and the preview ZIP with its
-SHA-256. From the older preview, run `OpenJamboree.exe update` and `OpenJamboree.exe prepare`, then use
+Number a test build `x.y.z-preview.N`. It is offered the finished `x.y.z`, and an older release is not offered a GitHub pre-release. To
+test the updater, point `OPENJAMBOREE_UPDATE_API` at a loopback fixture that serves a release record and the ZIP with its
+SHA-256. From the older release, run `OpenJamboree.exe update` and `OpenJamboree.exe prepare`, then use
 `OpenJamboree.exe update --undo` and prepare again to restore the earlier runtime.
 
 Packages are for releases and for testing the release process, not for everyday testing (see `AGENTS.md`).
@@ -384,7 +374,7 @@ then moves each file it replaces into `update-previous/` and the new one into pl
 moved, not overwritten. Files the old release listed in `release-files.txt` (written by `make_release.ps1`) and the new
 one lacks move to `update-previous/` too; releases before it have no list, so nothing is removed for them. On any
 failure every file goes back. Undo swaps `update-previous/` back the same way. Never touched: `recompdata/`,
-`deps/gcc`, `deps/lib`. What was moved aside while running goes to `update-old/` and is removed on the next start.
+`deps/gcc`, `deps/lib`, `deps/dotnet`. What was moved aside while running goes to `update-old/` and is removed on the next start.
 Off with `RECOMPLAUNCHER=1` and without `VERSION.txt` (a source checkout). The program finds its folder once at start
 (`Prepare.Home`): a lookup during a swap would climb to a folder above it. To test without a release, stage two
 releases with `make_release.ps1 -NoZip`, serve the newer one's zip and a `releases/latest` JSON (`tag_name`,

@@ -38,7 +38,7 @@ SHARED_ARCHIVES = (
 )
 TEXTURE_ARCHIVE = re.compile(r'(?:chara~(?:pc|npc)[0-9]+|object~obj[0-9]+_[A-Za-z0-9_]+'
                              r'|bd~(?:qt)?bd[0-9]+|mg~mg[A-Za-z0-9]+|mgm~mgm[A-Za-z0-9]+)\.nx\.bea')
-VULKAN_PREVIEW_RECEIPT = os.path.join(GAME + '_nvn', 'cache', 'vk', 'preview-setup.txt')
+VULKAN_RECEIPT = os.path.join(GAME + '_nvn', 'cache', 'vk', 'preview-setup.txt')   # the name from the preview packages, kept so that their caches stay valid
 VULKAN_PARTS_RECEIPT = os.path.join(GAME + '_nvn', 'vk', 'parts-setup.txt')
 VULKAN_PAIRS = os.path.join(GAME + '_nvn', 'vk', 'pipeline-pairs.bin')
 VULKAN_TEXTURE_RECEIPT = os.path.join('astc_cache', 'setup.txt')   # beside the runtime's pack2.bin / index2.bin
@@ -300,15 +300,20 @@ def works(args):
 
 
 def missing_vulkan_need():
-    """What has to be installed before the shaders can be prepared, as a message for the player, or None. A .NET that is
-    installed but not on this program's PATH (it was installed while the start screen was open) is added to it."""
+    """What has to be installed before the shaders can be prepared, as a message for the player, or None. The .NET 10 runtime is
+    downloaded when the PC has none. One that is not on this program's PATH is added to it."""
     xlate = os.path.join(HERE, 'tools', 'nxshader', 'xlate_bin', 'dmsh_xlate.dll')
+    own = os.path.join(DEPS, 'dotnet', 'dotnet.exe')
     found = [shutil.which('dotnet')] + [os.path.join(os.environ[v], *sub, 'dotnet' + ('.exe' if WIN else ''))
-                                        for v, sub in (('DOTNET_ROOT', ()), ('ProgramFiles', ('dotnet',))) if os.environ.get(v)]
+                                        for v, sub in (('DOTNET_ROOT', ()), ('ProgramFiles', ('dotnet',))) if os.environ.get(v)] + [own]
     dotnet = next((d for d in found if d and os.path.isfile(d) and works([d, xlate, '--source-sha'])), None)
+    if not dotnet and WIN:   # like the compiler: fetched once into deps/, nothing installed on the system
+        progress(0.01, 'Getting the .NET runtime for Vulkan (once, 37 MB)')
+        subprocess.run([PY, '-u', '-I', os.path.join(HERE, 'tools', 'get_deps.py'), 'dotnet'], cwd=HERE)
+        if os.path.isfile(own) and works([own, xlate, '--source-sha']): dotnet = own
     if not dotnet:
-        return ('Vulkan needs the .NET 10 Runtime (x64) from Microsoft: https://dotnet.microsoft.com/download/dotnet/10.0. '
-                'Install it and try again, or choose OpenGL in Settings > Graphics.')
+        return ('Vulkan needs the .NET 10 Runtime (x64) from Microsoft, and it could not be downloaded. Check the internet connection and '
+                'try again, install it from https://dotnet.microsoft.com/download/dotnet/10.0, or choose OpenGL in Settings > Graphics.')
     if dotnet != found[0]:
         os.environ['PATH'] = os.path.dirname(dotnet) + os.pathsep + os.environ.get('PATH', '')
     opt = os.path.join(HERE, 'deps', 'vulkan', 'spirv-opt.exe')
@@ -322,7 +327,7 @@ def prepare_vulkan_shaders(root, games, scale):
     """translates every shader of the game: the archives' and the executable's"""
     script = os.path.join(HERE, 'tools', 'nxshader', 'nxs_archive.py')
     if not os.path.isfile(script):
-        fail('Preparing Vulkan shaders requires the Vulkan preview tools.')
+        fail('Preparing Vulkan shaders requires the tools of a Windows release.')
     args = [PY, '-I', script, '--romfs', os.path.join(root, 'romfs'),
             '--cache', os.path.join(games, GAME + '_nvn', 'cache')]
     args.extend(('--all', '--executable', os.path.join(root, 'exefs', 'main'), '--jobs', str(shader_jobs())))
@@ -461,7 +466,7 @@ def run_tool(name, *args):
 def list_shader_programs(root, games):
     """pipeline-pairs.bin: which shaders the game draws together. The parts step and the renderer read it"""
     return run_tool('nxs_pairs.py', 'write', '--game', root, '--out', os.path.join(games, VULKAN_PAIRS),
-                    '--cache', os.path.dirname(os.path.join(games, VULKAN_PREVIEW_RECEIPT)))
+                    '--cache', os.path.dirname(os.path.join(games, VULKAN_RECEIPT)))
 
 
 def vulkan_device(games, exe=None):
@@ -525,12 +530,12 @@ def prepare_vulkan_parts(games, chain, scale):
     write_receipt(receipt, lines + [result])
 
 
-def prepare_vulkan_preview(data, games, build):
+def prepare_vulkan(data, games, build):
     """Everything Vulkan needs before Play, each step skipped when its own receipt or cache is current: translate every
     shader of the game, convert the textures, pack the shaders, list the programs, and have the driver compile their parts.
     A cancelled run continues where it was."""
     root = game_source(data, build)
-    receipt = os.path.join(games, VULKAN_PREVIEW_RECEIPT)
+    receipt = os.path.join(games, VULKAN_RECEIPT)
     vk = os.path.dirname(receipt)
     version = release()
     chain = current_chain(vk)
@@ -568,11 +573,16 @@ def prepare_vulkan_preview(data, games, build):
     progress(1.0, 'Vulkan graphics ready')
 
 
+def has_vulkan():
+    """this folder has what Vulkan needs: a Windows release, not a source checkout (Paths.HasVulkan)"""
+    return WIN and os.path.isfile(os.path.join(HERE, 'deps', 'vulkan', 'spirv-opt.exe'))
+
+
 def wants_vulkan(games, runtime):
-    """whether the next Play will use Vulkan, as the start screen decides it (Paths.UsesVulkan and ChooseRenderer): only in a
-    Vulkan preview, by the player's choice, else by whether the PC has a usable card. runtime: the release's own copy, so
+    """whether the next Play will use Vulkan, as the start screen decides it (Paths.UsesVulkan and ChooseRenderer): by the
+    player's choice, else by whether the PC has a usable card. runtime: the release's own copy, so
     that this can be asked before the game is built"""
-    if not WIN or not re.fullmatch(r'v?\d+(\.\d+)+-preview\.\d+', release(), re.I):
+    if not has_vulkan():
         return False
     for line in read_lines(os.path.join(games, GAME + '.ini')):
         key, eq, value = line.partition('=')
@@ -590,7 +600,7 @@ def add_vulkan(data, games, build, start):
     global _range
     _range = (start, 1.0)
     try:
-        prepare_vulkan_preview(data, games, build)
+        prepare_vulkan(data, games, build)
     except (SystemExit, Exception) as error:
         if not isinstance(error, SystemExit): say('Preparing Vulkan failed: %s' % error)
         say('The game is built, but Vulkan is not ready. Play tries again.')
@@ -605,10 +615,10 @@ def main():
     ap.add_argument('--title-keys', help='title.keys (only if the package has no ticket; next to prod.keys is found by itself)')
     ap.add_argument('--update', help='the game\'s %s update (.nsp), for a base game older than %s' % (SUPPORTED, SUPPORTED))
     ap.add_argument('--data', default=os.environ.get('RECOMPLAUNCHER_DATA') or os.path.join(HERE, 'recompdata'))
-    ap.add_argument('--prepare-vulkan-preview', action='store_true',
-                    help='prepare everything the Vulkan preview needs for an already built game')
+    ap.add_argument('--prepare-vulkan', action='store_true',
+                    help='prepare everything Vulkan needs for an already built game')
     a = ap.parse_args()
-    if not a.prepare_vulkan_preview:
+    if not a.prepare_vulkan:
         check_launcher(a.data, False)
 
     data = os.path.abspath(a.data)
@@ -623,10 +633,10 @@ def main():
     if os.path.isfile(marker):
         try: old = json.load(open(marker, encoding='utf-8'))
         except ValueError: old = {}
-    if a.prepare_vulkan_preview:
+    if a.prepare_vulkan:
         if not old or not os.path.isfile(exe) or not os.path.isfile(module):
             fail('Set up the game before preparing Vulkan shaders.')
-        prepare_vulkan_preview(data, games, old)
+        prepare_vulkan(data, games, old)
         return
 
     # 0) the copy: a folder is used where it is; a package is checked with the keys, in seconds
@@ -731,7 +741,7 @@ def main():
         elif need: fail(need)
     global _range
     if vulkan: _range = (0.0, BUILD_SHARE)
-    try: os.remove(os.path.join(games, VULKAN_PREVIEW_RECEIPT))
+    try: os.remove(os.path.join(games, VULKAN_RECEIPT))
     except FileNotFoundError: pass
     if os.path.isfile(marker): os.remove(marker)   # a build cut short must never look finished
 

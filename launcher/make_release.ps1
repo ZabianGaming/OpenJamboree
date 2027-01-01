@@ -1,26 +1,22 @@
 # Builds the Windows release: dist/OpenJamboree-v<version>-Windows-x64.zip, for the Recomp Launcher and for players who
 # unzip it and run OpenJamboree.exe (the start screen).
-#   powershell -File launcher/make_release.ps1 -Version 0.1.0 [-Stage <new-folder>] [-VulkanPreview]
+#   powershell -File launcher/make_release.ps1 -Version 0.1.0 [-Stage <new-folder>]
 # Contents: the tracked source (git ls-files, without _work/ and the agent notes), recomplauncher.json at the top, the
 # prebuilt runtime (recompiler/bin/runtime_win64_win32.exe), OpenJamboree.exe and a clean embedded Python 3.14
 # (hash-checked) in deps/python.
-# -VulkanPreview includes the native Vulkan renderer and helpers, with a separate ZIP name.
-# No game files, keys, GCC or SDL3: setup fetches GCC and SDL3 (hash-checked) on the player's PC.
+# deps/vulkan has what setup needs for the Vulkan renderer: SPIRV-Tools and the texture helper.
+# No game files, keys, GCC, SDL3 or .NET: setup fetches them (hash-checked) on the player's PC, .NET only when it has none.
+# A test build is numbered x.y.z-preview.N.
 # Based on launcher/make_release.ps1 from the Fulixts/OpenJamboree fork.
-param([Parameter(Mandatory)][string]$Version, [string]$Stage = '', [switch]$NoZip, [switch]$VulkanPreview)
+param([Parameter(Mandatory)][string]$Version, [string]$Stage = '', [switch]$NoZip)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $py = Join-Path $root 'deps\python\python.exe'
 if (-not (Test-Path $py)) { throw 'deps\python\python.exe is missing: run recompiler\Install.bat first' }
 
-$suffix = if ($VulkanPreview) { '-VulkanPreview' } else { '' }
-# VERSION.txt is also how the updater distinguishes versions on the preview track.
-$previewVersion = $Version -match '^\d+\.\d+\.\d+-preview\.\d+$'
-if ([bool]$VulkanPreview -ne $previewVersion) {
-    throw 'Use -VulkanPreview with a version in the form x.y.z-preview.N. Use a regular version for the standard package.'
-}
-if (-not $Stage) { $Stage = Join-Path $root "dist\OpenJamboree-v$Version$suffix" }
+if ($Version -notmatch '^\d+\.\d+\.\d+(-preview\.\d+)?$') { throw 'The version must be x.y.z, or x.y.z-preview.N for a test build.' }
+if (-not $Stage) { $Stage = Join-Path $root "dist\OpenJamboree-v$Version" }
 if (Test-Path -LiteralPath $Stage) { throw "Choose a new staging folder: $Stage" }
 
 function Test-LocalGamePath([string]$Path) {
@@ -50,11 +46,9 @@ $buildDir = (New-Item -ItemType Directory -Path (Join-Path $root ("_work\package
 $runtime = Join-Path $buildDir 'runtime_win64_win32.exe'
 $savedNoNvn = $env:SWR_NO_NVN
 try {
-    if ($VulkanPreview) {
-        $env:SWR_NO_NVN = $null
-        & $py -u tools/build_nvn.py --texture-prep
-        if ($LASTEXITCODE -or !(Test-Path -LiteralPath 'build/nvn/libnvn.a')) { throw 'building Vulkan failed' }
-    } else { $env:SWR_NO_NVN = '1' }
+    $env:SWR_NO_NVN = $null
+    & $py -u tools/build_nvn.py --texture-prep
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath 'build/nvn/libnvn.a')) { throw 'building Vulkan failed' }
     & $py -u tools/dev/build.py $runtime
     if ($LASTEXITCODE) { throw 'building the runtime failed' }
 } finally { $env:SWR_NO_NVN = $savedNoNvn }
@@ -93,12 +87,10 @@ Remove-Item -LiteralPath $tmpPy -Recurse -Force
 $pyDrop = 'Lib\site-packages', 'Lib\ensurepip', 'Lib\venv', 'Lib\pydoc_data', 'Lib\sqlite3', 'include', 'libs',
           'DLLs\sqlite3.dll', 'DLLs\_sqlite3.pyd'
 foreach ($p in $pyDrop) { $full = Join-Path $Stage "deps\python\$p"; if (Test-Path $full) { Remove-Item -Recurse -Force $full } }
-if ($VulkanPreview) {
-    $helpers = Join-Path $Stage 'deps\vulkan'
-    & $py -I (Join-Path $PSScriptRoot 'stage_vulkan_tools.py') $helpers
-    if ($LASTEXITCODE) { throw 'staging SPIRV-Tools failed' }
-    Copy-Item -LiteralPath 'build/nvn/vk_texture_prep.exe' -Destination $helpers
-}
+$helpers = Join-Path $Stage 'deps\vulkan'
+& $py -I (Join-Path $PSScriptRoot 'stage_vulkan_tools.py') $helpers
+if ($LASTEXITCODE) { throw 'staging SPIRV-Tools failed' }
+Copy-Item -LiteralPath 'build/nvn/vk_texture_prep.exe' -Destination $helpers
 Set-Content -Path (Join-Path $Stage 'VERSION.txt') -Value $Version -Encoding ascii
 # every file of the release, for the start screen's Update (launcher/app/Updater.cs): the next update removes the files
 # this list has and the new release doesn't
@@ -111,7 +103,7 @@ if ($bad) { throw "local game files in the release: $($bad -join ', ')" }
 
 if ($NoZip) { Write-Output $Stage; return }
 $dist = (New-Item -ItemType Directory -Force -Path (Join-Path $root 'dist')).FullName
-$zip = Join-Path $dist "OpenJamboree-v$Version-Windows-x64$suffix.zip"
+$zip = Join-Path $dist "OpenJamboree-v$Version-Windows-x64.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 # Windows' tar (bsdtar) writes the zip with / in its paths; Compress-Archive in Windows PowerShell writes \, which
 # other unzip tools turn into file names with backslashes

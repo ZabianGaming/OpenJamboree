@@ -1,5 +1,9 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
+- Vulkan is now in the normal Windows release and is the default when the graphics card has it. OpenGL stays available under Settings > Graphics > Renderer. Setup, or the first update to this version, prepares the game's graphics once (6 minutes and 2.8 GB on the test PC).
+- Setup downloads the .NET 10 runtime for Vulkan by itself when the PC has none. Nothing is installed on the system.
+- Button prompts on Vulkan now match the controller in use. With an Xbox controller they showed the Nintendo positions.
+- RecompLauncher's page for the game has the Renderer setting too.
 - Video recording (F6) now works on Vulkan.
 - Recording no longer slows the game down a little on a PC that is fast enough.
 - Fast-forward (F8: 1x, 2x, 4x) now works on Vulkan.

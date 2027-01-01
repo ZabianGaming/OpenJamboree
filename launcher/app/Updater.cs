@@ -23,7 +23,7 @@ public static class Updater
 {
     public const string FileList = "release-files.txt";            // every file of a release, written by make_release.ps1
     const string AddedList = ".update-added.txt";                   // in update-previous/: the files the update added
-    static readonly string[] KeptDirs = { "recompdata/", "deps/gcc/", "deps/lib/", "update-previous/", "update-previous.last/", "update-old/", ".git/" };
+    static readonly string[] KeptDirs = { "recompdata/", "deps/gcc/", "deps/lib/", "deps/dotnet/", "update-previous/", "update-previous.last/", "update-old/", ".git/" };
 
     static string Api => Environment.GetEnvironmentVariable("OPENJAMBOREE_UPDATE_API") is { Length: > 0 } a
         ? a.TrimEnd('/') : $"https://api.github.com/repos/{Paths.Repo}";
@@ -62,9 +62,7 @@ public static class Updater
         resp.EnsureSuccessStatusCode();
         var j = JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement;
         string tag = j.GetProperty("tag_name").GetString() ?? "", page = j.TryGetProperty("html_url", out var h) ? h.GetString() : null;
-        bool preview = Paths.IsVulkanPreview;
-        if (preview != (PreviewVersion(tag) != null)) return null;
-        string suffix = preview ? "-Windows-x64-VulkanPreview.zip" : "-Windows-x64.zip";
+        const string suffix = "-Windows-x64.zip";
         if (j.TryGetProperty("assets", out var assets))
             foreach (var a in assets.EnumerateArray()) {
                 string name = a.GetProperty("name").GetString() ?? "";
@@ -73,30 +71,14 @@ public static class Updater
                 return new Release(tag, page, name, a.GetProperty("browser_download_url").GetString(), a.GetProperty("size").GetInt64(),
                                    digest != null && digest.StartsWith("sha256:") ? digest[7..].ToLowerInvariant() : null);
             }
-        return preview ? null : new Release(tag, page, null, null, 0, null);
-    }
-
-    internal static (Version Base, int Revision)? PreviewVersion(string tag)
-    {
-        const string suffix = "-preview.";
-        tag = tag.TrimStart('v', 'V');
-        int split = tag.IndexOf(suffix, StringComparison.OrdinalIgnoreCase);
-        if (split < 0 || !Version.TryParse(tag[..split], out var version) ||
-            !int.TryParse(tag.AsSpan(split + suffix.Length), System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture, out int revision)) return null;
-        return (version, revision);
+        return new Release(tag, page, null, null, 0, null);
     }
 
     public static bool Newer(string tag, string cur)
     {
-        var candidate = PreviewVersion(tag);
-        var installed = PreviewVersion(cur);
-        if (candidate != null || installed != null)
-            return candidate is { } aPreview && installed is { } bPreview &&
-                (aPreview.Base > bPreview.Base || aPreview.Base == bPreview.Base && aPreview.Revision > bPreview.Revision);
         static Version V(string t) { t = t.TrimStart('v', 'V'); int dash = t.IndexOf('-'); if (dash > 0) t = t[..dash]; return Version.TryParse(t, out var v) ? v : null; }
         var a = V(tag); var b = V(cur);
-        return a != null && b != null && a > b;
+        return a != null && b != null && (a > b || a == b && cur.Contains('-') && !tag.Contains('-'));   // a test build x.y.z-preview.N comes before x.y.z
     }
 
     /// <summary>Downloads and checks the release's Windows zip; returns its path. progress gets (bytes done, bytes in all).</summary>

@@ -29,13 +29,13 @@ class ShaderJobsTests(unittest.TestCase):
         self.assertEqual(Path(args[args.index('--executable') + 1]), Path('root/exefs/main'))
 
 
-class VulkanPreviewSetupTests(unittest.TestCase):
+class VulkanSetupTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)
         self.game = self.data / 'game'
-        self.receipt = self.game / prepare.VULKAN_PREVIEW_RECEIPT
+        self.receipt = self.game / prepare.VULKAN_RECEIPT
         self.vk = self.receipt.parent
         self.source = self.data / 'external-copy'
         (self.source / 'exefs').mkdir(parents=True)
@@ -66,7 +66,7 @@ class VulkanPreviewSetupTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             with patch.object(prepare, 'release', return_value=version or self.version):
                 with patch.object(prepare, 'prepare_vulkan_shaders', side_effect=action) as shaders:
-                    prepare.prepare_vulkan_preview(str(self.data), str(self.game), self.build)
+                    prepare.prepare_vulkan(str(self.data), str(self.game), self.build)
                     return shaders
 
     def build_shaders(self, root, games, scale):
@@ -173,7 +173,7 @@ class VulkanPreviewSetupTests(unittest.TestCase):
         shutil.rmtree(self.source / 'romfs')
         with patch.object(prepare, 'prepare_vulkan_shaders') as shaders:
             with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):
-                prepare.prepare_vulkan_preview(str(self.data), str(self.game), self.build)
+                prepare.prepare_vulkan(str(self.data), str(self.game), self.build)
         shaders.assert_not_called()
         self.assertIn('Game files are missing', output.getvalue())
 
@@ -200,7 +200,7 @@ class SetupWithVulkanTests(unittest.TestCase):
         for name, value in (('RECOMPILER', str(root / 'recompiler')), ('tree_key', lambda paths: 'code'), ('run', self.build),
                             ('compiler', lambda: 'gcc'), ('gamepads', lambda: None), ('DEPS', str(root / 'deps')),
                             ('known_code', lambda *a: '1.1.0'), ('release', lambda: '1.0.7-preview.35'),
-                            ('prepare_vulkan_preview', self.vulkan), ('wants_vulkan', self.wants), ('missing_vulkan_need', self.need)):
+                            ('prepare_vulkan', self.vulkan), ('wants_vulkan', self.wants), ('missing_vulkan_need', self.need)):
             p = patch.object(prepare, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -273,14 +273,17 @@ class SetupWithVulkanTests(unittest.TestCase):
         self.vulkan.assert_not_called()
 
 
-@unittest.skipUnless(prepare.WIN, 'the Vulkan preview is for Windows')
+@unittest.skipUnless(prepare.WIN, 'Vulkan setup is for Windows')
 class WantsVulkanTests(unittest.TestCase):
-    def wants(self, ini=None, device='card', release='1.0.7-preview.35'):
+    def wants(self, ini=None, device='card', package=True):
         with tempfile.TemporaryDirectory() as folder:
             runtime = Path(folder) / 'runtime.exe'
             runtime.touch()
             if ini is not None: (Path(folder) / 'Jamboree.ini').write_text(ini, encoding='utf-8')
-            with patch.object(prepare, 'release', return_value=release), patch.object(prepare, 'vulkan_device', return_value=device):
+            if package:
+                (Path(folder) / 'deps' / 'vulkan').mkdir(parents=True)
+                (Path(folder) / 'deps' / 'vulkan' / 'spirv-opt.exe').touch()
+            with patch.object(prepare, 'HERE', folder), patch.object(prepare, 'vulkan_device', return_value=device):
                 return prepare.wants_vulkan(folder, str(runtime))
 
     def test_follows_the_package_the_choice_and_the_card(self):
@@ -289,8 +292,7 @@ class WantsVulkanTests(unittest.TestCase):
         self.assertFalse(self.wants('[Graphics]\nrenderer=opengl\n'))
         self.assertTrue(self.wants('[Graphics]\n; renderer=opengl\nrenderer = vulkan\n', device=None))
         self.assertTrue(self.wants('[Display]\nfullscreen=1\n'))
-        for other in ('1.0.7', 'dev'):
-            self.assertFalse(self.wants(release=other))
+        self.assertFalse(self.wants(package=False))   # a source checkout
 
 
 class VulkanNeedTests(unittest.TestCase):
@@ -300,15 +302,30 @@ class VulkanNeedTests(unittest.TestCase):
         self.dotnet = Path(temp.name) / 'dotnet' / ('dotnet.exe' if prepare.WIN else 'dotnet')
         self.dotnet.parent.mkdir()
 
-    def need(self, works):
+    def need(self, works, download=False):
         env = {'ProgramFiles': str(self.dotnet.parent.parent), 'PATH': 'before'}
-        with patch.dict(prepare.os.environ, env, clear=True), patch.object(prepare.shutil, 'which', return_value=None),                 patch.object(prepare, 'works', side_effect=works):
+        self.fetched = Path(self.dotnet.parent.parent) / 'deps' / 'dotnet' / 'dotnet.exe'
+        def fetch(*args, **kwargs):
+            if download:
+                self.fetched.parent.mkdir(parents=True)
+                self.fetched.touch()
+        with patch.dict(prepare.os.environ, env, clear=True), patch.object(prepare.shutil, 'which', return_value=None), \
+                patch.object(prepare, 'works', side_effect=works), patch.object(prepare, 'DEPS', str(self.fetched.parent.parent)), \
+                patch.object(prepare.subprocess, 'run', side_effect=fetch) as self.run, contextlib.redirect_stdout(io.StringIO()):
             return prepare.missing_vulkan_need(), prepare.os.environ['PATH']
 
     def test_no_runtime_or_one_too_old(self):
         self.assertIn('.NET 10', self.need(lambda args: True)[0])
         self.dotnet.touch()
         self.assertIn('.NET 10', self.need(lambda args: False)[0])
+
+    @unittest.skipUnless(prepare.WIN, 'fetched on Windows')
+    def test_a_missing_runtime_is_fetched_once(self):
+        need, path = self.need(lambda args: True, download=True)
+        self.assertIsNone(need)
+        self.assertEqual(path, str(self.fetched.parent) + prepare.os.pathsep + 'before')
+        self.assertIsNone(self.need(lambda args: True)[0])
+        self.run.assert_not_called()
 
     def test_a_runtime_outside_the_path_is_used(self):
         self.dotnet.touch()

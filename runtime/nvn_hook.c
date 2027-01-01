@@ -188,6 +188,12 @@ static void nvn_hle_install(u64 (*find)(const char*)){
       if(!f){ snprintf(x,sizeof x,"%s%spython\\python.exe",g_exedir,up[i]); f=fopen(x,"rb"); }
       if(f){ fclose(f); snprintf(py,sizeof py,"%s",x); }
     }
+    for(int i=0;i<4;i++){   /* the .NET setup fetched because the PC has none (tools/get_deps.py dotnet): first on the translator's PATH */
+      snprintf(x,sizeof x,"%s%sdeps\\dotnet\\dotnet.exe",g_exedir,up[i]); FILE* f=fopen(x,"rb"); if(!f) continue;
+      fclose(f); *strrchr(x,'\\')=0;
+      const char* old=getenv("PATH"); size_t n=strlen(x)+(old? strlen(old) : 0)+8; char* e3=malloc(n);
+      if(e3){ snprintf(e3,n,"PATH=%s;%s",x,old? old : ""); _putenv(e3); free(e3); }
+      break; }
     if(!py[0]) snprintf(py,sizeof py,"python");
 #else
     snprintf(py,sizeof py,"python3");

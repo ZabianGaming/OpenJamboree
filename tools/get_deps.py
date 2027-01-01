@@ -5,7 +5,8 @@
 # password, nothing installed on the system): GCC from conda-forge into gcc/, and on linux SDL2 into lib/ (from the
 # pysdl2-dll wheel on PyPI). started by Install.bat (windows, after it got python) or Install.sh (linux).
 #   get_deps.py                everything that's missing (on Windows: SDL3, GCC and its C++ compiler)
-#   get_deps.py gcc|gxx|sdl|sdl3   only that (setup needs only gcc; gxx builds the runtime from source)
+#   get_deps.py gcc|gxx|sdl|sdl3|dotnet   only that (setup needs only gcc; gxx builds the runtime from source; dotnet is for
+#                              Vulkan on a PC that has no .NET 10)
 import hashlib, io, json, os, shutil, sys, tarfile, tempfile, time, urllib.request, zipfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,6 +68,10 @@ SDL_WHEEL = ('https://files.pythonhosted.org/packages/5d/6e/07ec92ba241b2aa941ab
              '12b136c38114ae0f8a85453a879795ba5d61663d98673ba19c36c3008ff00353')
 SDL3_WIN = ('https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20-win32-x64.zip',
             '368bed8b24e44ad9ea372990814f2343fcfb9e468abb7f8f4a3bc146c7304752')
+# Microsoft's .NET 10 runtime, for the Vulkan shader translator (tools/nxshader/xlate_bin) on a PC without one
+DOTNET_WIN = ('https://builds.dotnet.microsoft.com/dotnet/Runtime/10.0.16/dotnet-runtime-10.0.16-win-x64.zip',
+              'd1259eddbd6dcbceee3ec848373bbd22dffc49961807fea1912e2da29ce61e74')
+DOTNET = os.path.join(HERE, 'deps', 'dotnet')
 LIB = os.path.join(HERE, 'deps', 'lib')
 
 
@@ -260,6 +265,25 @@ def install_win_gamepads():
     return 0
 
 
+def install_dotnet():
+    print('.NET 10 runtime (translates the shaders for Vulkan)')
+    if os.path.isfile(os.path.join(DOTNET, 'dotnet.exe')):
+        print('  already there\n'); return 0
+    url, sha = DOTNET_WIN
+    part = DOTNET + '.part'   # a folder cut short never looks finished
+    try:
+        data = fetch(url, sha, os.path.join(part, '_download.zip'))
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            archive.extractall(part)
+        os.remove(os.path.join(part, '_download.zip'))
+        if os.path.isdir(DOTNET): shutil.rmtree(DOTNET)
+        os.replace(part, DOTNET)
+    except (OSError, zipfile.BadZipFile) as e:
+        print('  the download failed: %s\n' % e); return 1
+    print('  done\n')
+    return 0
+
+
 def install_gcc(force=False):
     print('GCC (the compiler that builds the recompiled games)')
     if works():
@@ -309,6 +333,7 @@ def main():
     r = 0
     if 'sdl' in what and not WIN: r |= install_sdl()
     if 'sdl3' in what and WIN: r |= install_win_gamepads()
+    if 'dotnet' in what and WIN: r |= install_dotnet()
     if 'gcc' in what: r |= install_gcc(force=os.environ.get('SWR_OWN_GCC') == '1')
     if 'gxx' in what and WIN and not r: r |= install_gxx()
     print('All done!' if not r else 'Something failed, see above.')

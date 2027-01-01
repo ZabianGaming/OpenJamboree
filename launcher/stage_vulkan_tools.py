@@ -1,4 +1,4 @@
-"""Stage the pinned Windows SPIRV-Tools binaries and license for a Vulkan preview."""
+"""Stage the pinned Windows SPIRV-Tools binaries and license for a release package."""
 
 import hashlib
 import io

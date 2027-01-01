@@ -458,7 +458,7 @@ public sealed class LauncherForm : Form
         lastLines.Clear();
         prog = 0; progText = "Starting…"; progColor = Ui.Text; cancelled = false;
         var args = new List<string> { "--data=" + Paths.Data };
-        if (shadersOnly) args.Add("--prepare-vulkan-preview");
+        if (shadersOnly) args.Add("--prepare-vulkan");
         else if (!update) {   // an update rebuilds from what the last setup kept, without asking for the copy again
             if (pickGame.Length > 0) args.Add("--game=" + pickGame);
             if (PickIsFile) args.Add("--keys=" + pickKeys);
@@ -540,7 +540,7 @@ public sealed class LauncherForm : Form
                              ("7", "Korean"), ("6", "Chinese"), ("11", "Taiwanese") }),
             new Opt("Audio", "audio_slowdown", "Smooth audio slowdown", "When the PC can't keep up, slow the sound down smoothly instead of crackling.", "1", OnOff),
         },
-        (Paths.IsVulkanPreview ? new[] {
+        (Paths.HasVulkan ? new[] {
             new Opt("Graphics", "renderer", "Renderer", "What draws the game. Applies the next time it starts. After a change to Vulkan, the next Play prepares the graphics, which takes several minutes.",
                     Paths.DefaultRenderer, new[] { ("opengl", "OpenGL"), ("vulkan", "Vulkan") }, Switch: true),
         } : Array.Empty<Opt>()).Concat(new[] {

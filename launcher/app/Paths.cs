@@ -30,12 +30,14 @@ public static class Paths
         }
     }
 
-    public static bool IsVulkanPreview => Updater.PreviewVersion(Version) != null;
+    /// <summary>This folder has what Vulkan needs: every Windows release since 1.0.8, not a source checkout (its runtime may lack it).
+    /// launcher/prepare.py has_vulkan asks the same.</summary>
+    public static bool HasVulkan => File.Exists(Path.Combine(Home, "deps", "vulkan", "spirv-opt.exe"));
 
-    /// <summary>The Vulkan preview with Vulkan selected (in the settings or a --renderer= launch option).</summary>
+    /// <summary>Vulkan is there and selected (in the settings or a --renderer= launch option).</summary>
     public static bool UsesVulkan(IEnumerable<string> launchOptions)
     {
-        if (!IsVulkanPreview) return false;
+        if (!HasVulkan) return false;
         const string prefix = "--renderer=";
         var renderer = launchOptions.LastOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal));
         return (renderer == null ? OpenJamboree.Ini.Get("renderer", DefaultRenderer) : renderer[prefix.Length..]) == "vulkan";
@@ -47,7 +49,7 @@ public static class Paths
     /// Vulkan card. A choice already there stays.</summary>
     public static void ChooseRenderer()
     {
-        if (!IsVulkanPreview || OpenJamboree.Ini.Get("renderer", "").Length > 0) return;
+        if (!HasVulkan || OpenJamboree.Ini.Get("renderer", "").Length > 0) return;
         try { OpenJamboree.Ini.Set("Graphics", "renderer", VulkanDevice() != null ? DefaultRenderer : "opengl"); } catch { }
     }
 

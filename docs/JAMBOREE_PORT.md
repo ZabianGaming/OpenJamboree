@@ -26,7 +26,7 @@ Last updated 2027-01-01. Keep this table current with every change (see `AGENTS.
 | Vulkan ASTC pack | The optional RAM snapshot expands compact opaque levels directly into BC3 blocks. Entries appended during play still read from disk. See bug 47. |
 | Vulkan graphics pipeline libraries | On by default once setup has prepared the game. Setup compiles every program's shader parts, a draw joins them, and an optimized build replaces the result later (bug 64). `NXRT_VK_GPL=0` goes back to whole pipelines. |
 | Saves | `bqSaveData`, `bqSaveData2` written to `<name>_data/save/user/`; intro skippable (+) once a save exists |
-| Windows Vulkan preview package | Setup builds the game and then prepares every shader, the textures and the graphics driver's pipelines in one go: 20 to 23 minutes on the RTX 4060 Ti desktop, 6 to 7 of them and 2.8 GB for Vulkan. Cancelling during the Vulkan part keeps the game, and Play or setup continues. A new graphics card or driver only repeats the last step, one to two minutes. A clean one-step setup passed on preview.35 and, with a longer first play, on preview.36; upgrade and Undo passed on earlier previews. Graphics settings can switch to OpenGL after a Vulkan startup failure (bug 63). |
+| Vulkan in the Windows release | Setup builds the game and then prepares every shader, the textures and the graphics driver's pipelines in one go: 20 to 23 minutes on the RTX 4060 Ti desktop, 6 to 7 of them and 2.8 GB for Vulkan. Cancelling during the Vulkan part keeps the game, and Play or setup continues. A new graphics card or driver only repeats the last step, one to two minutes. A clean one-step setup passed on preview.35 and, with a longer first play, on preview.36; upgrade and Undo passed on earlier previews. Graphics settings can switch to OpenGL after a Vulkan startup failure (bug 63). |
 | Menus | player count, character select (3D preview), Party Plaza hub (walk, talk, Toad's tutorial), balloon tour and mode list (`menu01.nro`), party rules, opponent/board setup |
 | Party Plaza flyover | repaired blocky paving and reduced harsh water highlights on Windows OpenGL (bug 27) |
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
@@ -50,7 +50,7 @@ Last updated 2027-01-01. Keep this table current with every change (see `AGENTS.
 | Results star graph | **fixed** (bug 17) |
 | Minigame Bay sea | **fixed** (bug 18): no more black stripes |
 | Input | Windows reads Xbox and Switch Pro Controllers through SDL3, with XInput fallback. Local multiplayer is done: each controller is its own player (bug 36, owner-confirmed with real controllers, M20): the first is player 1 (with the keyboard), the next player 2, up to 8; `multi_controller=0` makes every controller player 1 again. A confirms Dice Block, X opens Look Around, and Y opens Board. `pad_buttons=1` forces Switch positions. F9 switches to one Joy-Con mode |
-| Button prompts | Windows OpenGL follows the active controller for the shared face-button glyphs and balloon destination icons (bugs 11 and 22), and for the button icons drawn as layout panes in minigames, popups and on the board; Lost and Pound and Two-Axis Taxi read the buttons by position (bug 42) |
+| Button prompts | Both renderers on Windows follow the active controller for the shared face-button glyphs and balloon destination icons (bugs 11 and 22), and for the button icons drawn as layout panes in minigames, popups and on the board; Lost and Pound and Two-Axis Taxi read the buttons by position (bug 42) |
 | Minigame select background | worked around (bug 12): the board shows behind the list instead of black; the real cause is open |
 | Esc | no longer quits on a tap: hold it 1.5 s (the title bar says so) |
 | Audio | audren mixer runs (DSP-ADPCM voices, BFSTM streams); a stalled output device no longer freezes the game (bug 20). Not checked by ear |
@@ -1564,7 +1564,7 @@ decoding, shaders translated ahead of time, no AMD OpenGL driver). The Switch2Re
 
 - The updater previously looked only for the standard ZIP name and ignored the suffix when comparing versions.
   Two previews on the same base version appeared equal, and a preview could be offered a newer standard build.
-- The updater matches each install with its own package type. Preview packages use `x.y.z-preview.N`, and the
+- (Since 2027-01-01 there is one package for both renderers, and this separate track is gone.) The updater matched each install with its own package type. Preview packages used `x.y.z-preview.N`, and the
   version check includes the preview revision.
 - A loopback release fixture confirmed that a preview accepts its newer ZIP even when the standard ZIP appears
   first. Older and cross-channel offers were ignored, a bad checksum left the install intact, and Undo restored
@@ -1951,6 +1951,18 @@ A clean first Play in a test environment without .NET on the PATH built the game
 Visual C++ Redistributable. `missing_vulkan_need` in `launcher/prepare.py` now runs both before the first shader step and names
 the missing one with its download page. Setup also checks before the long code build and stops there, except when RecompLauncher runs it, where it is a note. A .NET that is installed but
 not on the PATH is found and used, which covers installing it while the start screen is open.
+
+Since 2027-01-01 setup downloads the .NET runtime into `deps/dotnet` when it finds none, so the message only shows when that fails.
+
+### Bug 86: button prompts on Vulkan ignored the controller (fixed)
+
+- With an Xbox controller, prompts such as Map, Zoom and Look Around lit the dot at the Nintendo position. OpenGL has moved them since bug 11, in its own
+  texture upload, and Vulkan had no such step. It was missing from the feature parity list too: it was found by reading the README for OpenGL limits before
+  Vulkan became the default.
+- Fix: the sheet list, hash and cell swap moved to `runtime/icon_tex.inc`, which both renderers use. `vk_tex.c` makes the three sheets as RGBA8 (`icon_info`)
+  and uploads them again when the controller in use or `pad_buttons` changes.
+- Checked at the island map on Vulkan with validation: both layouts, changed while playing, no errors.
+- Still OpenGL only: the F5 diagnostic trace, frame generation with the player's own Lossless Scaling (`lsfg`), and the experimental `fps_target` 20 and 30.
 
 ### Bug 81: the F1 menu was invisible on Vulkan (fixed)
 
