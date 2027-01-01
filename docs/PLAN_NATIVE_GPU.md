@@ -135,8 +135,10 @@ The list is kept beside the score and does not change it, so older percentages s
 - [x] F6 recording (2027-01-01, `runtime/nvn/vk/vk_rec.c`; Windows, as on OpenGL)
 - [x] F8 fast-forward (2027-01-01, `swr_frame_hz` in `runtime/nvn_glue.c` and `gfx_present` in `gfx_vk.c`)
 
-All six are in, and the full release test before the merge (package, install, setup, first Play) passed on 2027-01-01 with preview.36. Still to do for the
-default: the standard package has no Vulkan yet. Include it there, test a clean install and an update from the last OpenGL release, then the owner decides.
+All six are in, and the full release test before the merge (package, install, setup, first Play) passed on 2027-01-01 with preview.36.
+The standard package now has Vulkan as its default (same day): clean install, an update from 1.0.7, Undo and a PC without .NET passed. A seventh
+gap turned up on the way and is closed: button prompts that follow the controller (port notes bug 86). Still OpenGL only, and not player settings in
+the menus: the F5 trace, frame generation with the player's own Lossless Scaling, and `fps_target` 20 and 30. The merge is the owner's decision.
 
 #### Core renderer and playtest setup
 
@@ -285,7 +287,7 @@ Do not add more route profiles or per-board fixes for these bugs. The design rul
    remaining non-blocking Raceway waits and other narrow optimization trials after ordinary
    gameplay and visual coverage are in place. Verify the release candidate and get owner sign-off
    before changing the default renderer. (Owner decision, 2026-12-27: the preview package already starts with Vulkan. The standard
-   package has no Vulkan and keeps OpenGL.) The missing features come first: see the feature parity gate in section 6.1.
+   package followed on 2027-01-01, on this branch.) The missing features come first: see the feature parity gate in section 6.1.
 
 #### Milestone batches
 
@@ -384,6 +386,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-31 | ~85% (84/100), parity 4 of 6 | Added the shadow option, live in F1. It exposed a fault in OpenGL's version, which removed the world map's islands (bug 84), and both renderers now share a more exact rule. | F6 recording, then F8 fast-forward. Owner checks M24 and M27 can happen any time. |
 | 2027-01-01 | ~85% (84/100), parity 6 of 6 | Added F6 recording and F8 fast-forward, tested as one batch. Recordings at Western Land, Raceway, in a minigame and of the opening movie play at a steady 60 FPS with their sound. Recording also slowed a fast PC by 5 to 12% on both renderers (bug 85, fixed). At 4x a board runs up to about 150 steps a second. No points change: parity is counted beside the score. | The full release test, then the owner's decision on merging. Owner checks M24, M27 and M28 can happen any time. |
 | 2027-01-01 | ~85% (84/100), parity 6 of 6 | The full release test before the merge passed with the preview.36 package: clean setup in 20 minutes, Play in 1.3 s, 53 minutes as a new player at 60 FPS, and the saved party resumed on OpenGL. No points change: the clean install was already counted. | Put Vulkan into the standard package and test an update from the last OpenGL release. Then the owner's fullscreen and sound check (M24), AMD and Intel. |
+| 2027-01-01 | ~85% (84/100), parity complete | Put Vulkan into the standard package as the default. An update from 1.0.7 moved the player to Vulkan with saves and settings kept, and Undo went back. Setup fetches .NET when the PC has none. Button prompts now follow the controller on Vulkan. No points change: the last 3 packaging points need the owner's sign-off. | The owner's decision on merging, and the fullscreen and sound check (M24). Then AMD and Intel. |
 
 ## 7. Setting up (Windows)
 
