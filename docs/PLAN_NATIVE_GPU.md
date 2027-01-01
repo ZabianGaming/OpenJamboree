@@ -121,7 +121,7 @@ Evidence within open milestones is recorded separately from the weighted score.
 | Open milestone | Verified so far | Still required |
 | --- | --- | --- |
 | Seven-board visual sweep | Milestone verified on RTX 4060 Ti: a played round and the main events on every board, with OpenGL resumes from the same saves | Repeat on the release hardware. Raceway's booth windows differ between the renderers (port notes bug 78) |
-| First-run setup | Setup builds the game and prepares every shader, the textures and the graphics driver's pipelines in one go, 22.5 minutes on the RTX 4060 Ti desktop (7 of them and 2.8 GB for Vulkan). A clean install from the preview.35 package passed, and Play opened in 1.5 s. Nothing is left for the background. Cancelling, a driver crash, a hang and low memory were tested | Repeat on the release hardware. Time a slower PC |
+| First-run setup | Setup builds the game and prepares every shader, the textures and the graphics driver's pipelines in one go, 20 to 23 minutes on the RTX 4060 Ti desktop (6 to 7 of them and 2.8 GB for Vulkan). Clean installs from the preview.35 and preview.36 packages passed, and Play opened in 1.3 to 1.5 s. Nothing is left for the background. Cancelling, a driver crash, a hang and low memory were tested | Repeat on the release hardware. Time a slower PC |
 | First-visit pipeline preparation | Setup has the driver compile the shader parts of all 20,438 programs, and the game loads a place's parts as its archive opens. Without any history, the longest first-visit pause is 0.17 to 0.28 s at Raceway, Minigame Bay and Galleria, from 3.0 to 5.3 s | Verify on other GPUs, slower PCs and more minigames |
 | NVIDIA validation | Milestone verified. Six representative routes logged zero errors on the current build | Rerun the suite after renderer changes and on other vendors |
 
@@ -135,7 +135,8 @@ The list is kept beside the score and does not change it, so older percentages s
 - [x] F6 recording (2027-01-01, `runtime/nvn/vk/vk_rec.c`; Windows, as on OpenGL)
 - [x] F8 fast-forward (2027-01-01, `swr_frame_hz` in `runtime/nvn_glue.c` and `gfx_present` in `gfx_vk.c`)
 
-All six are in. Before the merge: one full release test (package, install, setup, first Play), then the owner's decision.
+All six are in, and the full release test before the merge (package, install, setup, first Play) passed on 2027-01-01 with preview.36. Still to do for the
+default: the standard package has no Vulkan yet. Include it there, test a clean install and an update from the last OpenGL release, then the owner decides.
 
 #### Core renderer and playtest setup
 
@@ -382,6 +383,7 @@ moves the transition forward, the main open item and what comes next. Link the p
 | 2026-12-31 | ~85% (84/100), parity 3 of 6 | Added texture filtering up to 16x. It changes while playing, looks like OpenGL's, and costs no measurable GPU time on the RTX 4060 Ti. | The shadow option, then F6 and F8. Owner checks M24 and M27 can happen any time. |
 | 2026-12-31 | ~85% (84/100), parity 4 of 6 | Added the shadow option, live in F1. It exposed a fault in OpenGL's version, which removed the world map's islands (bug 84), and both renderers now share a more exact rule. | F6 recording, then F8 fast-forward. Owner checks M24 and M27 can happen any time. |
 | 2027-01-01 | ~85% (84/100), parity 6 of 6 | Added F6 recording and F8 fast-forward, tested as one batch. Recordings at Western Land, Raceway, in a minigame and of the opening movie play at a steady 60 FPS with their sound. Recording also slowed a fast PC by 5 to 12% on both renderers (bug 85, fixed). At 4x a board runs up to about 150 steps a second. No points change: parity is counted beside the score. | The full release test, then the owner's decision on merging. Owner checks M24, M27 and M28 can happen any time. |
+| 2027-01-01 | ~85% (84/100), parity 6 of 6 | The full release test before the merge passed with the preview.36 package: clean setup in 20 minutes, Play in 1.3 s, 53 minutes as a new player at 60 FPS, and the saved party resumed on OpenGL. No points change: the clean install was already counted. | Put Vulkan into the standard package and test an update from the last OpenGL release. Then the owner's fullscreen and sound check (M24), AMD and Intel. |
 
 ## 7. Setting up (Windows)
 
