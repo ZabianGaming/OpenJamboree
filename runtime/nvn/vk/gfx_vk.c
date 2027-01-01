@@ -246,7 +246,13 @@ uint64_t gfx_present(const tex_t *t, double period_s, const int crop[4]) {
     if (t && t->serial) vkt_resolve(t);   // a texture presented without being drawn into this run still has an image to show
     // fps_limit=30: every other picture stays off the screen and the game keeps its 60 steps a second. All of its work still runs: leaving draws out as
     // OpenGL does would lose what the game draws only once
-    static int hidden; { extern int g_opt_fps; hidden = g_opt_fps == 30 && !hidden; if (g_opt_fps == 30) period_s *= 2; }
+    // Fast-forward (F8): the game makes 120 or 240 pictures a second and about 60 of them reach the window, each as soon as it is ready
+    static int hidden; static uint64_t next_show; extern int g_opt_fps; int swr_speed(void);
+    if (swr_speed() > 1) {
+        const uint64_t shown = 16666667; uint64_t now = now_ns();
+        hidden = now + 500000 < next_show; period_s = 0;
+        if (!hidden) next_show = next_show && now < next_show + shown ? next_show + shown : now + shown;
+    } else { next_show = 0; hidden = g_opt_fps == 30 && !hidden; if (g_opt_fps == 30) period_s *= 2; }
     if (hidden) { vks_flush(); vkc_start(); vkc_gate(g_frame); frame_phase_end(FT_PRESENT, start); return 0; }
     char window_shot[1200];
     vks_shot_present(t, g_frame, crop, window_shot, sizeof window_shot);

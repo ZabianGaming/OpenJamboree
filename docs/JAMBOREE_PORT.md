@@ -2187,9 +2187,9 @@ not on the PATH is found and used, which covers installing it while the start sc
   - FPS counter (`show_fps=1`): images on screen per second and average frame time, updated every 0.5 s in the window's
     top-left corner. It is green at 55 FPS and up, yellow from 28 and red below. It is drawn after the game image
     with a small built-in pixel font, so F3/F7 screenshots and F6 recordings don't include it.
-- **F8** cycles the OpenGL fast-forward target between 1x, 2x and 4x. The window title shows the target. The runtime starts at 1x
+- **F8** cycles the fast-forward target between 1x, 2x and 4x. The window title shows the target. The runtime starts at 1x
   by default. The setting lasts for the session. F6 returns to 1x and locks the speed until recording ends.
-  Faster speeds increase the live audio pitch. Guest rendering still runs on every game frame, while OpenGL
+  Faster speeds increase the live audio pitch. Guest rendering still runs on every game frame, while
   window updates are paced at about 60 per second during fast-forward. Heavy scenes can run below the target.
 
 ## 4. Diagnostic switches added
@@ -2249,7 +2249,7 @@ not on the PATH is found and used, which covers installing it while the start sc
 | `SWR_WATCH_RT=<w>x<h>` | log what happens to RTs of that size: created, parked, revived, cleared (with the clear's registers), dropped, freed; `SWR_WATCH_RT_TRACE=1` traces the frame after a second clear in one frame |
 | `SWR_NO_ICON_SWAP=1` | disable position transforms for the button icon sheets (bug 11) and the button icons drawn as layout panes, and the by-position input in Lost and Pound and Two-Axis Taxi (bug 42) |
 | `SWR_BACKGROUND=1` | background test mode: the window sits past the right edge of all monitors, is never activated, has no taskbar or Alt+Tab entry; sound is silenced (still sent to the device so audio timing is unchanged); the real pad, mouse and keyboard are ignored, only posted keys count. F7 captures and logs work as usual. `run.ps1` sets it unless `-Foreground` |
-| `SWR_SPEED=1`, `SWR_SPEED=2` or `SWR_SPEED=4` | startup fast-forward target on OpenGL, for scripted tests. Invalid values use 1x |
+| `SWR_SPEED=1`, `SWR_SPEED=2` or `SWR_SPEED=4` | startup fast-forward target, for scripted tests. Invalid values use 1x |
 | `SWR_GL_UPLOAD_MS=N` | log queued `glCompressedTexSubImage2D` driver calls taking at least N ms in `Recomp.log`. Off by default. Use with `SWR_SLOW_FRAME_MS` for board-entry stalls |
 | `SWR_MUTE=1` | silence only, everything else as normal |
 | `SWR_SHOT8_EVERY=N[@s[,max]]` | an F7 capture every N presented frames, optionally from s seconds after the first frame and up to max captures (default 40, also subject to the shared screenshot budget) |

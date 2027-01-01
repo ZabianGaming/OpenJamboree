@@ -388,7 +388,7 @@ static const IniOpt INI_HOTKEYS[]={   /* the defaults match g_hk in settings_ui.
   {"key_trace","F5","Diagnostic trace"},
   {"key_record","F6","Record video (Windows)"},
   {"key_capture","F7","Full resolution capture"},
-  {"key_fast_forward","F8","Fast-forward: 1x, 2x, 4x (OpenGL)"},
+  {"key_fast_forward","F8","Fast-forward: 1x, 2x, 4x"},
   {"key_normal_speed","F10","Back to normal speed (1x)"},
   {"key_controller_mode","F9","Player 1: Pro Controller / one Joy-Con (motion minigames)"},
   {"key_fullscreen","F11","Fullscreen (Alt+Enter works too)"},
@@ -684,8 +684,8 @@ int swr_main(int argc, char** argv){
   LOG("SwitchRecomp - %s (runtime %s, built %s)\n",g_exename,SWR_RUNTIME_VERSION,__DATE__);
   { extern void host_present_trace_init(void); host_present_trace_init(); }
   log_header();
-  extern int g_edenvk_want, gpu_nvn_wanted(void);
-  g_speed_available=!g_edenvk_want && !gpu_nvn_wanted();
+  extern int g_edenvk_want;
+  g_speed_available=!g_edenvk_want;
   const char* speed_option=getenv("SWR_SPEED");
   if(speed_option && (!strcmp(speed_option,"2") || !strcmp(speed_option,"4"))){
     if(swr_speed_available()){
@@ -693,7 +693,7 @@ int swr_main(int argc, char** argv){
       speed_set_locked(speed_option[0]-'0');
       pm_unlock(&g_vt_m);
       LOG("fast-forward: %dx\n",swr_speed());
-    } else WARN("fast-forward: SWR_SPEED requires the OpenGL renderer; using 1x\n");
+    } else WARN("fast-forward: this renderer has no fast-forward; using 1x\n");
   } else if(speed_option && strcmp(speed_option,"1")) WARN("fast-forward: SWR_SPEED must be 1, 2, or 4; using 1x\n");
   if(load_code()) fatal("Could not load the game's recompiled code.");
   if(g_mod->abi!=2) fatal("The recompiled code is from another SwitchRecomp version.");

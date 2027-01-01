@@ -81,7 +81,7 @@ static const char* const hk_help[ACT_N]={
   "Video recording is only available on Windows.",
 #endif
   "Saves the game image at its full render resolution (PNG in the captures folder).",
-  "Steps the game speed 1x, 2x, 4x and back to 1x (OpenGL renderer). The title bar shows the speed.",
+  "Steps the game speed 1x, 2x, 4x and back to 1x. The title bar shows the speed.",
   "Goes straight back to normal speed after fast-forward.",
   "Player 1 as a Pro Controller or one Joy-Con held sideways, which motion minigames ask for.",
   "Switches fullscreen on and off. Alt+Enter works too."};

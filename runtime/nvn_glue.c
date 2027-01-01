@@ -33,8 +33,9 @@ void input_rec_present(u32 interval){ (void)interval; }
 /* vblank pacing: the game moves its clock by its present interval (vblanks at 60 Hz) each frame, so a frame isn't
    shown before that much time has passed since the last one, or the game runs fast. SWR_PACE=0 turns it off.
    Jamboree moves its clock by real time instead, so the FPS limit (F1, F4, fps_limit=) may shorten the vblank here as
-   on OpenGL: 90 or 120 steps a second, or none. 30 keeps 60 steps and shows every other picture (gfx_vk.c gfx_present) */
-unsigned swr_frame_hz(void){ int f=g_opt_fps; return f==0? 0 : f<=60? 60 : f>240? 240 : (unsigned)f; }
+   on OpenGL: 90 or 120 steps a second, or none. 30 keeps 60 steps and shows every other picture (gfx_vk.c gfx_present).
+   Fast-forward (F8) multiplies the steps, and limits them as on OpenGL when the player chose no limit */
+unsigned swr_frame_hz(void){ int f=g_opt_fps, s=swr_speed(); if(f==0 && s<2) return 0; return (f<=60? 60u : f>240? 240u : (unsigned)f)*(unsigned)s; }
 void swr_present_pace(u32 iv){
   static int on=-1; if(on<0){ const char* e=getenv("SWR_PACE"); on= !e || *e!='0'; }
   static u64 next; if(iv<1) iv=1; if(iv>4) iv=4;

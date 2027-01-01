@@ -23,7 +23,7 @@ Built on **SwitchRecomp by MZ Labs** (AGPL v3), with fixes for this game. See [C
 | Menus, Party Plaza hub, tutorial, balloon tour, mode list | works |
 | Boards | all seven load and play their first turn; Mega Wiggler's Tree Party plays further (minigame and back, autosave), 55-60 FPS. Full 10-turn parties not played through yet |
 | Minigames | All 112 played to the results in Minigame Bay |
-| Fast-forward | F8 cycles 1x, 2x and 4x on OpenGL, F10 goes back to 1x. Actual speed depends on the scene and hardware |
+| Fast-forward | F8 cycles 1x, 2x and 4x, F10 goes back to 1x. Actual speed depends on the scene and hardware |
 | Hotkeys | the F1 menu's Hotkeys tab lists the function keys and changes them (also `[Hotkeys]` in `Jamboree.ini`) |
 | Motion minigames | play as one Joy-Con: press F9, then the right stick (IJKL) tilts and O shakes |
 | Paratroopa Flight School | the two sticks (WASD and IJKL) are your arms: both forward dives, both back climbs, both to a side turns. Hold ZL + ZR (1 and 3) or both stick buttons (U and O) to flap |
@@ -131,7 +131,7 @@ the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap 
 | F5 | diagnostic trace (to `captures/`, for bug reports) |
 | F6 | record an `.mp4` video (Windows, OpenGL) |
 | F7 | full-resolution PNG, including experimental Vulkan on Windows |
-| F8 | fast-forward: 1x, 2x, 4x (OpenGL) |
+| F8 | fast-forward: 1x, 2x, 4x |
 | F9 | player 1: Pro Controller / one Joy-Con (motion minigames: the right stick tilts, O shakes; saved as `single_joycon=`) |
 | F10 | back to normal speed (1x) |
 | F11 or Alt+Enter | fullscreen |
@@ -195,7 +195,7 @@ OpenGL for the next start. If the PC has no Vulkan driver, a new install picks O
 then prepares its graphics from your own files, in one go: about 23 minutes on the test desktop, 7 of them and 2.8 GB for Vulkan. It
 can take longer on smaller PCs. If you cancel during the Vulkan part, **Play** or **Set up** continues it. Changing to Vulkan later prepares it at
 the next Play. After a graphics driver update, the next Play repeats the last step.
-Video recording and fast-forward only work with OpenGL so far. The switch turns them off while Vulkan is selected.
+Video recording only works with OpenGL so far.
 See the [experimental Vulkan setup instructions](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development).
 
 **From source.**
