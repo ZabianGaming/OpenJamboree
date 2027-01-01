@@ -5,7 +5,7 @@ The runtime source in `runtime/` is patched here; every change is in git (`git l
 
 ## 1. Status
 
-Last updated 2026-12-30. Keep this table current with every change (see `AGENTS.md`).
+Last updated 2027-01-01. Keep this table current with every change (see `AGENTS.md`).
 
 | Area | State |
 | --- | --- |
@@ -32,7 +32,7 @@ Last updated 2026-12-30. Keep this table current with every change (see `AGENTS.
 | First-hover character previews | improved, limited by the driver (bug 28): with both shader caches empty, each new character's preview waits for its own 0.8 s program and appears after about 1 s. Passing through several characters no longer queues their programs behind each other. With the runtime cache filled, previews appear within about 0.3 s. Revisits are immediate |
 | Boards | all seven load and play their first turn (section 9). Mega Wiggler's Tree Party (`bd01.nro`) plays further: intro, dice/items/board menu, HUD, CPU turns, minigame and back, autosave, 55-60 FPS. Full 10-turn parties not played through yet |
 | Minigames | **All 112** played from practice to the results in Minigame Bay on both renderers (section 10). Sandwiched also played inside a party, back to the board |
-| Fast-forward | The owner confirmed fast-forward works on the updated OpenGL runtime. Heavy scenes in the opening fell short of the targets |
+| Fast-forward | Works on both renderers. The owner confirmed it on OpenGL. Heavy scenes and the opening movie fall short of the targets |
 | Motion minigames (25) | **fixed** (bug 19): play as one Joy-Con with F9; right stick tilts, O shakes. Feel still to be checked by the owner (M10) |
 | New party | works: party rules tutorial (scroll with the D-pad), board and settings, turn order, first turn, autosave |
 | Pause menu on the board | works (Resume, exit to the balloon or plaza with its confirmation) |
@@ -2391,6 +2391,7 @@ Everything seen in manual and scripted play goes here first, fixed or not, so no
 | 2026-12-31 | Texture filtering on Vulkan (RTX 4060 Ti, background) | Stepping F1 through 2x, 4x, 8x and 16x and back changed the picture at once at Raceway and Western Land, and a start with 16x in the `.ini` worked. At Raceway, 16x kept the road and grass sharp where the default blurs them. Western Land looked the same as OpenGL at both levels. Validation logged no errors in two Raceway runs. At 720p, GPU time stayed at about 2 ms a frame, with no difference beyond the normal variation. The menu on OpenGL is unchanged | Works |
 | 2026-12-31 | Texture filtering and water (RTX 4060 Ti, background, both renderers) | On the world map at 16x, the sea on Vulkan showed small repeated ripples to the horizon when water was raised too, and none with the exemption. OpenGL with the exemption looks the same as Vulkan. The plaza and the map logged their water textures, and validation logged no errors. The map on OpenGL had black areas for some seconds on this fresh copy while shaders were compiled, which cleared by themselves | Works. Boards and minigames with water were not played for this |
 | 2026-12-31 | Shadow option on Vulkan, and OpenGL's rule (RTX 4060 Ti, background, both renderers) | F1 removed the character shadows at Western Land, Raceway and the plaza and brought them back, also after a start with `shadows=0`. Western Land looked the same as OpenGL. Validation logged no errors at Western Land, Raceway and the plaza. On OpenGL the world map lost its islands with shadows off (bug 84); after the fix it is complete, and boards still lose their character shadows | Works. Not tried in minigames or on a slow graphics card |
+| 2027-01-01 | F6 recording and F8 fast-forward on Vulkan (RTX 4060 Ti, background) | **Recording:** at Western Land 20.7 s of play gave 1,241 video frames, none repeated, with the sound the same length to 0.02 s, and the colours match F7 and OpenGL's video. Also right at 200%, 21:9, with the FPS limit at 30, 120 and unlimited, at `recording_fps=30`, with smooth recording off, while minimized, when the game was closed during it, in Defuse or Lose and over the opening movie. With an artificial load that held Raceway at 8 FPS, the game went into slow motion and the video still had 60 FPS. Validation logged no errors over two recordings. **Fast-forward:** the board ran at 120 steps a second at 2x and 130 to 150 at 4x, with 60 pictures a second in the window. A party turn, its minigame intro and the menus played at 4x. F6 returned it to 1x, and F8 did nothing while recording. In the opening movie both renderers reach only about 30 to 45 pictures a second at 2x and 4x, but the movie moves ahead faster | Works. One recording started as the game was loading at 200% had its first seconds in slow motion; two later ones of the same movie at 100% did not. Sound not checked by ear; fullscreen not tested |
 | 2026-12-30 | Resolution scale on Vulkan (RTX 4060 Ti, background, validation) | Western Land and Raceway at 50, 100 and 200%, and Western Land also at 400%, changed while playing: same picture, sharper above 100%. Raceway for 5 minutes and 17 minigames at 200% with no validation error; 14 reached their results and 3 ran past the script's time limit. Without an FPS limit, Western Land ran at 157 FPS at 100%, 157 at 200% and 156 at 400%; OpenGL ran at 101, 91 and 60 (one run each, the previous Vulkan build 160 at 100%). F1 changes it, and a pretended memory shortage capped it. | Works; bug 83 found and fixed. Fullscreen not checked |
 | 2026-12-30 | Opening movie and Flight School previews (RTX 4060 Ti, background, both renderers) | The hitch once a second is gone: 60.0 FPS over 50 s in two runs on each renderer, longest frame 19 ms on Vulkan and 25 ms on OpenGL. The movie ended on its last picture, a skip worked, and all three previews played. Sound against picture not checked by ear. | Fixed (bug 82), owner check M24 |
 | 2026-12-30 | F1 menu, FPS limit and counter on Vulkan (RTX 4060 Ti, background) | The menu had never been drawn on Vulkan. It now shows, also while the window is resized, and marks the OpenGL only settings. The opening tour ran at the same game speed at 30, 60, 120 and unlimited, with 28, 57, 89 and 95 FPS on the counter. No validation errors. OpenGL still reads 60 and 30 with the shared counter. 120 is not reached in that scene. | Fixed (bug 81), owner check M27 |
@@ -2588,6 +2589,7 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 | M25 | Two Joy-Con modes | In Paratroopa Flight School, are flapping (ZL + ZR), diving, climbing and turning comfortable? In Toad's Item Factory, can you move, spin and shake what you mean to? A controller is easier than the keyboard. | pending |
 | M26 | Raceway booth windows (bug 78) | On the console, play Roll 'em Raceway and look at the windows of the orange booth beside the start line. Are they grey glass you can partly see through (Vulkan) or plain black (OpenGL)? | pending |
 | M27 | F1 menu and FPS limit on Vulkan | On Vulkan, press F1 in a window and in fullscreen. Is the menu sharp, and do the mouse and the controller work in it? Turn on the FPS counter and try 30, 60, 120 and unlimited. Does the game keep its speed without tearing? | pending |
+| M28 | F6 and F8 on Vulkan | On Vulkan, press F6 on a board, play for a minute and press F6 again. Is the video in the `recordings` folder smooth, and does the `.wav` beside it match? Press F8 twice: does the board run faster, and does F10 bring it back? | pending |
 | M12 | Xbox and Switch board and balloon buttons | Switch between physical Xbox and Switch Pro pads while each menu is open. Check A for Dice Block or the balloon destination, X for Look Around, and Y for Board. | pending |
 
 ## 8. Next steps
@@ -2602,9 +2604,8 @@ Review images are in `_work/save-library/review-2026-11-26` (local only, not com
 - OpenGL: one 40-minute party dropped to about 35 FPS at minute 14, with a pause of about 170 ms three times a second and low
   processor and graphics load. A repeat held 58.8 FPS. If a player reports the same, ask for the log and what else was running.
 - Joy-Con pair motion (bug 72): use a real controller's motion sensor when it has one. Koopa Paratroopa Taxi, Free Flight and factory area 10 were not tried.
-- Vulkan needs F6 recording and F8 fast-forward before it becomes the default and the branch is
-  merged (owner decision, 2026-12-30; list in the Vulkan roadmap, section 6.1). The keys
-  say so in the title bar.
+- Vulkan has every OpenGL feature now (list in the Vulkan roadmap, section 6.1). Before it becomes the default and the branch is merged: one full release
+  test (package, install, setup, first Play), then the owner's decision.
 - Vulkan's 30 FPS limit shows every other image but still draws them all. If the Legion Go needs the lighter load, leave draws out safely (bug 81).
 - Vulkan memory is 0.25 to 0.4 GB above OpenGL (bug 79). Measure it again on a PC with 16 GB or less, where Windows sets the limits.
 

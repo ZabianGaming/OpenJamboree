@@ -409,7 +409,7 @@ own menu, not a save state. For each game: does it reach the scene, does it look
 
 Compare against the previous runtime when something looks different: same scene, both screenshots side by side.
 
-### OpenJamboree fast-forward (Windows/OpenGL)
+### OpenJamboree fast-forward and recording (Windows, both renderers)
 
 Use an isolated replay of the same save for each run and link the existing dump in place. Run
 `tools/dev/run.ps1 -GameDir <replay>` in its default background mode with `SWR_SPEED` set to 1, 2 and 4 in turn.
@@ -422,6 +422,11 @@ captures at a faster speed. Start F6 recording from fast-forward, press F8 durin
 and confirm that the game is still at 1x. On Windows, press F9 to switch to one Joy-Con and back. Exercise
 CPU board turns and an active minigame at the faster settings. The background runner mutes audio, so check
 audible transitions separately.
+
+For recording, press F6 on a board at rest, wait 20 s and press F6 again. The `.mp4` in the game's `recordings` folder has 60 frames for each second,
+the `.wav` beside it is as long, and on a PC that holds 60 FPS the video is as long as the real time and has no repeated frames (bug 85). On Vulkan, repeat with
+`NXRT_VK_VALIDATION=1`, minimize the window for a while during a recording, and close the game during another: the file is complete and there are no validation errors.
+Start with `SWR_TEST_GPU_LOAD=1`, `resolution=2` and `set gpu_load 40` on the control pipe to see slow motion in play and a smooth video.
 
 ## Level 4: Intel on Windows
 

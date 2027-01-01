@@ -24,7 +24,7 @@ OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4
 - Checked all seven boards on Vulkan, including Western Land, Mario's Rainbow Castle and King Bowser's Keep, and matched them with OpenGL.
 - All 112 minigames now reach their results on both renderers. The last five are the boss battles.
 - Fixed widescreen on Vulkan: 16:10, 21:9, 32:9 and window shapes now show correctly, with the HUD centred.
-- On Vulkan, F3 now saves a screenshot. F4, F6 and F8 say they need OpenGL instead of doing nothing.
+- On Vulkan, F3 now saves a screenshot.
 - Paratroopa Flight School and Toad's Item Factory can now be played: the two sticks move a pair of Joy-Cons.
 - The opening movie and the Flight School previews now move on Vulkan. They stood still at the first picture.
 - Movies no longer break after a skipped opening movie, on both renderers.
