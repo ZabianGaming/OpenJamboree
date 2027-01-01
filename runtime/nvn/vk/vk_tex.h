@@ -41,6 +41,7 @@ typedef struct vkt_image {
     uint8_t shadow, with_color;          // shadow: a depth image read through a depth comparison; with_color: it was drawn together with a colour target (vk_replay.c shadow_off)
     uint64_t off_frame;                  // the last frame it was emptied because shadows are off
     uint8_t water;                       // one of the game's water textures: the texture filtering setting leaves it alone (water_tex.inc)
+    uint8_t icons, icons_on;             // one of the button icon sheets (1 + its number, icon_tex.inc), and whether it was uploaded for an Xbox pad
 } vkt_image;
 
 int vkt_init(void);

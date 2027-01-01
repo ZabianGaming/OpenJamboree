@@ -212,6 +212,21 @@ static const vkf_info *bc1_info(const vkf_info *fi) {   // the format's entry wi
     if (n < 64) { tab[n] = *fi; tab[n].vk = bc1_of(fi->vk); tab[n].vbpb = 8; src[n] = fi; r = &tab[n++]; }
     ReleaseSRWLockExclusive(&lk); return r;
 }
+// The button icon sheets are BC7 and go up as RGBA8, with the buttons where the controller in use has them (icon_tex.inc, as on OpenGL)
+#include "../../icon_tex.inc"
+extern int g_pad_icons_xbox; static int pad_xbox(void) { return __atomic_load_n(&g_pad_icons_xbox, __ATOMIC_RELAXED) != 0; }   // rt.h hid_xbox_layout
+extern int swr_bc_decode(int kind, const uint8_t *src, uint32_t w, uint32_t h, uint32_t *out);   // runtime/bcn
+static VkFormat rgba8_of(VkFormat f) { return f == VK_FORMAT_BC7_SRGB_BLOCK ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM; }
+static int icon_of(const tex_t *t, const vkf_info *fi) {   // 1 + the sheet's number, or 0
+    if ((fi->vk != VK_FORMAT_BC7_UNORM_BLOCK && fi->vk != VK_FORMAT_BC7_SRGB_BLOCK) || t->d.levels > 1 || !icon_size(t->d.width, t->d.height) || !t->mem || t->L.size < (uint64_t)t->d.width * t->d.height) return 0;
+    if (t->d.target != NVN_TEXTURE_TARGET_2D && t->d.target != NVN_TEXTURE_TARGET_2D_ARRAY) return 0;
+    return 1 + icon_sheet(t->mem, t->d.width, t->d.height);
+}
+static const vkf_info *icon_info(const vkf_info *fi) {   // caller holds g_lk
+    static vkf_info tab[2]; vkf_info *r = &tab[fi->vk == VK_FORMAT_BC7_SRGB_BLOCK];
+    if (!r->vk) { *r = *fi; r->conv = VKF_BC7_RGBA8; r->vbpb = 4; r->vk = rgba8_of(fi->vk); }
+    return r;
+}
 // staging for one level of transcoded BC3 data: as it is, or as BC1 for a BC1 image (noting a level that was not opaque); returns the bytes staged
 static size_t stage_bc(vkt_image *im, const uint8_t *data, size_t size, uint8_t *dst) {
     if (!im->bc1) { if (im->opaque && !vkt_bc3_opaque(data, size)) im->opaque = 0; memcpy(dst, data, size); return size; }
@@ -225,6 +240,7 @@ static vkt_image *image_create_(const tex_t *t, int cls, int no_bc1) {
     const vkf_info *fi = vkf_get(t->d.format);
     if (!fi) { static int n; if (n++ < 16) VKRED("texture format %#x has no Vulkan counterpart on this device: not created", t->d.format); return NULL; }
     vkt_image *im = calloc(1, sizeof *im);
+    if ((im->icons = (uint8_t)icon_of(t, fi))) { fi = icon_info(fi); VKLOG("button icon sheet %d (%ux%u): icons follow the pad's labels when pad_buttons=0", im->icons - 1, t->d.width, t->d.height); }
     im->pool = t->pool; im->off = t->off; im->mem = t->mem; im->d = t->d; im->cls = cls; im->has_layout = t->has_layout; im->storage = t->L.size; im->fi = fi; im->serial = t->serial;
     VkImageType type; int cube;
     shape(&t->d, &type, &im->vtype, &im->w, &im->h, &im->depth, &im->layers, &cube);
@@ -389,6 +405,11 @@ static int64_t upload(vkt_image *im, const tex_t *t, VkCommandBuffer cb) {
             // what goes to the staging buffer, and how Vulkan reads it
             const uint8_t *out = lin; size_t out_size = lsize; uint8_t *conv = NULL; uint32_t row_texels = s.width * fi->bw, img_rows = s.height * fi->bh;
             if (fi->conv == VKF_RGB_TO_RGBA) { conv = malloc((size_t)s.width * s.height * s.depth * fi->vbpb); expand_rgb(lin, conv, (size_t)s.width * s.height * s.depth, fi->bpb, t->d.format); out = conv; out_size = (size_t)s.width * s.height * s.depth * fi->vbpb; }
+            else if (fi->conv == VKF_BC7_RGBA8) {
+                out_size = (size_t)lw * lh * 4; conv = malloc(out_size); swr_bc_decode(7, lin, lw, lh, (uint32_t *)conv);
+                if (!layer) { im->icons_on = (uint8_t)pad_xbox(); if (im->icons_on) icon_sheet_xbox(conv, lw, lh, im->icons - 1); }
+                out = conv; row_texels = lw; img_rows = lh;
+            }
             else if (fi->conv == VKF_RGB10A2S_RGBA16) { conv = malloc(lsize * 2); unpack_1010102s(lin, conv, lsize / 4, fi->vk == VK_FORMAT_R16G16B16A16_SNORM); out = conv; out_size = lsize * 2; }
             else if (fi->conv == VKF_ASTC_BC7 || fi->conv == VKF_ASTC_RGBA8) {
                 int srgb = (fi->flags & VKF_SRGB) != 0;
@@ -658,6 +679,7 @@ vkt_image *vkt_resolve(const tex_t *t) {
                        vk_retire(image_free_cb, im); atomic_fetch_add(&s_bc1_redo, 1); InterlockedIncrement(&g_vkt_reg_gen); im = im3; refresh(im, t); }
         }
     }
+    if (im->icons && im->content && im->icons_on != pad_xbox()) { int once; VkCommandBuffer cb = cb_get(&once); if (cb) { upload(im, t, cb); cb_put(cb, once); } }   // another controller, or pad_buttons changed
     ReleaseSRWLockExclusive(&g_lk);
     return im;
 }
@@ -684,6 +706,7 @@ VkImageView vkt_view(vkt_image *im, const view_t *v, int set_swz, uint16_t swz) 
     if (bl >= im->levels) bl = im->levels - 1; if (!nl || bl + nl > im->levels) nl = im->levels - bl;
     if (b0 >= im->layers) b0 = im->layers - 1; if (!nly || b0 + nly > im->layers) nly = im->layers - b0;
     VkFormat f = vkf_view_format(im->d.format, fmt);   // the image's own fallback, whatever the view asks for
+    if (im->icons) f = rgba8_of(f);
     if (im->bc1) { f = bc1_of(f);
         if (f != VK_FORMAT_BC1_RGB_UNORM_BLOCK && f != VK_FORMAT_BC1_RGB_SRGB_BLOCK) { static int n; if (n++ < 20) VKRED("BC1 image ser=%llu %ux%u (format %#x) viewed as VkFormat %d (view format %#x): not a BC1 format", (unsigned long long)im->serial, im->w, im->h, im->d.format, (int)f, fmt); } }
     const vkf_info *vi = vkf_get(fmt); const VkComponentMapping *base = vi && f == vi->vk ? &vi->swz : &im->fi->swz;

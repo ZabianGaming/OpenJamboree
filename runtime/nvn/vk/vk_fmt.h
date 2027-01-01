@@ -17,6 +17,7 @@ enum vkf_conv {
     VKF_D24S8_D32FS8,    // 24-bit depth + stencil -> float depth + stencil
     VKF_S8_DS,           // stencil only, into a depth-stencil format's stencil aspect
     VKF_RGB10A2S_RGBA16, // signed 10:10:10:2 unpacked to 16 bits a component
+    VKF_BC7_RGBA8,       // only the button icon sheets (vk_tex.c icon_info): decoded, so that their cells can be moved
 };
 enum { VKF_SRGB = 1, VKF_COMPRESSED = 2, VKF_INT = 4, VKF_I2F = 8, VKF_DEPTH = 16, VKF_STENCIL = 32, VKF_FALLBACK = 64, VKF_UNVERIFIED = 128 };
 

@@ -477,32 +477,13 @@ static void bc3_rows(void* c, u32 a, u32 b){ BcEnc* j=c; u32 bx=(j->w+3)/4;
 static void bc_rows(void* c, u32 a, u32 b){ DecJob* j=c; u32 bx=(j->w+3)/4; u32 y0=a*4, y1=b*4; if(y1>j->h) y1=j->h; if(y0>=y1) return;
   swr_bc_decode((int)j->kind,j->src+(u64)a*bx*j->bsz,j->w,y1-y0,(u32*)(j->dst+(u64)y0*j->w*4)); }
 
-/* ---- button icons for Xbox pads (docs/JAMBOREE_PORT.md, bug 11)
-   The game draws its button prompts with picture fonts (Parts.lyt/Font/bqfont_{small,middle,large}_extension.ffnt):
-   glyphs 6-9 are the A, B, X, Y buttons and glyphs 2-5 the face-button diamond with one button filled in, at the
-   Switch positions: 2 right (A), 3 left (Y), 4 top (X), 5 bottom (B). With the pad mapped by label (pad_buttons=0,
-   Xbox A presses A) the letters are right but the diamonds point at the wrong button: Xbox A is at the bottom, B on
-   the right, X on the left, Y on top. So those sheets are decoded on the cpu (BC7 -> RGBA8) and the diamond cells
-   swapped: right <-> bottom, left <-> top. The sheets are found by a sampled hash of their guest memory; cells are
-   (cw+1) x (ch+1) apart from (1,1), rows stored bottom-up. Nothing of the game's art ships: the cells are moved.
-   Icons the game draws as layout panes instead are turned in kernel.c (jamboree_button_icon). */
-typedef struct { u64 fp; u32 w, cw, ch, cols; } IconSheet;
-static const IconSheet k_icon_sheets[]={
-  {0x555ab61b7a6d52bcull,512,72,73,7},     /* small */
-  {0xa88538fc384ff424ull,512,96,95,5},     /* middle */
-  {0x86ef3a21bec9d05full,1024,180,177,5}}; /* large (2 layers, the diamonds are in layer 0) */
+#include "icon_tex.inc"
 static int icon_sheet_of(u64 gva, u32 w, u32 h){
-  if(h!=1024 || (w!=512 && w!=1024) || getenv("SWR_NO_ICON_SWAP")) return -1;
-  u64 n=(u64)w*h; u64* b=malloc(n); if(!b) return -1;   /* BC7: one byte a texel */
-  gmem_read(gva,b,n); u64 hh=0xcbf29ce484222325ull; for(u64 i=0;i<n/8;i+=97) hh=(hh^b[i])*0x100000001b3ull; free(b);
-  for(int k=0;k<(int)(sizeof k_icon_sheets/sizeof *k_icon_sheets);k++) if(k_icon_sheets[k].fp==hh && k_icon_sheets[k].w==w){
-    LOG("gpu: button icon sheet %d (%ux%u) at %llx: icons follow the pad's labels when pad_buttons=0\n",k,w,h,(unsigned long long)gva); return k; }
-  return -1; }
-static void icon_cells_swap(u8* px, u32 W, u32 H, const IconSheet* s, int a, int b){
-  u32 ax=1+(a%s->cols)*(s->cw+1), ay=H-(1+(a/s->cols)*(s->ch+1))-s->ch, bx=1+(b%s->cols)*(s->cw+1), by=H-(1+(b/s->cols)*(s->ch+1))-s->ch;
-  if(ax+s->cw>W || bx+s->cw>W || ay+s->ch>H || by+s->ch>H) return;
-  u8 tmp[1024*4]; for(u32 y=0;y<s->ch;y++){ u8* p=px+((size_t)(ay+y)*W+ax)*4; u8* q=px+((size_t)(by+y)*W+bx)*4;
-    memcpy(tmp,p,s->cw*4); memcpy(p,q,s->cw*4); memcpy(q,tmp,s->cw*4); } }
+  if(!icon_size(w,h)) return -1;
+  u64 n=(u64)w*h; u8* b=malloc(n); if(!b) return -1;
+  gmem_read(gva,b,n); int k=icon_sheet(b,w,h); free(b);
+  if(k>=0) LOG("gpu: button icon sheet %d (%ux%u) at %llx: icons follow the pad's labels when pad_buttons=0\n",k,w,h,(unsigned long long)gva);
+  return k; }
 
 #include "water_tex.inc"
 static void tex_upload(Tex* t){ st_tex_up+=t->size;
@@ -567,9 +548,7 @@ static void tex_upload(Tex* t){ st_tex_up+=t->size;
             else { rr=(v&31)*255/31; gg=((v>>5)&63)*255/63; bb=((v>>11)&31)*255/31; aa=255; }
             o[(size_t)y*lw+x]=rr|(gg<<8)|(bb<<16)|(aa<<24); } }
         if(t->icons && t->icons_on && l==0 && layer==0){
-          const IconSheet* s=&k_icon_sheets[t->icons-1];
-          icon_cells_swap(dec,lw,lh,s,2,5);
-          icon_cells_swap(dec,lw,lh,s,3,4);
+          icon_sheet_xbox(dec,lw,lh,t->icons-1);
         }
         up=dec; }
       { static int dmp=-1, nd; if(dmp<0) dmp=getenv("SWR_DUMP_TEX")!=NULL;
