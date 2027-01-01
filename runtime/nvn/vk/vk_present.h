@@ -19,6 +19,7 @@ void vkp_set_resolver(vkp_resolve_fn fn);
 // period: the least time the previous image stays on screen (s, 0 = none); crop: x, y, w, h in the texture (NULL = all of it); flip: GL's lower-left origin
 // window_shot is an optional PNG path for the scaled picture from this present.
 uint64_t vkp_enqueue(uint64_t serial, double period, uint64_t wait_value, const int crop[4], int flip, const char *window_shot);
+void vkp_wait_submitted(uint64_t value);    // until the frame's work with that timeline value is on the queue: a wait for work behind it would never end
 void vkp_wait(uint64_t ticket);             // until that present has been handed to the GPU (or dropped)
 void vkp_flush(void);                       // until every enqueued present has
 uint64_t vkp_count(void);                   // presents handed to the GPU so far

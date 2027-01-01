@@ -129,7 +129,7 @@ the keyboard, the mouse and a controller. Hold **Esc** for 1.5 s to quit (a tap 
 | F3 | screenshot |
 | F4 | FPS limit on / off (60 or unlimited) |
 | F5 | diagnostic trace (to `captures/`, for bug reports) |
-| F6 | record an `.mp4` video (Windows, OpenGL) |
+| F6 | record an `.mp4` video, with its sound in a `.wav` beside it (Windows) |
 | F7 | full-resolution PNG, including experimental Vulkan on Windows |
 | F8 | fast-forward: 1x, 2x, 4x |
 | F9 | player 1: Pro Controller / one Joy-Con (motion minigames: the right stick tilts, O shakes; saved as `single_joycon=`) |
@@ -195,7 +195,6 @@ OpenGL for the next start. If the PC has no Vulkan driver, a new install picks O
 then prepares its graphics from your own files, in one go: about 23 minutes on the test desktop, 7 of them and 2.8 GB for Vulkan. It
 can take longer on smaller PCs. If you cancel during the Vulkan part, **Play** or **Set up** continues it. Changing to Vulkan later prepares it at
 the next Play. After a graphics driver update, the next Play repeats the last step.
-Video recording only works with OpenGL so far.
 See the [experimental Vulkan setup instructions](docs/DEVELOPER_GUIDE.md#native-renderer-renderervulkan-in-development).
 
 **From source.**

@@ -1,5 +1,7 @@
 OpenJamboree (unreleased) - Super Mario Party Jamboree 1.1.0 on SwitchRecomp 0.4.1
 
+- Video recording (F6) now works on Vulkan.
+- Recording no longer slows the game down a little on a PC that is fast enough.
 - Fast-forward (F8: 1x, 2x, 4x) now works on Vulkan.
 - Dynamic resolution now works on Vulkan. When the graphics card is too slow for a steady 60 FPS, the picture gets a little less sharp until it keeps up, then sharp again. It is off by default (F1 or the start screen).
 - Texture filtering now works on Vulkan. It keeps roads, grass and floors sharp at an angle, up to 16x (F1 or the start screen).

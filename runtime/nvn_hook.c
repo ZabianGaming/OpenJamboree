@@ -139,6 +139,9 @@ void nvn_file_opened(const char* path){
   if(!strncmp(path,dir,sizeof dir-1)) vkpairs_open(path+sizeof dir-1);
 }
 /* the player closes the game: pipelines made since the last quiet moment go to the cache file (vk_pcache.c) */
+/* smooth recording slows the game's clock by the work of a frame: the GPU's here, the thread that presents adds its own (main.c vt_frame) */
+u64 nvn_gpu_ns(void){ extern uint64_t vkr_gpu_ns(void); return vkr_gpu_ns(); }
+void nvn_rec_finish(void){ extern void vkrec_finish(void); vkrec_finish(); }
 void nvn_closing(void){ extern void vkpc_closing(void); vkpc_closing(); }
 static GuestFn g_hle_boot;
 static u32 g_present_slot=NVN_SLOTS;
@@ -253,7 +256,7 @@ void nvn_request_capture(const char* path){
   if(backend && !strcmp(backend,"vulkan")){ extern void vks_shot_request(const char*); vks_shot_request(path); }
 }
 #else
-int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; } float nvn_res_info(float* cap, int* w, int* h){ (void)cap; (void)w; (void)h; return 0; } void nvn_file_opened(const char* path){ (void)path; } void nvn_video_picture(void* p, u64 n, int done){ (void)p; (void)n; (void)done; } void nvn_closing(void){}
+int g_gpu_nvn; int gpu_nvn_wanted(void){ return 0; } float nvn_res_info(float* cap, int* w, int* h){ (void)cap; (void)w; (void)h; return 0; } void nvn_file_opened(const char* path){ (void)path; } void nvn_video_picture(void* p, u64 n, int done){ (void)p; (void)n; (void)done; } void nvn_closing(void){} void nvn_rec_finish(void){} u64 nvn_gpu_ns(void){ return 0; }
 void nvn_window_set(void* h){ (void)h; }
 void nvn_window_resized(int w, int h){ (void)w; (void)h; }
 void nvn_shot(const char* path){ (void)path; }

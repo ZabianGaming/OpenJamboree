@@ -34,14 +34,19 @@ void input_rec_present(u32 interval){ (void)interval; }
    shown before that much time has passed since the last one, or the game runs fast. SWR_PACE=0 turns it off.
    Jamboree moves its clock by real time instead, so the FPS limit (F1, F4, fps_limit=) may shorten the vblank here as
    on OpenGL: 90 or 120 steps a second, or none. 30 keeps 60 steps and shows every other picture (gfx_vk.c gfx_present).
-   Fast-forward (F8) multiplies the steps, and limits them as on OpenGL when the player chose no limit */
-unsigned swr_frame_hz(void){ int f=g_opt_fps, s=swr_speed(); if(f==0 && s<2) return 0; return (f<=60? 60u : f>240? 240u : (unsigned)f)*(unsigned)s; }
+   Fast-forward (F8) multiplies the steps, and limits them as on OpenGL when the player chose no limit. A recording (F6) has one too */
+int swr_recording(void), swr_smooth_clock(void); u64 guest_ns(void);   /* main.c */
+unsigned swr_frame_hz(void){ int f=g_opt_fps, s=swr_speed(); if(f==0 && s<2 && !swr_recording()) return 0; return (f<=60? 60u : f>240? 240u : (unsigned)f)*(unsigned)s; }
 void swr_present_pace(u32 iv){
   static int on=-1; if(on<0){ const char* e=getenv("SWR_PACE"); on= !e || *e!='0'; }
   static u64 next; if(iv<1) iv=1; if(iv>4) iv=4;
   if(!on) return;
   unsigned hz=swr_frame_hz(); if(!hz){ next=0; return; }
   u64 per=(u64)iv*1000000000ull/hz, now=swr_run_ns();
+  /* smooth recording slows the game's clock down: count that, or a game that steps once per frame runs fast in the video */
+  if(swr_smooth_clock()){ static u64 last; u64 g=guest_ns(); next=0;
+    if(last) while(g<last+per && swr_run_ns()-now<1000000000ull){ plat_sleep_ns(500000); g=guest_ns(); }
+    last= last && g-last<2*per? last+per : g; return; }
   if(!next || now>next+per) next=now;
   else if(now<next){ if(next-now>1500000) plat_sleep_ns((i64)(next-now-1000000)); while(swr_run_ns()<next) plat_yield(); }
   next+=per; }

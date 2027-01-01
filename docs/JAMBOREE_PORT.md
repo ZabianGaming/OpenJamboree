@@ -1988,6 +1988,14 @@ not on the PATH is found and used, which covers installing it while the start sc
   the resolution scale, whenever many images are replaced at once; no earlier crash is tied to it.
 - Fix: entries added after the look wait for the next one. Nine validated starts at 200% and a board with the scale changed 42 times in about a minute ran clean.
 
+### Bug 85: F6 recording slowed the game on a fast PC (fixed)
+- **Found:** comparing Vulkan's new recorder with OpenGL's at Western Land (RTX 4060 Ti, 2027-01-01). Both renderers ran about 5 to 12% slow while recording, although
+  the PC held 60 FPS. The videos themselves were right. Released versions have this too.
+- **Cause:** smooth recording slows the game's clock by the work a frame takes. The processor part came from `GetThreadTimes`, which moves in steps of
+  15.6 ms. One step looked like a frame that needed a whole 60 FPS slot, and the clock slowed down for the next half second.
+- **Fix:** `plat_thread_work_ns` in `runtime/plat.c` counts processor cycles instead. After it, 20.7 s of play at Western Land on Vulkan gave 20.68 s of video, 1,241 frames
+  with none repeated. OpenGL gave 19.43 s of video from 20.3 s: its GPU thread is busy for longer than the limit in some frames, which is what the slowdown is for.
+
 ### Bug 84: OpenGL with shadows off lost the world map's islands (fixed)
 
 - With `shadows=0` the world map was only sea and sky. The option left out every depth-only pass of another size than the last colour target, to catch
@@ -2188,7 +2196,8 @@ not on the PATH is found and used, which covers installing it while the start sc
     top-left corner. It is green at 55 FPS and up, yellow from 28 and red below. It is drawn after the game image
     with a small built-in pixel font, so F3/F7 screenshots and F6 recordings don't include it.
 - **F8** cycles the fast-forward target between 1x, 2x and 4x. The window title shows the target. The runtime starts at 1x
-  by default. The setting lasts for the session. F6 returns to 1x and locks the speed until recording ends.
+  by default. The setting lasts for the session. **F6** records on both renderers (Windows): `vk_rec.c` on Vulkan, `rec_capture` in `gpu_gl.c`
+  on OpenGL, and the shared encoder in `rec_win32.c`. F6 returns to 1x and locks the speed until recording ends.
   Faster speeds increase the live audio pitch. Guest rendering still runs on every game frame, while
   window updates are paced at about 60 per second during fast-forward. Heavy scenes can run below the target.
 

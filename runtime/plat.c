@@ -128,6 +128,14 @@ void plat_thread_high_priority(void){ SetThreadPriority(GetCurrentThread(),THREA
 
 u64 plat_thread_cpu_ns(void){ FILETIME c,e,k,u; if(!GetThreadTimes(GetCurrentThread(),&c,&e,&k,&u)) return 0; return ((((u64)k.dwHighDateTime<<32)|k.dwLowDateTime)+(((u64)u.dwHighDateTime<<32)|u.dwLowDateTime))*100; }
 
+/* the calling thread's work since the last call, in ns. GetThreadTimes moves in steps of 15.6 ms, as long as a whole frame.
+   0 on a thread's first call and for the first 100 ms, while the counter's rate is measured */
+u64 plat_thread_work_ns(void){
+  static __thread ULONG64 last; static u64 n0, c0; static volatile double rate;
+  ULONG64 c=0; if(!QueryThreadCycleTime(GetCurrentThread(),&c)) return 0;
+  if(rate<=0){ u64 n=plat_ns(), t=__builtin_ia32_rdtsc(); if(!n0){ c0=t; n0=n; } else if(n-n0>100000000ull) rate=(double)(n-n0)/(double)(t-c0); }
+  ULONG64 d= last? c-last : 0; last=c; return rate>0? (u64)((double)d*rate) : 0; }
+
 u64 plat_process_cpu_ns(void){ FILETIME c,e,k,u; if(!GetProcessTimes(GetCurrentProcess(),&c,&e,&k,&u)) return 0; return ((((u64)k.dwHighDateTime<<32)|k.dwLowDateTime)+(((u64)u.dwHighDateTime<<32)|u.dwLowDateTime))*100; }
 
 u64 plat_ns(void){ static LARGE_INTEGER f; LARGE_INTEGER t; if(!f.QuadPart) QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t);
@@ -594,6 +602,8 @@ void plat_thread_low_priority(void){ }
 void plat_thread_high_priority(void){ }
 
 u64 plat_thread_cpu_ns(void){ struct timespec ts; clock_gettime(CLOCK_THREAD_CPUTIME_ID,&ts); return (u64)ts.tv_sec*1000000000ull+ts.tv_nsec; }
+
+u64 plat_thread_work_ns(void){ static __thread u64 last; u64 c=plat_thread_cpu_ns(), d= last? c-last : 0; last=c; return d; }
 
 u64 plat_process_cpu_ns(void){ struct timespec ts; clock_gettime(CLOCK_PROCESS_CPUTIME_ID,&ts); return (u64)ts.tv_sec*1000000000ull+ts.tv_nsec; }
 

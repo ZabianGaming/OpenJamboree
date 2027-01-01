@@ -2,6 +2,7 @@
 // mtl_present_wait: a ticket per present, the game's acquire waits for its texture's last ticket); the Vulkan side is written from the specification.
 #include "vk_present.h"
 #include "vk_flight.h"
+#include "vk_rec.h"
 #include "vk_shot.h"
 #include "vk_submit.h"
 #include "vk_window.h"
@@ -15,13 +16,14 @@
 
 void host_present_trace(const char *renderer);
 float swr_aspect_frame(int ww, int wh);   // runtime/main.c
+uint64_t guest_ns(void);                  // runtime/main.c: the game's clock
 unsigned swr_frame_hz(void);              // runtime/nvn_glue.c: the FPS limit as steps a second, 0 = unlimited
 extern int g_opt_show_fps;
 int ui_settings_frame(int ww, int wh, const uint8_t **px, int *x, int *y, int *w, int *h, int *changed);   // runtime/settings_ui.c: the F1 menu
 int ui_fps_frame(unsigned long long shown, int wh, const uint8_t **px, int *w, int *h, int *scale, int *changed);   // the FPS counter
 
 enum { PQ = 4, NFR = 3, MAXIMG = 8, TRING = 256, STAT_N = 300 };
-typedef struct { uint64_t serial, wait_value; double period; int crop[4], has_crop, flip; uint64_t t_enq, frame; char *window_shot; } pq_item;
+typedef struct { uint64_t serial, wait_value; double period; int crop[4], has_crop, flip; uint64_t t_enq, frame, guest; char *window_shot; } pq_item;
 typedef struct { VkCommandPool pool; VkCommandBuffer cb; VkSemaphore acq; VkFence fence; VkDescriptorSet ds, ov_ds[2]; int used; } frame_t;
 // A picture of the runtime's own over the game's (the F1 menu, the FPS counter): one image, and an upload buffer per frame in flight
 typedef struct { VkImage img; VkImageView view; vk_alloc mem; VkBuffer buf[NFR]; vk_alloc bmem[NFR]; int w, h, filled; } overlay_t;
@@ -294,6 +296,30 @@ static void overlay_quad(frame_t *f, VkDescriptorSet ds, int x, int y, int w, in
     vkCmdDraw(f->cb, 3, 1, 0, 0);
 }
 
+// Where a present's picture goes in a W x H output, letterboxed: uv = the source rectangle (crop, flip), pw x ph = its size, rect = x y w h. Returns output pixels per source texel
+static float fit(const pq_item *it, const vkp_source *src, int have, float W, float H, float uv[4], float *pw, float *ph, float rect[4]) {
+    *pw = have ? (float)src->w : 1920.0f; *ph = have ? (float)src->h : 1080.0f; uv[0] = uv[1] = 0; uv[2] = uv[3] = 1;
+    if (have && it->has_crop && it->crop[2] > 0 && it->crop[3] > 0) {
+        uv[0] = it->crop[0] / *pw; uv[1] = it->crop[1] / *ph; uv[2] = (it->crop[0] + it->crop[2]) / *pw; uv[3] = (it->crop[1] + it->crop[3]) / *ph;
+        *pw = (float)it->crop[2]; *ph = (float)it->crop[3];
+    }
+    if (it->flip && have) { float t = uv[1]; uv[1] = uv[3]; uv[3] = t; }   // GL's lower-left origin: the picture is stored bottom up
+    // aspect_ratio (runtime/main.c, as gpu_gl.c screen_quad): a 16:9 picture drawn with a wider camera is stretched to the chosen shape
+    float ar = swr_aspect_frame((int)W, (int)H), sw = *pw;
+    if (ar > 0 && fabsf(*pw / *ph - 16.0f / 9.0f) <= 0.02f) sw = *ph * ar;
+    float s = fminf(W / sw, H / *ph); rect[2] = floorf(sw * s + 0.5f); rect[3] = floorf(*ph * s + 0.5f);
+    rect[0] = floorf((W - rect[2]) / 2); rect[1] = floorf((H - rect[3]) / 2);
+    return s;
+}
+static void record_one(const pq_item *it) {
+    vkp_source src = {0}; if (!it->serial || !g_p.resolve || !g_p.resolve(it->serial, &src) || !src.view) return;
+    int w, h, r[4]; float uv[4], pw, ph, rc[4]; vkrec_size(&w, &h);
+    float s = fit(it, &src, 1, (float)w, (float)h, uv, &pw, &ph, rc);
+    for (int i = 0; i < 4; i++) r[i] = (int)rc[i];
+    vkrec_frame(&src, uv, r, s, it->wait_value, it->guest);
+}
+void vkp_wait_submitted(uint64_t v) { while (v && atomic_load(&g_vk.tl_submitted) < v && !atomic_load(&g_vk.lost)) { vks_flush(); if (atomic_load(&g_vk.tl_submitted) < v) Sleep(1); } }
+
 // One present: acquire, draw the source (or the test pattern) letterboxed into the swapchain image, submit after the frame's GPU work, present
 static int present_one(const pq_item *it) {
     if (wanted_mode() != g_p.want_mode) { g_p.want_mode = wanted_mode(); g_p.stale = 1; }
@@ -310,18 +336,9 @@ static int present_one(const pq_item *it) {
     if (r == VK_SUBOPTIMAL_KHR) g_p.stale = 1;
 
     vkp_source src = {0}; int have = it->serial && g_p.resolve && g_p.resolve(it->serial, &src) && src.view;
-    float pw = have ? (float)src.w : 1920.0f, ph = have ? (float)src.h : 1080.0f, u0 = 0, v0 = 0, u1 = 1, v1 = 1;
-    if (have && it->has_crop && it->crop[2] > 0 && it->crop[3] > 0) {
-        u0 = it->crop[0] / pw; v0 = it->crop[1] / ph; u1 = (it->crop[0] + it->crop[2]) / pw; v1 = (it->crop[1] + it->crop[3]) / ph;
-        pw = (float)it->crop[2]; ph = (float)it->crop[3];
-    }
-    if (it->flip && have) { float t = v0; v0 = v1; v1 = t; }   // GL's lower-left origin: the picture is stored bottom up
-    // aspect_ratio (runtime/main.c, as gpu_gl.c screen_quad): a 16:9 picture drawn with a wider camera is stretched to the chosen shape
-    float W = (float)g_p.ext.width, H = (float)g_p.ext.height, ar = swr_aspect_frame((int)W, (int)H), sw = pw;
-    if (ar > 0 && fabsf(pw / ph - 16.0f / 9.0f) <= 0.02f) sw = ph * ar;
-    float s = fminf(W / sw, H / ph), vw = floorf(sw * s + 0.5f), vh = floorf(ph * s + 0.5f);
-    VkViewport vp = {floorf((W - vw) / 2), floorf((H - vh) / 2), vw, vh, 0, 1};
-    VkRect2D sc = {{(int32_t)vp.x, (int32_t)vp.y}, {(uint32_t)vw, (uint32_t)vh}};
+    float W = (float)g_p.ext.width, H = (float)g_p.ext.height, uv[4], pw, ph, rc[4], s = fit(it, &src, have, W, H, uv, &pw, &ph, rc);
+    VkViewport vp = {rc[0], rc[1], rc[2], rc[3], 0, 1};
+    VkRect2D sc = {{(int32_t)rc[0], (int32_t)rc[1]}, {(uint32_t)rc[2], (uint32_t)rc[3]}};
     VkDescriptorImageInfo dii = {g_p.samp, have ? src.view : g_p.dummy_view, have ? src.layout : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, NULL, f->ds, 0, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &dii, NULL, NULL};
     vkUpdateDescriptorSets(g_vk.dev, 1, &w, 0, NULL);
@@ -351,7 +368,7 @@ static int present_one(const pq_item *it) {
     vkCmdBindDescriptorSets(f->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_p.pl, 0, 1, &f->ds, 0, NULL);
     float mode = !have ? 1.0f : g_p.sharp && s > 1.01f * (have ? src.scale : 1) ? 2.0f : 0.0f;
     float over = have && src.scale > 1 ? ceilf(src.scale / s - 0.01f) : 1;   // a picture larger than the window (resolution above 100%): every texel under a pixel counts
-    float pc[12] = {u0, v0, u1, v1, mode, (float)(atomic_load(&g_p.count) + 1), pw, ph, g_p.sharpness, over < 1 ? 1 : over > 8 ? 8 : over, 0, 0};
+    float pc[12] = {uv[0], uv[1], uv[2], uv[3], mode, (float)(atomic_load(&g_p.count) + 1), pw, ph, g_p.sharpness, over < 1 ? 1 : over > 8 ? 8 : over, 0, 0};
     vkCmdPushConstants(f->cb, g_p.pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
     vkCmdDraw(f->cb, 3, 1, 0, 0);
     if (ov[0].on || ov[1].on) {   // as gpu_gl.c: the menu on a light dim, the counter over everything
@@ -383,7 +400,7 @@ static int present_one(const pq_item *it) {
     VkPresentInfoKHR pi = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, NULL, 1, &g_p.rdone[idx], 1, &g_p.sc, &idx, NULL};
     // On one queue a wait for work behind it never ends, so the frame's value must be on the queue first: the flush in present_main can come while the frame is still being recorded or
     // committed. (Not the long-race stall in CHANGES_SWITCH2RECOMP.md: that one outlived this)
-    while (it->wait_value && atomic_load(&g_vk.tl_submitted) < it->wait_value && !atomic_load(&g_vk.lost)) { vks_flush(); if (atomic_load(&g_vk.tl_submitted) < it->wait_value) Sleep(1); }
+    vkp_wait_submitted(it->wait_value);
     AcquireSRWLockExclusive(&g_vk.qlock);
     r = vkQueueSubmit2(g_vk.q, 1, &si, f->fence);
     VkResult pr = r == VK_SUCCESS ? vkQueuePresentKHR(g_vk.q, &pi) : r;
@@ -407,12 +424,14 @@ static unsigned __stdcall present_main(void *arg) {
     uint64_t last_present = 0;   // the next present slot (period pacing)
     for (;;) {
         AcquireSRWLockExclusive(&g_p.lk);
-        while (g_p.read == g_p.in && !atomic_load(&g_p.stop)) SleepConditionVariableSRW(&g_p.cv, &g_p.lk, 100, 0);
+        while (g_p.read == g_p.in && !atomic_load(&g_p.stop) && !vkrec_attention()) SleepConditionVariableSRW(&g_p.cv, &g_p.lk, 100, 0);
         if (atomic_load(&g_p.stop) && g_p.read == g_p.in) { ReleaseSRWLockExclusive(&g_p.lk); break; }
+        if (g_p.read == g_p.in) { ReleaseSRWLockExclusive(&g_p.lk); vkrec_poll((int)g_p.ext.width, (int)g_p.ext.height); continue; }   // F6 works while nothing is presented
         pq_item it = g_p.q[g_p.read % PQ]; uint64_t n = ++g_p.read;
         WakeAllConditionVariable(&g_p.cv);   // room in the queue
         ReleaseSRWLockExclusive(&g_p.lk);
         vks_flush();   // the frame's GPU work goes to the queue before its present
+        if (vkrec_poll((int)g_p.ext.width, (int)g_p.ext.height)) record_one(&it);
         static int dropping;
         int drop = !vkw_is_open() || vkw_minimized();
         if (drop != dropping) { dropping = drop; VKLOG("present: %s at present %llu", drop ? "window minimized, presents dropped from here" : "presenting again", (unsigned long long)n); }
@@ -523,10 +542,11 @@ void vkp_set_resolver(vkp_resolve_fn fn) { g_p.resolve = fn; }
 
 uint64_t vkp_enqueue(uint64_t serial, double period, uint64_t wait_value, const int crop[4], int flip, const char *window_shot) {
     if (!g_p.thread) return 0;
+    uint64_t guest = guest_ns();   // before the wait for room
     AcquireSRWLockExclusive(&g_p.lk);
     while (g_p.in - g_p.read >= PQ) SleepConditionVariableSRW(&g_p.cv, &g_p.lk, 100, 0);   // only when the present thread is a whole queue behind
     pq_item *it = &g_p.q[g_p.in % PQ];
-    { extern uint64_t vk_game_frame(void); memset(it, 0, sizeof *it); it->frame = vk_game_frame(); } it->serial = serial; it->period = period; it->wait_value = wait_value; it->flip = flip; it->t_enq = now_ns();
+    { extern uint64_t vk_game_frame(void); memset(it, 0, sizeof *it); it->frame = vk_game_frame(); } it->serial = serial; it->period = period; it->wait_value = wait_value; it->flip = flip; it->t_enq = now_ns(); it->guest = guest;
     if (crop) { memcpy(it->crop, crop, sizeof it->crop); it->has_crop = 1; }
     if (window_shot && *window_shot) it->window_shot = strdup(window_shot);
     uint64_t tk = ++g_p.in;

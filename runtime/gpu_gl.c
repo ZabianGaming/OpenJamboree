@@ -29,7 +29,7 @@ static void sub_done(u32 id, u32 n);
 static void cs_complete(int wait); static void cs_kick_async(void); static int cs_inflight(void); static void cs_submit_done(u32 id, u32 n); static void cs_stale_check(void);
 static u64 g_gpu_busy; static u64 st_tex_ok, st_tex_null, st_tex_mismatch, st_tex_rt;
 
-u64 gpu_busy_ns(void){ return __atomic_load_n(&g_gpu_busy,__ATOMIC_RELAXED); }
+u64 gpu_busy_ns(void){ extern int g_gpu_nvn; extern u64 nvn_gpu_ns(void); if(g_gpu_nvn) return nvn_gpu_ns(); return __atomic_load_n(&g_gpu_busy,__ATOMIC_RELAXED); }
 
 extern u32 g_submit_epoch;
 static u64 st_compiling, st_cb_skip, st_cb_bytes, st_vb_hashed, st_vb_up, st_tex_up; static u64 st_noshader, st_shfail, st_noprog, st_nort, st_drawn, st_clears, st_pres_rt, st_pres_cpu, st_shaders;
@@ -3548,7 +3548,7 @@ volatile i32 g_vi_crop[4]; volatile u32 g_vi_transform;   /* crop/transform from
    its own thread */
 extern volatile int g_rec_toggle; extern void backend_rec_state(int on);
 extern int rec_open(const wchar_t* path, int w, int h, int fps); extern void rec_frame(const u8* nv12, i64 t100, i64 dur100); extern void rec_close(void); extern void rec_audio_start(u64);
-extern int rec_failed(void);
+extern int rec_failed(void), rec_path(wchar_t* path);
 #define REC_N 3
 extern int g_opt_rec_fps; extern u64 guest_ns(void); static u64 g_rec_n, g_rec_vt0, g_rec_lastts;
 static int g_rec_on, g_rec_w, g_rec_h; static u64 g_rec_t0, g_rec_last; static u32 g_rec_k; static u64 g_rec_out, g_rec_base; static int g_rec_have;
@@ -3573,11 +3573,7 @@ static void rec_start(void){
     for(int k=0;k<2;k++) g_rec_xf[k]=g_rec_prog[k]?glGetUniformLocation(g_rec_prog[k],"xf"):-1; }
   int ww,wh; backend_window_size(&ww,&wh); g_rec_w=ww&~3; g_rec_h=wh&~3;
   if(g_rec_w<64 || g_rec_h<64 || !g_rec_prog[0] || !g_rec_prog[1]) return;
-  wchar_t dir[MAX_PATH], path[MAX_PATH]; GetModuleFileNameW(NULL,dir,MAX_PATH); wchar_t* sl=wcsrchr(dir,L'\\'); wchar_t name[128]=L"game";
-  if(sl){ wcsncpy(name,sl+1,127); name[127]=0; wchar_t* dot=wcsrchr(name,L'.'); if(dot) *dot=0; sl[1]=0; } else dir[0]=0;
-  wcscat(dir,L"recordings"); CreateDirectoryW(dir,NULL);
-  SYSTEMTIME st; GetLocalTime(&st);
-  _snwprintf(path,MAX_PATH,L"%ls\\%ls_%04d-%02d-%02d_%02d-%02d-%02d.mp4",dir,name,st.wYear,st.wMonth,st.wDay,st.wHour,st.wMinute,st.wSecond);
+  wchar_t path[MAX_PATH]; if(!rec_path(path)) return;
   if(!rec_open(path,g_rec_w,g_rec_h,g_opt_rec_fps)) return;
   glGenTextures(2,g_rec_tex); glGenFramebuffers(2,g_rec_fbo);
   for(int i=0;i<2;i++){ glBindTexture(GL_TEXTURE_2D,g_rec_tex[i]); glTexStorage2D(GL_TEXTURE_2D,1,i? GL_RG8 : GL_R8,i? g_rec_w/2 : g_rec_w,i? g_rec_h/2 : g_rec_h);
@@ -3618,7 +3614,7 @@ static void rec_drain(int all){
 static void rec_stop(void){ if(!g_rec_on) return; rec_drain(1); rec_close(); rec_gl_free(); g_rec_on=0; backend_rec_state(0); swr_record_clock(0); }
 
 volatile int g_rec_exit;   /* at exit: 1 = finalize, 2 = done */
-void gpu_gl_rec_finish(void){ if(!g_rec_on) return; g_rec_exit=1; u64 t0=plat_ns(); while(g_rec_exit!=2 && plat_ns()-t0<30000000000ull) plat_sleep_ns(10000000); }
+void gpu_gl_rec_finish(void){ extern int g_gpu_nvn; extern void nvn_rec_finish(void); if(g_gpu_nvn){ nvn_rec_finish(); return; } if(!g_rec_on) return; g_rec_exit=1; u64 t0=plat_ns(); while(g_rec_exit!=2 && plat_ns()-t0<30000000000ull) plat_sleep_ns(10000000); }
 
 static void rec_capture(GLuint tex, const float* xf, int tw, int th){
   if(g_rec_on && rec_failed()){ rec_stop(); return; }

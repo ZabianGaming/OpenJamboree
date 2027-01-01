@@ -84,6 +84,8 @@ int swr_speed(void){ return __atomic_load_n(&g_speed,__ATOMIC_RELAXED); }
 
 int swr_smooth_clock(void){ return __atomic_load_n(&g_vt_on,__ATOMIC_RELAXED); }
 
+int swr_recording(void){ return __atomic_load_n(&g_rec_active,__ATOMIC_RELAXED); }
+
 int swr_speed_available(void){ return g_speed_available; }
 
 static u64 speed_clock_raw(u64 r){ return g_speed_av+(r-g_speed_ar)*(u64)swr_speed(); }
@@ -142,10 +144,10 @@ static void vt_frame(void){
   u64 r=plat_ns()-g_t0;
   /* count CPU work too: a CPU bound game can take 50ms per frame while the GPU thread only needs 8ms. wall clock
      frame times include the game's own waits (30fps games mostly), so those don't go in */
-  { extern u64 gpu_busy_ns(void); u64 b=gpu_busy_ns(),cpu=plat_thread_cpu_ns(); static u64 lb; static __thread u64 last_cpu;
-    if(g_vt_lastfr){ double d=(double)(b-lb); double cd=last_cpu && cpu>=last_cpu?(double)(cpu-last_cpu):0; if(cd>d) d=cd; if(d>2e9) d=2e9;
+  { extern u64 gpu_busy_ns(void); extern u64 plat_thread_work_ns(void); u64 b=gpu_busy_ns(); static u64 lb; double cd=(double)plat_thread_work_ns();
+    if(g_vt_lastfr){ double d=(double)(b-lb); if(cd>d) d=cd; if(d>2e9) d=2e9;
       /* attack fast, release slow */
-      if(g_vt_fr<=0 || d>g_vt_fr) g_vt_fr=d; else g_vt_fr=g_vt_fr*0.92+d*0.08; } lb=b; last_cpu=cpu; }
+      if(g_vt_fr<=0 || d>g_vt_fr) g_vt_fr=d; else g_vt_fr=g_vt_fr*0.92+d*0.08; } lb=b; }
   g_vt_lastfr=r;
   double s=1.0; if(g_vt_fr>0){ s=(1e9/(double)g_opt_rec_fps)/(g_vt_fr*1.25); if(s>1) s=1; if(s<0.02) s=0.02; }
   { static double fs=-1; if(fs<0){ const char* e=getenv("SWR_VT_SCALE"); fs= e? atof(e) : 0; } if(fs>0) s=fs; }   /* test hook: force the clock rate */
